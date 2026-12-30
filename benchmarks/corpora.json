@@ -1,0 +1,20 @@
+{
+  "owasp-java": {
+    "language": "java",
+    "repo": "https://github.com/OWASP-Benchmark/BenchmarkJava",
+    "commit": "86d670ff5ef683a73ba81926c7ba69412e77d364",
+    "expected": "expectedresults-1.2.csv",
+    "cases": "src/main/java/org/owasp/benchmark/testcode",
+    "ext": ".java",
+    "sample": 2
+  },
+  "owasp-python": {
+    "language": "python",
+    "repo": "https://github.com/OWASP-Benchmark/BenchmarkPython",
+    "commit": "f1291485808b66e20ddb6b01b10dc71b3df8c8ba",
+    "expected": "expectedresults-0.1.csv",
+    "cases": "testcode",
+    "ext": ".py",
+    "sample": 1
+  }
+}

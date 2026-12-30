@@ -1,0 +1,61 @@
+package orders
+
+import (
+	"net/http"
+
+	"example.com/shop/storage"
+)
+
+type Handler struct {
+	Repo *storage.OrderRepo
+}
+
+// bench:begin x-sqli-1
+func (h *Handler) ByCustomer(w http.ResponseWriter, r *http.Request) {
+	n, err := h.Repo.CountByCustomer(r.URL.Query().Get("customer"))
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	writeCount(w, n)
+}
+
+// bench:end x-sqli-1
+
+// bench:begin x-sqli-2
+func (h *Handler) Open(w http.ResponseWriter, r *http.Request) {
+	n, err := h.Repo.CountByState("open")
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	writeCount(w, n)
+}
+
+// bench:end x-sqli-2
+
+// bench:begin x-pathtraver-1
+func (h *Handler) Invoice(w http.ResponseWriter, r *http.Request) {
+	data, err := storage.ReadInvoice(r.PathValue("name"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	_, _ = w.Write(data)
+}
+
+// bench:end x-pathtraver-1
+
+// bench:begin x-pathtraver-2
+func (h *Handler) Terms(w http.ResponseWriter, r *http.Request) {
+	data, err := storage.ReadDocument("terms.pdf")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	_, _ = w.Write(data)
+}
+
+// bench:end x-pathtraver-2

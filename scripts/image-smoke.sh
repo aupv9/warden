@@ -37,6 +37,10 @@ v="$(docker run --rm --read-only --entrypoint docker "$IMAGE" version --format '
 [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "docker CLI: got '$v'"
 echo "    docker $v"
 
+echo "==> warden-rulepack is in the image (deploy/compose/mirror copies it)"
+rc=0; docker run --rm --read-only --entrypoint warden-rulepack "$IMAGE" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "warden-rulepack without arguments: exit $rc, want 2 (usage)"
+
 echo "==> warden-migrate"
 docker run --rm --network "$ID" -e WARDEN_APP__ENV=local \
   -e WARDEN_MIGRATE__DSN="postgres://warden_owner:$PG_OWNER@db:5432/warden?sslmode=disable" \

@@ -1,0 +1,359 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.Serialization.Formatters.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+using System.Xml;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.CodeAnalysis.CSharp.Scripting;
+using Newtonsoft.Json;
+
+namespace Shop.Controllers
+{
+    [ApiController]
+    [Route("api/tools")]
+    public class ToolsController : ControllerBase
+    {
+        private const string Uploads = "/var/lib/shop/uploads";
+        private static readonly HttpClient Http = new HttpClient();
+
+        // bench:begin cmdi-1
+        [HttpGet("ping")]
+        public IActionResult Ping([FromQuery] string host)
+        {
+            var p = Process.Start("cmd.exe", "/c ping -n 3 " + host);
+            p.WaitForExit();
+            return Ok(p.ExitCode);
+        }
+        // bench:end cmdi-1
+
+        // bench:begin cmdi-2
+        [HttpGet("ping-address")]
+        public IActionResult PingAddress([FromQuery] string host)
+        {
+            if (!IPAddress.TryParse(host, out var address))
+            {
+                return BadRequest();
+            }
+            var info = new ProcessStartInfo("ping") { UseShellExecute = false };
+            info.ArgumentList.Add("-c");
+            info.ArgumentList.Add("3");
+            info.ArgumentList.Add(address.ToString());
+            using var p = Process.Start(info);
+            p.WaitForExit();
+            return Ok(p.ExitCode);
+        }
+        // bench:end cmdi-2
+
+        // bench:begin cmdi-3
+        private static string RunShell(string line)
+        {
+            var info = new ProcessStartInfo
+            {
+                FileName = "/bin/bash",
+                Arguments = $"-c \"{line}\"",
+                RedirectStandardOutput = true,
+            };
+            using var p = Process.Start(info);
+            return p.StandardOutput.ReadToEnd();
+        }
+
+        [HttpGet("log")]
+        public IActionResult Log([FromQuery] string branch)
+        {
+            return Ok(RunShell("git -C /srv/repo log --oneline " + branch));
+        }
+        // bench:end cmdi-3
+
+        // bench:begin cmdi-4
+        [HttpGet("uptime")]
+        public IActionResult Uptime()
+        {
+            var info = new ProcessStartInfo("/usr/bin/uptime") { RedirectStandardOutput = true };
+            using var p = Process.Start(info);
+            return Ok(p.StandardOutput.ReadToEnd());
+        }
+        // bench:end cmdi-4
+
+        // bench:begin pathtraver-1
+        [HttpGet("download")]
+        public IActionResult Download([FromQuery] string file)
+        {
+            var bytes = System.IO.File.ReadAllBytes(Path.Combine(Uploads, file));
+            return File(bytes, "application/octet-stream");
+        }
+        // bench:end pathtraver-1
+
+        // bench:begin pathtraver-2
+        [HttpGet("download-named")]
+        public IActionResult DownloadNamed([FromQuery] string file)
+        {
+            var bytes = System.IO.File.ReadAllBytes(Path.Combine(Uploads, Path.GetFileName(file)));
+            return File(bytes, "application/octet-stream");
+        }
+        // bench:end pathtraver-2
+
+        // bench:begin pathtraver-3
+        private static string LoadTemplate(string name)
+        {
+            using var reader = new StreamReader("/srv/templates/" + name);
+            return reader.ReadToEnd();
+        }
+
+        [HttpGet("template")]
+        public IActionResult Template([FromQuery] string name)
+        {
+            return Ok(LoadTemplate(name));
+        }
+        // bench:end pathtraver-3
+
+        // bench:begin pathtraver-4
+        private static string InsideUploads(string name)
+        {
+            var full = Path.GetFullPath(Path.Combine(Uploads, name));
+            return full.StartsWith(Uploads + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? full : null;
+        }
+
+        [HttpGet("download-checked")]
+        public IActionResult DownloadChecked([FromQuery] string file)
+        {
+            var path = InsideUploads(file);
+            if (path == null)
+            {
+                return NotFound();
+            }
+            return File(System.IO.File.OpenRead(path), "application/octet-stream");
+        }
+        // bench:end pathtraver-4
+
+        // bench:begin ssrf-1
+        [HttpPost("preview")]
+        public async Task<IActionResult> Preview([FromForm] string url)
+        {
+            var body = await Http.GetStringAsync(url);
+            return Ok(body.Length);
+        }
+        // bench:end ssrf-1
+
+        // bench:begin ssrf-2
+        [HttpPost("preview-partner")]
+        public async Task<IActionResult> PreviewPartner([FromForm] string region)
+        {
+            var url = region == "us" ? "https://us.partner.example.com/feed" : "https://eu.partner.example.com/feed";
+            var body = await Http.GetStringAsync(url);
+            return Ok(body.Length);
+        }
+        // bench:end ssrf-2
+
+        // bench:begin ssrf-3
+        private static string Fetch(string address)
+        {
+            var request = (HttpWebRequest)WebRequest.Create(address);
+            using var response = request.GetResponse();
+            using var reader = new StreamReader(response.GetResponseStream());
+            return reader.ReadToEnd();
+        }
+
+        [HttpGet("import")]
+        public IActionResult Import([FromQuery] string feed)
+        {
+            return Ok(Fetch(feed).Length);
+        }
+        // bench:end ssrf-3
+
+        // bench:begin ssrf-4
+        [HttpGet("rates")]
+        public async Task<IActionResult> Rates([FromQuery] string currency)
+        {
+            var body = await Http.GetStringAsync("https://rates.example.com/latest?c=" + Uri.EscapeDataString(currency));
+            return Ok(body);
+        }
+        // bench:end ssrf-4
+
+        // bench:begin deser-1
+        [HttpPost("restore")]
+        public IActionResult Restore()
+        {
+            var formatter = new BinaryFormatter();
+            var state = formatter.Deserialize(Request.Body);
+            return Ok(state.ToString());
+        }
+        // bench:end deser-1
+
+        // bench:begin deser-2
+        [HttpPost("restore-json")]
+        public IActionResult RestoreJson([FromForm] string state)
+        {
+            var cart = System.Text.Json.JsonSerializer.Deserialize<Cart>(state);
+            return Ok(cart.Items);
+        }
+        // bench:end deser-2
+
+        // bench:begin deser-3
+        private static object Decode(string json)
+        {
+            var settings = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.All };
+            return JsonConvert.DeserializeObject(json, settings);
+        }
+
+        [HttpPost("import-settings")]
+        public IActionResult ImportSettings([FromForm] string payload)
+        {
+            return Ok(Decode(payload).ToString());
+        }
+        // bench:end deser-3
+
+        // bench:begin deser-4
+        [HttpPost("import-cart")]
+        public IActionResult ImportCart([FromForm] string payload)
+        {
+            var settings = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None };
+            return Ok(JsonConvert.DeserializeObject<Cart>(payload, settings).Items);
+        }
+        // bench:end deser-4
+
+        // bench:begin xxe-1
+        [HttpPost("xml")]
+        public IActionResult ImportXml([FromForm] string xml)
+        {
+            var doc = new XmlDocument { XmlResolver = new XmlUrlResolver() };
+            doc.LoadXml(xml);
+            return Ok(doc.DocumentElement.Name);
+        }
+        // bench:end xxe-1
+
+        // bench:begin xxe-2
+        [HttpPost("xml-plain")]
+        public IActionResult ImportXmlPlain([FromForm] string xml)
+        {
+            var doc = new XmlDocument { XmlResolver = null };
+            doc.LoadXml(xml);
+            return Ok(doc.DocumentElement.Name);
+        }
+        // bench:end xxe-2
+
+        // bench:begin xxe-3
+        [HttpPost("xml-stream")]
+        public IActionResult ReadXmlStream()
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Parse,
+                XmlResolver = new XmlUrlResolver(),
+            };
+            using var reader = XmlReader.Create(Request.Body, settings);
+            reader.MoveToContent();
+            return Ok(reader.ReadOuterXml());
+        }
+        // bench:end xxe-3
+
+        // bench:begin xxe-4
+        [HttpPost("xml-stream-safe")]
+        public IActionResult ReadXmlStreamSafe()
+        {
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            using var reader = XmlReader.Create(Request.Body, settings);
+            reader.MoveToContent();
+            return Ok(reader.ReadOuterXml());
+        }
+        // bench:end xxe-4
+
+        // bench:begin codeinj-1
+        [HttpPost("calculate")]
+        public async Task<IActionResult> Calculate([FromForm] string formula)
+        {
+            var result = await CSharpScript.EvaluateAsync<double>(formula);
+            return Ok(result);
+        }
+        // bench:end codeinj-1
+
+        // bench:begin codeinj-2
+        [HttpPost("discount")]
+        public async Task<IActionResult> Discount([FromForm] double price)
+        {
+            var result = await CSharpScript.EvaluateAsync<double>("Price * 0.9", globals: new Globals { Price = price });
+            return Ok(result);
+        }
+        // bench:end codeinj-2
+
+        // bench:begin hash-1
+        public static string HashPassword(string password)
+        {
+            using var md5 = MD5.Create();
+            return Convert.ToBase64String(md5.ComputeHash(Encoding.UTF8.GetBytes(password)));
+        }
+        // bench:end hash-1
+
+        // bench:begin hash-2
+        public static byte[] DerivePassword(string password, byte[] salt)
+        {
+            return Rfc2898DeriveBytes.Pbkdf2(password, salt, 600_000, HashAlgorithmName.SHA256, 32);
+        }
+        // bench:end hash-2
+
+        // bench:begin crypto-1
+        public static byte[] SealLegacy(byte[] key, byte[] data)
+        {
+            using var des = DES.Create();
+            des.Key = key;
+            des.GenerateIV();
+            using var encryptor = des.CreateEncryptor();
+            return encryptor.TransformFinalBlock(data, 0, data.Length);
+        }
+        // bench:end crypto-1
+
+        // bench:begin crypto-2
+        public static (byte[] Nonce, byte[] Tag, byte[] Body) Seal(byte[] key, byte[] data)
+        {
+            var nonce = RandomNumberGenerator.GetBytes(12);
+            var tag = new byte[16];
+            var body = new byte[data.Length];
+            using var aes = new AesGcm(key, 16);
+            aes.Encrypt(nonce, data, body, tag);
+            return (nonce, tag, body);
+        }
+        // bench:end crypto-2
+
+        // bench:begin crypto-3
+        public static byte[] SealBlocks(byte[] key, byte[] data)
+        {
+            using var aes = Aes.Create();
+            aes.Key = key;
+            aes.Mode = CipherMode.ECB;
+            using var encryptor = aes.CreateEncryptor();
+            return encryptor.TransformFinalBlock(data, 0, data.Length);
+        }
+        // bench:end crypto-3
+
+        // bench:begin weakrand-1
+        public static string ResetToken()
+        {
+            var random = new Random();
+            var buffer = new byte[16];
+            random.NextBytes(buffer);
+            return Convert.ToHexString(buffer);
+        }
+        // bench:end weakrand-1
+
+        // bench:begin weakrand-2
+        public static string SessionToken()
+        {
+            return Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        }
+        // bench:end weakrand-2
+    }
+
+    public class Globals
+    {
+        public double Price { get; set; }
+    }
+
+    public class Cart
+    {
+        public string[] Items { get; set; }
+    }
+}

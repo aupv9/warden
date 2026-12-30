@@ -1,0 +1,106 @@
+package api
+
+import (
+	"fmt"
+	"html"
+	"html/template"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+// bench:begin xss-1
+func Hello(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, "<h1>Welcome back, %s</h1>", r.URL.Query().Get("name"))
+}
+
+// bench:end xss-1
+
+// bench:begin xss-2
+func HelloEscaped(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, "<h1>Welcome back, %s</h1>", html.EscapeString(r.URL.Query().Get("name")))
+}
+
+// bench:end xss-2
+
+// bench:begin xss-3
+var resultsPage = template.Must(template.New("results").Parse(`<main>{{.Banner}}<ul>{{range .Hits}}<li>{{.}}</li>{{end}}</ul></main>`))
+
+func banner(term string) template.HTML {
+	return template.HTML("<p>Results for <b>" + term + "</b></p>")
+}
+
+func Results(w http.ResponseWriter, r *http.Request) {
+	term := r.FormValue("q")
+	_ = resultsPage.Execute(w, map[string]any{"Banner": banner(term), "Hits": []string{}})
+}
+
+// bench:end xss-3
+
+// bench:begin xss-4
+var profilePage = template.Must(template.New("profile").Parse(`<h2>{{.Name}}</h2><a href="/users?q={{.Name}}">more</a>`))
+
+func Profile(w http.ResponseWriter, r *http.Request) {
+	_ = profilePage.Execute(w, map[string]string{"Name": r.FormValue("name")})
+}
+
+// bench:end xss-4
+
+// bench:begin redirect-1
+func AfterLogin(w http.ResponseWriter, r *http.Request) {
+	next := r.URL.Query().Get("next")
+	if next == "" {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+// bench:end redirect-1
+
+// bench:begin redirect-2
+func localPath(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/") ||
+		strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n\t") {
+		return "/"
+	}
+	return u.RequestURI()
+}
+
+func AfterLogout(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, localPath(r.URL.Query().Get("next")), http.StatusFound)
+}
+
+// bench:end redirect-2
+
+// bench:begin redirect-3
+func returnTarget(c *gin.Context) string {
+	if t := c.Query("return_to"); t != "" {
+		return t
+	}
+	return "/dashboard"
+}
+
+func FinishSetup(c *gin.Context) {
+	c.Redirect(http.StatusSeeOther, returnTarget(c))
+}
+
+// bench:end redirect-3
+
+// bench:begin redirect-4
+func SwitchLocale(c *gin.Context) {
+	switch c.Query("lang") {
+	case "de":
+		c.Redirect(http.StatusFound, "/de/")
+	case "fr":
+		c.Redirect(http.StatusFound, "/fr/")
+	default:
+		c.Redirect(http.StatusFound, "/en/")
+	}
+}
+
+// bench:end redirect-4

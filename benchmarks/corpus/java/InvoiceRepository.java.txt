@@ -1,0 +1,40 @@
+package com.example.shop.data;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+
+public class InvoiceRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public InvoiceRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // bench:begin x-sqli-1
+    public int countByCustomer(String customer) {
+        return jdbc.queryForObject("SELECT count(*) FROM invoices WHERE customer = '" + customer + "'", Integer.class);
+    }
+    // bench:end x-sqli-1
+
+    // bench:begin x-sqli-2
+    public int countByState(String state) {
+        return jdbc.queryForObject("SELECT count(*) FROM invoices WHERE state = '" + state + "'", Integer.class);
+    }
+    // bench:end x-sqli-2
+
+    // bench:begin x-pathtraver-1
+    public byte[] read(String name) throws IOException {
+        return Files.readAllBytes(new File("/srv/invoices", name).toPath());
+    }
+    // bench:end x-pathtraver-1
+
+    // bench:begin x-pathtraver-2
+    public byte[] readDocument(String name) throws IOException {
+        return Files.readAllBytes(new File("/srv/documents", name).toPath());
+    }
+    // bench:end x-pathtraver-2
+}

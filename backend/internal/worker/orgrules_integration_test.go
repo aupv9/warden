@@ -74,8 +74,7 @@ func TestOrgRulesEndToEnd(t *testing.T) {
 	// Disabled: the next scan finds nothing; the built-in issue is fixed, the
 	// org rule's stays open, and the scan records no org rule.
 	owner(t, it.org, fmt.Sprintf(`UPDATE scan_rule SET enabled = false WHERE id = '%s'`, ruleID))
-	it.sb.docs = nil
-	it.sb.empty = true
+	it.sb.docs = map[string]st.M{"opengrep": st.Doc([]any{}, st.M{"id": "data.rules.r1"})}
 	scan = it.sourceScan("opengrep")
 	if s, _ := issue("org.no-eval"); s != "open" {
 		t.Fatal("a disabled rule's issue was fixed:", s)
@@ -108,7 +107,6 @@ func TestOrgRulesEndToEnd(t *testing.T) {
 	}
 
 	// Loaded, and finding nothing: fixed.
-	it.sb.empty = false
 	it.sb.docs = map[string]st.M{"opengrep": loadedNothing}
 	scan = it.sourceScan("opengrep")
 	if s, _ := issue("org.no-eval"); s != "fixed" {

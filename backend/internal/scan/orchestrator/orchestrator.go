@@ -24,6 +24,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 	"github.com/aupv9/warden/backend/internal/registry"
+	"github.com/aupv9/warden/backend/internal/rulepack"
 	"github.com/aupv9/warden/backend/internal/scan/bundlecheck"
 	"github.com/aupv9/warden/backend/internal/scan/imagecheck"
 	"github.com/aupv9/warden/backend/internal/scan/importer"
@@ -72,6 +73,9 @@ type Job struct {
 	// rules (sandbox.OrgRulesFile) get them. An import scan's Gitleaks
 	// screening takes OrgRules["gitleaks"].
 	OrgRules map[string]OrgRules `json:"-"`
+	// RulePack is the manifest of the mirror's Opengrep rules (set by the
+	// worker; nil when the mirror has none), for Outcome.Coverage.
+	RulePack *rulepack.Manifest `json:"-"`
 	// Import: an import scan's settings (kind import), set by the worker from
 	// the scan row; nil for other kinds.
 	Import *Import `json:"-"`
@@ -124,8 +128,17 @@ type Outcome struct {
 	// in its SARIF (sarif.LoadedOrgRules): the ones that ran. Opengrep runs
 	// the rest of a config when one rule fails to load.
 	OrgRulesLoaded map[string]map[string]bool
-	// Coverage: what was scanned and what wasn't; nil when unknown.
+	// Coverage: what was scanned and what wasn't (sourceCoverage). Source
+	// scans only: an image's or a history's scanners don't say how many files
+	// they read (History has the commits), and an import read no code.
 	Coverage *coverage.Report
+	// RulesLoaded: by tool, every rule id a succeeded tool loaded, for tools
+	// whose SARIF lists them (Opengrep). A tool that isn't here doesn't say.
+	RulesLoaded map[string]map[string]bool
+	// Unscanned: by tool, the files (as findings name them) a succeeded tool
+	// left out, or the rules that gave up on them (none listed: all of them).
+	// Not finding their issues there again means nothing.
+	Unscanned map[string]map[string][]string
 	// Import: what an import scan read, dropped and screened (kind import).
 	Import *ImportStats
 }
@@ -278,6 +291,8 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 	}
 
 	out := &Outcome{Runs: runs, Warnings: src.warnings, Findings: map[string][]sarif.Finding{}}
+	var og *opengrepRun
+	trivyOK := false
 	for i := range runs {
 		run := &runs[i]
 		if run.Status != sandbox.Succeeded || run.Sarif == "" {
@@ -295,8 +310,12 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 		}
 		var fs []sarif.Finding
 		var rep *trivyjson.Report
+		var said *opengrepRun
+		if run.Tool == "opengrep" {
+			said = &opengrepRun{}
+		}
 		if err == nil {
-			fs, rep, err = parseRun(*run, src.rootDir, srcDir, job.Target, kind == KindHistory, layers, job.OrgRules[run.Tool].Severity, loaded)
+			fs, rep, err = parseRun(*run, src.rootDir, srcDir, job.Target, kind == KindHistory, layers, job.OrgRules[run.Tool].Severity, loaded, said)
 		}
 		if err == nil && kind == KindHistory {
 			out.History, err = loadHistory(run.Artifacts[sandbox.ArtifactHistory], deps.Limits().HistoryMaxCommits)
@@ -316,8 +335,13 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 			}
 			out.OrgRulesLoaded[run.Tool] = loaded
 		}
+		if said != nil {
+			og = said
+			out.RulesLoaded = map[string]map[string]bool{run.Tool: said.loaded}
+		}
 		if run.Tool == "trivy" && rep != nil {
-			dependencyContext(ctx, job, srcDir, src.rootDir, nil, fs, rep)
+			trivyOK = true
+			dependencyContext(ctx, job, srcDir, src.rootDir, src.skipped, fs, rep)
 			out.Licenses, out.Packages = rep.Licenses, rep.Packages
 			// Non-nil even when empty: Trivy succeeded, so the inventory
 			// becomes empty rather than kept (nil means Trivy didn't report).
@@ -326,6 +350,13 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 			}
 			out.SBOM = stampArtifact(job, "SBOM", run.Artifacts[sandbox.ArtifactSBOM], sbom.Stamp)
 			out.SPDX = stampArtifact(job, "SPDX SBOM", run.Artifacts[sandbox.ArtifactSPDX], sbom.StampSPDX)
+		}
+	}
+	if kind == KindSource {
+		var unscanned map[string][]string
+		out.Coverage, unscanned = sourceCoverage(job, src, srcDir, og, trivyOK)
+		if og != nil {
+			out.Unscanned = map[string]map[string][]string{"opengrep": unscanned}
 		}
 	}
 	out.Status = FinalStatus(runs)
@@ -339,6 +370,8 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 type prepared struct {
 	rootDir  string // the zip's single top-level directory, if any
 	warnings []string
+	files    int             // kept in src/ (source scans)
+	skipped  []coverage.Skip // left out of it
 	// imageLayers: how many layers imagecheck found in the image's manifest.
 	imageLayers int
 }
@@ -526,7 +559,7 @@ func prepareSource(ctx context.Context, job Job, deps Deps, scanDir, srcDir stri
 	if err := os.Remove(zipPath); err != nil {
 		return nil, err
 	}
-	return &prepared{rootDir: extracted.RootDir, warnings: extracted.Warnings}, nil
+	return &prepared{rootDir: extracted.RootDir, warnings: extracted.Warnings, files: extracted.Files, skipped: extracted.Skipped}, nil
 }
 
 // prepareFile downloads an upload that is scanned as one file (an image
@@ -583,9 +616,10 @@ func verifyAndExtract(zipPath, sha, dest string, limits zipcheck.Limits) (*zipch
 // history is set for history scans (Gitleaks in git mode); layers are the
 // image's layer digests for Gitleaks in an image scan (nil otherwise). When
 // loaded is non-nil, it receives the org rules the tool loaded
-// (sarif.LoadedOrgRules).
+// (sarif.LoadedOrgRules). When said is non-nil (Opengrep), it receives what the
+// SARIF says besides its results.
 func parseRun(run sandbox.ToolRun, rootDir, srcDir, imageTarget string, history bool, layers []string,
-	orgRules map[string]severity.Severity, loaded map[string]bool) ([]sarif.Finding, *trivyjson.Report, error) {
+	orgRules map[string]severity.Severity, loaded map[string]bool, said *opengrepRun) ([]sarif.Finding, *trivyjson.Report, error) {
 	opts := sarif.Options{RootDir: rootDir, SourceRoot: srcDir, History: history, OrgRules: orgRules,
 		CheckovTable: severity.CheckovTable()}
 	if layers != nil {
@@ -611,6 +645,9 @@ func parseRun(run sandbox.ToolRun, rootDir, srcDir, imageTarget string, history 
 	}
 	if loaded != nil {
 		maps.Copy(loaded, sarif.LoadedOrgRules(doc, run.Tool))
+	}
+	if said != nil {
+		*said = *readNotifications(doc, srcDir)
 	}
 	fs, err := sarif.Parse(doc, run.Tool, opts)
 	if err != nil || rep == nil {

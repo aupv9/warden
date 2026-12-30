@@ -1,0 +1,47 @@
+package com.example.shop.web;
+
+import java.io.IOException;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.shop.data.InvoiceRepository;
+
+@RestController
+public class InvoiceController {
+
+    private final InvoiceRepository invoices;
+
+    public InvoiceController(InvoiceRepository invoices) {
+        this.invoices = invoices;
+    }
+
+    // bench:begin x-sqli-1
+    @GetMapping("/invoices/count")
+    public int byCustomer(@RequestParam String customer) {
+        return invoices.countByCustomer(customer);
+    }
+    // bench:end x-sqli-1
+
+    // bench:begin x-sqli-2
+    @GetMapping("/invoices/overdue")
+    public int overdue() {
+        return invoices.countByState("overdue");
+    }
+    // bench:end x-sqli-2
+
+    // bench:begin x-pathtraver-1
+    @GetMapping("/invoices/pdf")
+    public byte[] pdf(@RequestParam String name) throws IOException {
+        return invoices.read(name);
+    }
+    // bench:end x-pathtraver-1
+
+    // bench:begin x-pathtraver-2
+    @GetMapping("/invoices/terms")
+    public byte[] terms() throws IOException {
+        return invoices.readDocument("terms.pdf");
+    }
+    // bench:end x-pathtraver-2
+}

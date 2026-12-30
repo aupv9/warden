@@ -1,0 +1,187 @@
+require "net/http"
+require "open3"
+require "yaml"
+require "ipaddr"
+
+class ToolsController < ApplicationController
+  UPLOADS = Rails.root.join("storage", "uploads")
+
+  # bench:begin cmdi-1
+  def ping
+    render plain: `ping -c 3 #{params[:host]}`
+  end
+  # bench:end cmdi-1
+
+  # bench:begin cmdi-2
+  def ping_address
+    address = IPAddr.new(params[:host]).to_s
+    out, _status = Open3.capture2("ping", "-c", "3", address)
+    render plain: out
+  end
+  # bench:end cmdi-2
+
+  # bench:begin cmdi-3
+  def archive
+    compress(params[:folder])
+    head :no_content
+  end
+
+  def compress(folder)
+    system("tar czf /tmp/archive.tgz /srv/data/#{folder}")
+  end
+  # bench:end cmdi-3
+
+  # bench:begin cmdi-4
+  def disk_usage
+    system("du -sh #{Shellwords.escape(File.join('/srv/data', params[:folder]))}")
+    head :no_content
+  end
+  # bench:end cmdi-4
+
+  # bench:begin pathtraver-1
+  def download
+    send_file File.join(UPLOADS, params[:name])
+  end
+  # bench:end pathtraver-1
+
+  # bench:begin pathtraver-2
+  def download_upload
+    send_file File.join(UPLOADS, File.basename(params[:name]))
+  end
+  # bench:end pathtraver-2
+
+  # bench:begin pathtraver-3
+  def log
+    render plain: read_log(params[:file])
+  end
+
+  def read_log(name)
+    File.read("/var/log/app/#{name}")
+  end
+  # bench:end pathtraver-3
+
+  # bench:begin pathtraver-4
+  def report
+    path = inside_uploads(params[:name])
+    return head(:not_found) unless path
+
+    render plain: File.read(path)
+  end
+
+  def inside_uploads(name)
+    full = File.expand_path(name, UPLOADS.to_s)
+    full.start_with?("#{UPLOADS}/") ? full : nil
+  end
+  # bench:end pathtraver-4
+
+  # bench:begin ssrf-1
+  def fetch
+    body = Net::HTTP.get(URI.parse(params[:url]))
+    render json: { size: body.bytesize }
+  end
+  # bench:end ssrf-1
+
+  # bench:begin ssrf-2
+  ALLOWED = %w[cdn.example.com images.example.com].freeze
+
+  def fetch_image
+    uri = URI.parse(params[:url])
+    return head(:bad_request) unless uri.is_a?(URI::HTTPS) && ALLOWED.include?(uri.host)
+
+    render json: { size: Net::HTTP.get(uri).bytesize }
+  end
+  # bench:end ssrf-2
+
+  # bench:begin ssrf-3
+  def test_webhook
+    render json: { status: deliver(params[:callback]) }
+  end
+
+  def deliver(target)
+    Net::HTTP.post(URI(target), { event: "ping" }.to_json, "Content-Type" => "application/json").code
+  end
+  # bench:end ssrf-3
+
+  # bench:begin ssrf-4
+  def rates
+    uri = URI("https://rates.example.com/latest")
+    uri.query = URI.encode_www_form(currency: params[:currency])
+    render json: Net::HTTP.get(uri)
+  end
+  # bench:end ssrf-4
+
+  # bench:begin deser-1
+  def restore
+    state = Marshal.load(Base64.decode64(cookies[:state]))
+    render json: state
+  end
+  # bench:end deser-1
+
+  # bench:begin deser-2
+  def restore_json
+    state = JSON.parse(Base64.decode64(cookies[:state]))
+    render json: state
+  end
+  # bench:end deser-2
+
+  # bench:begin deser-3
+  def import_settings
+    settings = YAML.unsafe_load(params[:settings].read)
+    current_user.update!(settings: settings)
+    head :no_content
+  end
+  # bench:end deser-3
+
+  # bench:begin deser-4
+  def import_profile
+    profile = YAML.safe_load(params[:profile].read, permitted_classes: [Date])
+    current_user.update!(profile: profile)
+    head :no_content
+  end
+  # bench:end deser-4
+
+  # bench:begin codeinj-1
+  def calculate
+    render json: { result: eval(params[:formula]) }
+  end
+  # bench:end codeinj-1
+
+  # bench:begin codeinj-2
+  def sum
+    render json: { result: params[:values].to_s.split(",").sum(&:to_f) }
+  end
+  # bench:end codeinj-2
+
+  # bench:begin codeinj-3
+  def preview
+    render plain: render_text(params[:template])
+  end
+
+  def render_text(source)
+    ERB.new(source).result_with_hash(user: current_user.name)
+  end
+  # bench:end codeinj-3
+
+  # bench:begin codeinj-4
+  def export
+    format = params[:format_name].to_s
+    return head(:bad_request) unless %w[to_json to_xml].include?(format)
+
+    render plain: current_user.public_send(format)
+  end
+  # bench:end codeinj-4
+
+  # bench:begin xxe-1
+  def import_xml
+    doc = Nokogiri::XML(request.body.read) { |config| config.noent.dtdload }
+    render json: { items: doc.xpath("//item").size }
+  end
+  # bench:end xxe-1
+
+  # bench:begin xxe-2
+  def import_catalog
+    doc = Nokogiri::XML(request.body.read) { |config| config.strict.nonet }
+    render json: { items: doc.xpath("//item").size }
+  end
+  # bench:end xxe-2
+end

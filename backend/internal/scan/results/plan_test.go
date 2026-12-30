@@ -308,3 +308,58 @@ func TestOrgRulesRun(t *testing.T) {
 		t.Fatal("org_rules must be [] when none ran")
 	}
 }
+
+// Not finding an issue means it is gone only if its rule ran on its file.
+func TestAutoFixNeedsTheRuleToHaveLooked(t *testing.T) {
+	loaded := func(ids ...string) map[string]map[string]bool {
+		m := map[string]bool{}
+		for _, id := range ids {
+			m[id] = true
+		}
+		return map[string]map[string]bool{"opengrep": m}
+	}
+	issue := func(f sarif.Finding) ExistingIssue {
+		e := existing(f, issuestate.Open, scanA)
+		e.RuleID, e.FilePath = f.RuleID, f.FilePath
+		return e
+	}
+	ok := map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded, "trivy": sandbox.Succeeded}
+	retired := finding("opengrep", "warden.unsafe-archive-extract", "main.go", 3)
+	for name, c := range map[string]struct {
+		issue     sarif.Finding
+		loaded    map[string]map[string]bool
+		unscanned map[string]map[string][]string
+		runs      map[string]sandbox.ToolStatus
+		fixed     bool
+	}{
+		"rule ran":                         {issue: fA, loaded: loaded("sqli", "xss"), fixed: true},
+		"rule gone from the pack":          {issue: fA, loaded: loaded("xss")},
+		"no rule loaded":                   {issue: fA, loaded: loaded()},
+		"tool that doesn't list its rules": {issue: fTrivy, loaded: loaded("sqli"), fixed: true},
+		"another tool's rule of that id":   {issue: finding("checkov", "sqli", "a.tf", 1), loaded: loaded("sqli"), runs: map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded}},
+		"file given up on":                 {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"a.py": nil}}},
+		"rule gave up on the file":         {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"a.py": {"x", "sqli"}}}},
+		"another rule gave up on it":       {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"a.py": {"xss"}}}, fixed: true},
+		"another file given up on":         {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"b.py": nil}}, fixed: true},
+		"file another tool gave up on":     {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"trivy": {"a.py": nil}}, fixed: true},
+		"retired guardrail":                {issue: retired, loaded: loaded("sqli"), fixed: true},
+		"retired guardrail, tool failed":   {issue: retired, runs: map[string]sandbox.ToolStatus{"opengrep": sandbox.Failed, "trivy": sandbox.Succeeded}},
+		"retired id of another tool":       {issue: finding("checkov", "warden.exec-via-shell", "x", 1), loaded: loaded(), runs: map[string]sandbox.ToolStatus{"checkov": sandbox.Succeeded}, fixed: true},
+	} {
+		st := c.runs
+		if st == nil {
+			st = ok
+		}
+		p, err := BuildPlan(PlanInput{ScanID: scanB, Runs: runs(st), Existing: []ExistingIssue{issue(c.issue)}, GuardRatio: 0.5,
+			RulesLoaded: c.loaded, Unscanned: c.unscanned})
+		if err != nil || (len(p.Fix) == 1) != c.fixed || p.Stats.Fixed != len(p.Fix) || p.NeedsConfirmation {
+			t.Errorf("%s: %+v %v", name, p, err)
+		}
+	}
+	// A finding still updates the issue, whatever the lists say.
+	p, _ := BuildPlan(PlanInput{ScanID: scanB, Runs: allOK, Existing: []ExistingIssue{issue(fA)}, RulesLoaded: loaded(),
+		Findings: map[string][]sarif.Finding{"opengrep": {fA}}})
+	if len(p.Seen) != 1 || len(p.New) != 0 {
+		t.Fatalf("%+v", p)
+	}
+}

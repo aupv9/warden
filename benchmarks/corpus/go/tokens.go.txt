@@ -1,0 +1,96 @@
+package auth
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/des"
+	"crypto/md5"
+	crand "crypto/rand"
+	"crypto/rc4"
+	"encoding/hex"
+	"fmt"
+	"math/rand"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// bench:begin hash-1
+func HashPassword(password string) string {
+	sum := md5.Sum([]byte(password))
+	return hex.EncodeToString(sum[:])
+}
+
+// bench:end hash-1
+
+// bench:begin hash-2
+func HashPasswordBcrypt(password string) (string, error) {
+	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	return string(h), err
+}
+
+// bench:end hash-2
+
+// bench:begin crypto-1
+func SealLegacy(key, plaintext []byte) ([]byte, error) {
+	block, err := des.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	iv := make([]byte, block.BlockSize())
+	if _, err := crand.Read(iv); err != nil {
+		return nil, err
+	}
+	out := make([]byte, len(plaintext))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(out, plaintext)
+	return append(iv, out...), nil
+}
+
+// bench:end crypto-1
+
+// bench:begin crypto-2
+func Seal(key, plaintext []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := crand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plaintext, nil), nil
+}
+
+// bench:end crypto-2
+
+// bench:begin crypto-3
+func StreamCipher(key []byte) (cipher.Stream, error) {
+	return rc4.NewCipher(key)
+}
+
+// bench:end crypto-3
+
+// bench:begin weakrand-1
+func NewResetToken() string {
+	b := make([]byte, 16)
+	for i := range b {
+		b[i] = byte(rand.Intn(256))
+	}
+	return hex.EncodeToString(b)
+}
+
+// bench:end weakrand-1
+
+// bench:begin weakrand-2
+func NewSessionToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := crand.Read(b); err != nil {
+		return "", fmt.Errorf("session token: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// bench:end weakrand-2

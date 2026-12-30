@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/aupv9/warden/backend/internal/domain/coverage"
+	"github.com/aupv9/warden/backend/internal/scan/reach"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
 	"github.com/aupv9/warden/backend/internal/scan/trivyjson"
+	"github.com/aupv9/warden/backend/internal/scan/zipcheck"
 )
 
 // Trivy's real output (trivyjson's fixtures) with source next to two of its
@@ -40,8 +42,15 @@ func TestDependencyContext(t *testing.T) {
 	d := newDeps(t, buf.Bytes(), map[string]sandbox.ToolStatus{"trivy": sandbox.Succeeded})
 	d.trivyOut = map[string]string{"trivy.json": string(read("lockfiles.trivy.json"))}
 	out, err := Execute(context.Background(), newJob(hex.EncodeToString(sum[:]), "trivy"), trivyDeps{d, read("lockfiles.sarif")})
-	if err != nil || out.Status != Completed {
+	if err != nil || out.Status == Failed {
 		t.Fatal(out, err)
+	}
+	// Said only when zipcheck told what it left out (Result.Skipped not nil).
+	unused := ""
+	if res, err := zipcheck.Extract(writeZip(t, buf.Bytes()), filepath.Join(t.TempDir(), "src"), zipcheck.DefaultLimits()); err != nil {
+		t.Fatal(err)
+	} else if res.Skipped != nil {
+		unused = reach.NotImported
 	}
 	type key struct{ path, name string }
 	got := map[key]sarif.Finding{}
@@ -50,7 +59,7 @@ func TestDependencyContext(t *testing.T) {
 	}
 	for k, want := range map[key][3]string{
 		{"npm/package-lock.json", "qs"}:      {"indirect", "", "express"},
-		{"npm/package-lock.json", "lodash"}:  {"direct", "", "lodash"}, // not imported, but what the upload check dropped isn't known
+		{"npm/package-lock.json", "lodash"}:  {"direct", unused, "lodash"},
 		{"poetry/poetry.lock", "urllib3"}:    {"indirect", "imported", "requests"},
 		{"npm/package-lock.json", "express"}: {"direct", "imported", "express"},
 	} {
@@ -90,4 +99,12 @@ func (d trivyDeps) RunTool(ctx context.Context, tool, image, scanDir string) san
 	run := d.fakeDeps.RunTool(ctx, tool, image, scanDir)
 	_ = os.WriteFile(run.Sarif, d.doc, 0o600)
 	return run
+}
+
+func writeZip(t *testing.T, b []byte) string {
+	p := filepath.Join(t.TempDir(), "a.zip")
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

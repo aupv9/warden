@@ -1,0 +1,263 @@
+import ipaddress
+import os
+import pickle
+import subprocess
+from urllib.parse import urlparse
+
+import requests
+import yaml
+from flask import Blueprint, abort, jsonify, redirect, render_template_string, request
+from lxml import etree
+from markupsafe import escape
+from werkzeug.utils import secure_filename
+
+from .db import get_db
+
+bp = Blueprint("shop", __name__)
+UPLOADS = "/var/lib/shop/uploads"
+
+
+# bench:begin sqli-1
+@bp.route("/users")
+def users():
+    name = request.args.get("name", "")
+    rows = get_db().execute(f"SELECT id, name FROM users WHERE name = '{name}'").fetchall()
+    return jsonify([dict(r) for r in rows])
+# bench:end sqli-1
+
+
+# bench:begin sqli-2
+@bp.route("/users/exact")
+def users_exact():
+    name = request.args.get("name", "")
+    rows = get_db().execute("SELECT id, name FROM users WHERE name = ?", (name,)).fetchall()
+    return jsonify([dict(r) for r in rows])
+# bench:end sqli-2
+
+
+# bench:begin sqli-3
+def build_search(term, limit=50):
+    return "SELECT id, name FROM users WHERE name LIKE '%%%s%%' LIMIT %d" % (term, limit)
+
+
+@bp.route("/users/search")
+def search():
+    cursor = get_db().cursor()
+    cursor.execute(build_search(request.args["q"]))
+    return jsonify(cursor.fetchall())
+# bench:end sqli-3
+
+
+# bench:begin sqli-4
+SORT_COLUMNS = {"name": "name", "newest": "created_at DESC"}
+
+
+@bp.route("/users/sorted")
+def users_sorted():
+    order = SORT_COLUMNS.get(request.args.get("sort"), "name")
+    rows = get_db().execute(f"SELECT id, name FROM users ORDER BY {order}").fetchall()
+    return jsonify([dict(r) for r in rows])
+# bench:end sqli-4
+
+
+# bench:begin sqli-5
+@bp.route("/teams/<int:team_id>/users")
+def team_users(team_id):
+    rows = get_db().execute("SELECT id, name FROM users WHERE team_id = %d" % team_id).fetchall()
+    return jsonify([dict(r) for r in rows])
+# bench:end sqli-5
+
+
+# bench:begin cmdi-1
+@bp.route("/ping")
+def ping():
+    out = subprocess.check_output("ping -c 3 " + request.args["host"], shell=True)
+    return out, 200, {"Content-Type": "text/plain"}
+# bench:end cmdi-1
+
+
+# bench:begin cmdi-2
+@bp.route("/ping-address")
+def ping_address():
+    address = str(ipaddress.ip_address(request.args["host"]))
+    out = subprocess.check_output(["ping", "-c", "3", address])
+    return out, 200, {"Content-Type": "text/plain"}
+# bench:end cmdi-2
+
+
+# bench:begin cmdi-3
+def run_backup(folder):
+    return os.system("tar czf /tmp/backup.tgz /srv/data/" + folder)
+
+
+@bp.route("/backup", methods=["POST"])
+def backup():
+    return jsonify(ok=run_backup(request.form["folder"]) == 0)
+# bench:end cmdi-3
+
+
+# bench:begin cmdi-4
+@bp.route("/uptime")
+def uptime():
+    out = subprocess.run("uptime | cut -d, -f1", shell=True, capture_output=True, check=True)
+    return out.stdout, 200, {"Content-Type": "text/plain"}
+# bench:end cmdi-4
+
+
+# bench:begin ssrf-1
+@bp.route("/preview", methods=["POST"])
+def preview():
+    page = requests.get(request.json["url"], timeout=5)
+    return jsonify(status=page.status_code)
+# bench:end ssrf-1
+
+
+# bench:begin ssrf-2
+@bp.route("/preview-trusted", methods=["POST"])
+def preview_trusted():
+    target = urlparse(request.json["url"])
+    if target.scheme != "https" or target.netloc not in {"blog.example.com", "docs.example.com"}:
+        abort(400)
+    page = requests.get(target.geturl(), timeout=5, allow_redirects=False)
+    return jsonify(status=page.status_code)
+# bench:end ssrf-2
+
+
+# bench:begin ssrf-3
+def deliver(url, event):
+    return requests.post(url, json={"event": event}, timeout=5).status_code
+
+
+@bp.route("/webhook-test", methods=["POST"])
+def webhook_test():
+    return jsonify(status=deliver(request.form["callback"], "ping"))
+# bench:end ssrf-3
+
+
+# bench:begin ssrf-4
+@bp.route("/rates")
+def rates():
+    r = requests.get("https://rates.example.com/latest", params={"c": request.args["currency"]}, timeout=5)
+    return jsonify(r.json())
+# bench:end ssrf-4
+
+
+# bench:begin xss-1
+def error_page(message):
+    return "<html><body><p class='error'>" + message + "</p></body></html>"
+
+
+@bp.route("/error")
+def error():
+    return error_page(request.args.get("message", "unknown")), 400
+# bench:end xss-1
+
+
+# bench:begin xss-2
+@bp.route("/welcome")
+def welcome():
+    return f"<h1>Welcome {escape(request.args.get('name', ''))}</h1>"
+# bench:end xss-2
+
+
+# bench:begin codeinj-1
+@bp.route("/render")
+def render():
+    return render_template_string("<h1>" + request.args["title"] + "</h1>")
+# bench:end codeinj-1
+
+
+# bench:begin codeinj-2
+@bp.route("/render-title")
+def render_title():
+    return render_template_string("<h1>{{ title }}</h1>", title=request.args["title"])
+# bench:end codeinj-2
+
+
+# bench:begin pathtraver-1
+def read_upload(name):
+    with open(os.path.join(UPLOADS, name), "rb") as f:
+        return f.read()
+
+
+@bp.route("/files")
+def files():
+    return read_upload(request.args["name"]), 200, {"Content-Type": "application/octet-stream"}
+# bench:end pathtraver-1
+
+
+# bench:begin pathtraver-2
+@bp.route("/files/named")
+def named_file():
+    name = secure_filename(request.args["name"])
+    with open(os.path.join(UPLOADS, name), "rb") as f:
+        return f.read(), 200, {"Content-Type": "application/octet-stream"}
+# bench:end pathtraver-2
+
+
+# bench:begin redirect-1
+def next_url():
+    return request.args.get("next") or "/dashboard"
+
+
+@bp.route("/login/done")
+def login_done():
+    return redirect(next_url())
+# bench:end redirect-1
+
+
+# bench:begin redirect-2
+@bp.route("/logout/done")
+def logout_done():
+    return redirect("/docs" if request.args.get("next") == "docs" else "/")
+# bench:end redirect-2
+
+
+# bench:begin deser-1
+def decode_state(raw):
+    return pickle.loads(bytes.fromhex(raw))
+
+
+@bp.route("/restore", methods=["POST"])
+def restore():
+    return jsonify(decode_state(request.form["state"]))
+# bench:end deser-1
+
+
+# bench:begin deser-2
+@bp.route("/settings", methods=["POST"])
+def settings():
+    return jsonify(yaml.safe_load(request.get_data()))
+# bench:end deser-2
+
+
+# bench:begin deser-3
+@bp.route("/settings/legacy", methods=["POST"])
+def legacy_settings():
+    return jsonify(yaml.load(request.get_data(), Loader=yaml.UnsafeLoader))
+# bench:end deser-3
+
+
+# bench:begin deser-4
+@bp.route("/settings/loader", methods=["POST"])
+def loader_settings():
+    return jsonify(yaml.load(request.get_data(), Loader=yaml.SafeLoader))
+# bench:end deser-4
+
+
+# bench:begin xxe-1
+@bp.route("/import", methods=["POST"])
+def import_xml():
+    parser = etree.XMLParser(resolve_entities=True, load_dtd=True)
+    root = etree.fromstring(request.get_data(), parser)
+    return jsonify(items=len(root.findall("item")))
+# bench:end xxe-1
+
+
+# bench:begin xxe-2
+@bp.route("/import-plain", methods=["POST"])
+def import_xml_plain():
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(request.get_data(), parser)
+    return jsonify(items=len(root.findall("item")))
+# bench:end xxe-2

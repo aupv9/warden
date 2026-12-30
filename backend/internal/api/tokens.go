@@ -183,6 +183,7 @@ func (h tokenHandlers) gate(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := h.svc.Gate(c.Request.Context(), actor(c), scanID, c.Query("fail_on"), c.Query("fail_on_kev"))
+	out, err := h.svc.Gate(c.Request.Context(), actor(c), scanID, service.GateOptions{
+		FailOn: c.Query("fail_on"), FailOnKEV: c.Query("fail_on_kev"), FailOnIncomplete: c.Query("fail_on_incomplete")})
 	reply(c, false, out, err)
 }

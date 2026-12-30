@@ -1,0 +1,34 @@
+import axios from 'axios';
+import { Pool } from 'pg';
+
+const pool = new Pool();
+
+export class InvoiceService {
+  // bench:begin x-sqli-1
+  async findByCustomer(customer: string) {
+    const r = await pool.query(`SELECT * FROM invoices WHERE customer = '${customer}'`);
+    return r.rows;
+  }
+  // bench:end x-sqli-1
+
+  // bench:begin x-sqli-2
+  async findByState(state: string) {
+    const r = await pool.query(`SELECT * FROM invoices WHERE state = '${state}'`);
+    return r.rows;
+  }
+  // bench:end x-sqli-2
+
+  // bench:begin x-ssrf-1
+  async probe(url: string): Promise<boolean> {
+    const r = await axios.head(url);
+    return r.status < 400;
+  }
+  // bench:end x-ssrf-1
+
+  // bench:begin x-ssrf-2
+  async probeGateway(url: string): Promise<boolean> {
+    const r = await axios.head(url);
+    return r.status < 400;
+  }
+  // bench:end x-ssrf-2
+}

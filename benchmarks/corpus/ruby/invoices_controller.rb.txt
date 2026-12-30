@@ -1,0 +1,27 @@
+class InvoicesController < ApplicationController
+  # bench:begin x-sqli-1
+  def index
+    render json: InvoiceSearch.new.by_customer(params[:customer])
+  end
+  # bench:end x-sqli-1
+
+  # bench:begin x-sqli-2
+  def overdue
+    render json: InvoiceSearch.new.by_state("overdue")
+  end
+  # bench:end x-sqli-2
+
+  # bench:begin x-cmdi-1
+  def print
+    InvoicePrinter.print(params[:printer])
+    head :accepted
+  end
+  # bench:end x-cmdi-1
+
+  # bench:begin x-cmdi-2
+  def print_front_desk
+    InvoicePrinter.print_on("front-desk")
+    head :accepted
+  end
+  # bench:end x-cmdi-2
+end

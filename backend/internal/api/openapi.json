@@ -758,7 +758,7 @@
                 "type": "null"
               }
             ],
-            "description": "null until the scan finishes, and for scans that recorded none."
+            "description": "null until the scan finishes, and for scans that recorded none: image, history and import scans, and those of releases before 0.8."
           }
         },
         "required": [
@@ -2718,6 +2718,20 @@
               "format": "uuid"
             },
             "description": "Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "Every tool the scan selected succeeded."
+          },
+          "incomplete_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The selected tools whose run didn't succeed: failed, timed out, skipped, or not finished yet."
+          },
+          "fail_on_incomplete": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2730,7 +2744,10 @@
           "blocking",
           "fail_on_kev",
           "kev",
-          "blocking_new"
+          "blocking_new",
+          "complete",
+          "incomplete_tools",
+          "fail_on_incomplete"
         ],
         "additionalProperties": false,
         "description": "counts: active issues (open, assigned, in_progress, reopened) seen in this scan. false_positive and risk_accepted issues never block."
@@ -4904,7 +4921,8 @@
               "type": "object",
               "properties": {
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Opengrep's name for the language. With the suffix ' (not scanned)': files of a language it knows, but doesn't recognize by their names."
                 },
                 "files": {
                   "type": "integer",
@@ -4913,7 +4931,7 @@
                 "rules": {
                   "type": "integer",
                   "minimum": 0,
-                  "description": "Opengrep rules for the language; 0 means its code got no SAST."
+                  "description": "Rules that ran on the language's files (Warden's and the org's); 0 means its code got no SAST, also when Opengrep wasn't selected or failed."
                 }
               },
               "required": [
@@ -4922,7 +4940,8 @@
                 "rules"
               ],
               "additionalProperties": false
-            }
+            },
+            "description": "The code in the upload by language, most files first; empty when the mirror has no rule manifest. Data formats (JSON, YAML, \u2026) are listed only when rules read them."
           },
           "rule_errors": {
             "type": "integer",
@@ -10227,6 +10246,16 @@
               "default": false
             },
             "description": "Also fail on any active issue with a CVE in KEV, whatever its severity."
+          },
+          {
+            "name": "fail_on_incomplete",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "description": "Fail a scan that finished without one of its tools (incomplete_tools): what a scanner that crashed or timed out would have found is unknown."
           }
         ],
         "responses": {

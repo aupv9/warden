@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Controller;
+
+use App\Service\ReportService;
+
+class ReportController
+{
+    private ReportService $reports;
+
+    public function __construct(ReportService $reports)
+    {
+        $this->reports = $reports;
+    }
+
+    // bench:begin x-sqli-1
+    public function byOwner(): array
+    {
+        return $this->reports->findByOwner($_GET['owner']);
+    }
+    // bench:end x-sqli-1
+
+    // bench:begin x-sqli-2
+    public function published(): array
+    {
+        return $this->reports->findByStatus('published');
+    }
+    // bench:end x-sqli-2
+
+    // bench:begin x-cmdi-1
+    public function export(): string
+    {
+        return $this->reports->render($_POST['format']);
+    }
+    // bench:end x-cmdi-1
+
+    // bench:begin x-cmdi-2
+    public function pdf(): string
+    {
+        return $this->reports->renderTo('pdf');
+    }
+    // bench:end x-cmdi-2
+}

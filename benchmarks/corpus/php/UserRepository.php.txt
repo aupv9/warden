@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Repository;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class UserRepository
+{
+    private \mysqli $mysqli;
+    private \PDO $pdo;
+
+    public function __construct(\mysqli $mysqli, \PDO $pdo)
+    {
+        $this->mysqli = $mysqli;
+        $this->pdo = $pdo;
+    }
+
+    // bench:begin sqli-1
+    public function login()
+    {
+        $user = $_POST['username'];
+        $res = mysqli_query($this->mysqli, "SELECT * FROM users WHERE username = '$user' LIMIT 1");
+        return mysqli_fetch_assoc($res);
+    }
+    // bench:end sqli-1
+
+    // bench:begin sqli-2
+    public function loginPrepared()
+    {
+        $stmt = $this->mysqli->prepare('SELECT * FROM users WHERE username = ? LIMIT 1');
+        $stmt->bind_param('s', $_POST['username']);
+        $stmt->execute();
+        return $stmt->get_result()->fetch_assoc();
+    }
+    // bench:end sqli-2
+
+    // bench:begin sqli-3
+    public function search()
+    {
+        $term = $_GET['q'] ?? '';
+        $sql = "SELECT id, name FROM users WHERE name LIKE '%" . $term . "%'";
+        return $this->pdo->query($sql)->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    // bench:end sqli-3
+
+    // bench:begin sqli-4
+    public function page()
+    {
+        $offset = (int) ($_GET['offset'] ?? 0);
+        $sql = "SELECT id, name FROM users ORDER BY id LIMIT 50 OFFSET " . $offset;
+        return $this->pdo->query($sql)->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    // bench:end sqli-4
+
+    // bench:begin sqli-5
+    private function buildFilter(array $input): string
+    {
+        $where = '1 = 1';
+        if (!empty($input['city'])) {
+            $where .= " AND city = '" . $input['city'] . "'";
+        }
+        return $where;
+    }
+
+    public function filter()
+    {
+        $where = $this->buildFilter($_GET);
+        return $this->pdo->query("SELECT id, name FROM users WHERE $where")->fetchAll();
+    }
+    // bench:end sqli-5
+
+    // bench:begin sqli-6
+    public function sorted()
+    {
+        $column = in_array($_GET['sort'] ?? '', ['name', 'email', 'created_at'], true) ? $_GET['sort'] : 'id';
+        return $this->pdo->query("SELECT id, name FROM users ORDER BY $column")->fetchAll();
+    }
+    // bench:end sqli-6
+
+    // bench:begin sqli-7
+    public function laravelByRole(Request $request)
+    {
+        $role = $request->input('role');
+        return DB::select("SELECT id, name FROM users WHERE role = '" . $role . "'");
+    }
+    // bench:end sqli-7
+
+    // bench:begin sqli-8
+    public function laravelByRoleBound(Request $request)
+    {
+        return DB::select('SELECT id, name FROM users WHERE role = ?', [$request->input('role')]);
+    }
+    // bench:end sqli-8
+}

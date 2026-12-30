@@ -157,7 +157,7 @@ func (f *fakeSandbox) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.
 		doc = fn(c.ScanDir)
 	}
 	if f.empty {
-		doc = st.Doc([]any{})
+		doc = st.Doc([]any{}, st.M{"id": "data.rules.r1"}) // the default finding's rule ran
 	}
 	b, _ := json.Marshal(doc)
 	p := filepath.Join(out, "result.sarif")
@@ -265,6 +265,7 @@ func (h *harness) scanSteps(status string, overrides ...dbtest.Step) []dbtest.St
 		{Prefix: "INSERT INTO occurrence", Affected: 1},
 		{Prefix: "UPDATE scan_tool_run SET findings_count", Affected: 1},
 		{Prefix: "UPDATE scan SET status = $2, error_code = NULL", Affected: 1},
+		{Prefix: "UPDATE scan SET coverage", Affected: 1},
 		{Prefix: "UPDATE scan SET status = 'failed'", Affected: 1},
 		{Prefix: "UPDATE scan SET finished_at", Affected: 1},
 	}
@@ -349,6 +350,32 @@ func (h *harness) failedWith(code string) {
 	// The creator hears about it (scan.finished), in the same transaction.
 	if ob := h.db.Calls("INSERT INTO outbox_event"); len(ob) != 1 || ob[0].Args[1] != "scan.finished" {
 		h.t.Fatalf("outbox %v", ob)
+	}
+}
+
+// The mirror's rule manifest names the languages a scan covered; without a
+// usable one the scan runs all the same.
+func TestRunScanRecordsCoverage(t *testing.T) {
+	for name, c := range map[string]struct{ manifest, want string }{
+		"manifest": {`{"version":"1","languages":{"python":2},"rules":{"r1":{"languages":["python"]},"gone":{"languages":["python"]}}}`,
+			`{"files":1,"skipped":[],"languages":[{"name":"python","files":1,"rules":1}],"rule_errors":0}`},
+		"none":   {"", `{"files":1,"skipped":[],"languages":[],"rule_errors":0}`},
+		"broken": {`{"version":`, `{"files":1,"skipped":[],"languages":[],"rule_errors":0}`},
+	} {
+		h := newHarness(t, "queued")
+		h.env.MirrorDir = t.TempDir()
+		_ = os.Mkdir(filepath.Join(h.env.MirrorDir, "opengrep"), 0o700)
+		if c.manifest != "" {
+			_ = os.WriteFile(filepath.Join(h.env.MirrorDir, "opengrep", "manifest.json"), []byte(c.manifest), 0o600)
+		}
+		h.sb.docs = map[string]st.M{"opengrep": st.Doc([]any{}, st.M{"id": "data.rules.r1"})}
+		if err := h.run(1); err != nil {
+			t.Fatal(name, err)
+		}
+		got := h.db.Calls("UPDATE scan SET coverage")
+		if len(got) != 1 || string(got[0].Args[1].([]byte)) != c.want {
+			t.Errorf("%s: %s", name, got[0].Args[1])
+		}
 	}
 }
 

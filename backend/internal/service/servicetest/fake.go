@@ -245,6 +245,9 @@ func (f *Fake) AddScan(project, by uuid.UUID, status string, size int64) uuid.UU
 	f.st.Scans[id] = scanRow{CreatedByID: by, Scan: service.Scan{ID: id, OrgID: org, ProjectID: project, Status: status,
 		FileName: "src.zip", FileSize: size, Tools: []string{"gitleaks"}, CreatedAt: service.Time(f.tick()), Kind: "source",
 		ObjectKey: service.ObjectKey(org, id), SHA256: strings.Repeat("a", 64)}}
+	if status == "completed" { // which means that every tool succeeded
+		f.st.ToolRuns[id] = []service.ToolRun{{Tool: "gitleaks", Status: "succeeded"}}
+	}
 	return id
 }
 

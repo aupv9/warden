@@ -23,6 +23,7 @@ type ExistingIssue struct {
 	Fingerprint        string
 	Tool               string
 	RuleID             string
+	FilePath           string
 	Status             issuestate.Status
 	Severity           severity.Severity
 	SeverityOverridden bool
@@ -42,12 +43,48 @@ type PlanInput struct {
 	// ran: a rule that was disabled, deleted, scoped to other projects or no
 	// longer valid didn't look, so its issues stay open.
 	OrgRulesRun map[RuleRun]bool
+	// RulesLoaded: by tool, every rule its run loaded (orchestrator.Outcome).
+	// An issue whose rule is gone from the mirror, or didn't load, stays open:
+	// nothing looked for it. A tool that isn't here doesn't list its rules, and
+	// succeeding is all that is known about it.
+	RulesLoaded map[string]map[string]bool
+	// Unscanned: by tool, the files its run left out (too large), or the rules
+	// that gave up on them (none listed: all). Their issues there stay open for
+	// the same reason.
+	Unscanned map[string]map[string][]string
 	// Import: the scan imports another tool's results (kind import). It
 	// matches, reopens and fixes only issues of tool external; any other
 	// scan only issues of other tools. Targets keep them apart already
 	// ('(import) …' is no image repository); this keeps an import from ever
 	// touching a Warden scanner's issue, and the other way round.
 	Import bool
+}
+
+// retiredRules are Warden's internal guardrails (rules/guardrails), which
+// releases before 0.8 also ran on customers' code. No scan loads them any
+// more, and what they opened there says nothing about that code ("use
+// zipcheck.Extract"), so any succeeded Opengrep scan may fix it.
+var retiredRules = map[string]bool{
+	"warden.unsafe-archive-extract":      true,
+	"warden.docker-socket-in-sandbox":    true,
+	"warden.exec-via-shell":              true,
+	"warden.jwt-unverified":              true,
+	"warden.tls-verify-disabled":         true,
+	"warden.rls-setting-not-fail-closed": true,
+}
+
+// looked reports whether e's tool looked for it in this scan, so that not
+// finding it means it is gone. (Whether the tool succeeded and an org rule
+// ran is checked apart.)
+func (in PlanInput) looked(e ExistingIssue) bool {
+	if e.Tool == "opengrep" && retiredRules[e.RuleID] {
+		return true
+	}
+	if loaded, known := in.RulesLoaded[e.Tool]; known && !loaded[e.RuleID] {
+		return false
+	}
+	gaveUp, ok := in.Unscanned[e.Tool][e.FilePath]
+	return !ok || len(gaveUp) > 0 && !slices.Contains(gaveUp, e.RuleID)
 }
 
 // RuleRun names a rule of a tool (keys are unique per tool, not across tools).
@@ -199,6 +236,9 @@ func BuildPlan(in PlanInput) (Plan, error) {
 			continue
 		}
 		if sarif.IsOrgRule(e.Tool, e.RuleID) && !in.OrgRulesRun[RuleRun{e.Tool, e.RuleID}] {
+			continue
+		}
+		if !in.looked(e) {
 			continue
 		}
 		if _, err := issuestate.Check(e.Status, issuestate.Fixed, issuestate.System); err != nil {

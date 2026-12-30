@@ -247,6 +247,41 @@ jobs:
           kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
           kubectl -n kube-system logs ds/kube-network-policies --tail=50 || true
 
+  # Detection quality (benchmarks/README.md): the pinned rules against code with
+  # known answers, with the worker's own Opengrep command and sandbox settings
+  # (runc: gVisor changes the speed, not the findings). A recall or a false
+  # positive rate worse than benchmarks/thresholds.json fails. The network is
+  # used for the pinned image, rules and corpora only; the corpora are checked
+  # against their commit, also when they come from the cache.
+  bench:
+    runs-on: ubuntu-24.04
+    needs: [lint, test]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/bench/corpora
+          key: bench-corpora-${{ hashFiles('benchmarks/corpora.json') }}
+      - name: Rule tests
+        run: make test-rules
+      - name: Benchmark
+        run: make bench BENCH_ARGS="-parallel 3"
+      - name: Results in the job summary
+        if: always()
+        run: cat reports/bench/results.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-results
+          path: reports/bench/results.*
+          retention-days: 90
+
   # Warden scans itself with the production sandbox (gVisor). Any Critical or
   # un-baselined High blocks every run, so a finding surfaces on its pull request
   # instead of at release time (v0.1.0-alpha.1 was stopped at the tag by one).
@@ -272,11 +307,20 @@ jobs:
           sudo /usr/local/bin/runsc install
           sudo systemctl restart docker
           docker info -f '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Offline mirror (Trivy DB, pinned Opengrep rules)
+      - name: Offline mirror (Trivy DB, Opengrep rules built by warden-rulepack)
         run: ./scripts/sync-mirror.sh
       - name: Self-scan
         run: |
           go -C backend run ./cmd/selfscan -root "$GITHUB_WORKSPACE" -runtime runsc -fail-on high
+      # With the Opengrep of the image the self-scan just built. Prints the
+      # rules per language.
+      - name: Every Opengrep rule of the mirror loads, every guardrail fires
+        run: |
+          id="$(docker create warden/opengrep:selfscan true)"
+          docker cp "$id:/usr/local/bin/opengrep" "$RUNNER_TEMP/opengrep"
+          docker rm "$id" >/dev/null
+          WARDEN_OPENGREP="$RUNNER_TEMP/opengrep" WARDEN_TEST_MIRROR="$GITHUB_WORKSPACE/.cache/mirror" \
+            go -C backend test -count=1 -v -run '^(TestMirrorLoads|TestBrokenRuleIsSeen|TestGuardrailsFire)$' ./internal/rulepack
       - name: Kernel OOM log (on failure)
         if: failure()
         run: sudo dmesg -T | grep -iE 'out of memory|oom|killed process' | tail -20 || echo "no OOM entries"
@@ -316,7 +360,7 @@ jobs:
           sudo /usr/local/bin/runsc install
           sudo systemctl restart docker
           docker info -f '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Offline mirror (Trivy DB, pinned Opengrep rules)
+      - name: Offline mirror (Trivy DB, Opengrep rules built by warden-rulepack)
         run: ./scripts/sync-mirror.sh
       - name: kind cluster with gVisor, registry and images
         run: ./scripts/kind-gvisor.sh
