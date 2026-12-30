@@ -24,8 +24,14 @@ rules:
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
       # Rails, Sinatra, Grape, Rack
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -42,6 +48,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -56,6 +64,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       # An allow-list
       - by-side-effect: true
@@ -134,10 +154,18 @@ rules:
                       - pattern: $MODEL. ... .$M($X, ...)
                   - metavariable-regex:
                       metavariable: $M
-                      regex: ^(find_by_sql|count_by_sql|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|order|reorder|pluck)$
+                      regex: ^(find_by_sql|count_by_sql|exec_query|select_all|select_one|select_value|select_values|select_rows|order|reorder|pluck)$
                   - metavariable-regex:
                       metavariable: $X
                       regex: '^(?!\{|\[|\w+: )'
+              - patterns:
+                  - pattern: $CONN.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(execute|exec|query|exec_params|async_exec)$
+                  - metavariable-regex:
+                      metavariable: $CONN
+                      regex: (?i).*(connection|conn|db|database|client|mysql|pg|sqlite\w*|base)$
           - focus-metavariable: $X
 
   - id: command-injection
@@ -161,8 +189,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -179,6 +213,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -193,6 +229,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       # An allow-list
       - by-side-effect: true
@@ -293,8 +341,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -311,6 +365,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -324,6 +380,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       - by-side-effect: true
         patterns:
@@ -416,8 +484,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -434,6 +508,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -447,6 +523,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       - by-side-effect: true
         patterns:
@@ -515,7 +603,7 @@ rules:
 
   - id: path-traversal
     languages: [ruby]
-    severity: ERROR
+    severity: WARNING
     message: >-
       Request data is used in a file path without checking where it ends up, so "../" sequences reach files
       outside the intended directory (File.join doesn't prevent that). Expand the path and require that it
@@ -525,17 +613,23 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
       owasp: ["A01:2021 - Broken Access Control"]
-      confidence: HIGH
+      confidence: LOW
       impact: HIGH
       likelihood: MEDIUM
-      security-severity: "7.5"
+      security-severity: "5.5"
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -552,6 +646,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -566,6 +662,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       # An allow-list
       - by-side-effect: true
@@ -625,6 +733,7 @@ rules:
 
       - pattern: File.basename(...)
       - pattern: File.extname(...)
+      - pattern: $D.hexdigest(...)
       - pattern: ActiveStorage::Filename.new(...)
       - pattern: $X.parameterize
       - pattern: $X.tempfile
@@ -723,8 +832,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -741,6 +856,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -755,6 +872,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       # An allow-list
       - by-side-effect: true
@@ -933,17 +1062,23 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
       owasp: ["A01:2021 - Broken Access Control"]
-      confidence: MEDIUM
+      confidence: LOW
       impact: MEDIUM
       likelihood: MEDIUM
-      security-severity: "6.1"
+      security-severity: "4.7"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -960,6 +1095,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -974,6 +1111,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       # An allow-list
       - by-side-effect: true
@@ -1178,8 +1327,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -1196,6 +1351,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -1210,6 +1367,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
 
       # An allow-list
       - by-side-effect: true
@@ -1268,6 +1437,7 @@ rules:
               regex: ^[A-Z][A-Z0-9_]+$
 
       - pattern: sanitize(...)
+      - pattern: $O.sanitize(...)
       - pattern: strip_tags(...)
       - pattern: h(...)
       - pattern: html_escape(...)
@@ -1311,8 +1481,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -1329,6 +1505,8 @@ rules:
       - pattern: Integer(...)
       - pattern: Float(...)
       - pattern: $X.length
+      - pattern: $X.to_sql
+      - pattern: $X.id
       - pattern: $X.size
       - pattern: $X.present?
       - pattern: $X.blank?
@@ -1343,6 +1521,18 @@ rules:
           - metavariable-regex:
               metavariable: $FIND
               regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $CLASS.$CALL(...)
+              - pattern: $CLASS.$ATTR.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1378,8 +1568,14 @@ rules:
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
-      - pattern: params
-      - pattern: cookies
+      - pattern: params[...]
+      - patterns:
+          - pattern: params.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(fetch|dig|require|permit|expect|slice|except|to_unsafe_h|to_unsafe_hash|values|values_at|delete|each|map)$
+      - pattern: cookies[...]
+      - pattern: cookies.$JAR[...]
       - patterns:
           - pattern: request.$PROP
           - metavariable-regex:
@@ -1483,5 +1679,16 @@ rules:
         to: $L
     pattern-sinks:
       - patterns:
-          - pattern: $P.permit!
+          - pattern-either:
+              - patterns:
+                  - pattern: $P.permit!
+                  - metavariable-regex:
+                      metavariable: $P
+                      regex: ^params(\.require\(.*\))?$
+              - patterns:
+                  - pattern: $P.permit!
+                  - pattern-inside: $MODEL.$SET(..., $P.permit!, ...)
+                  - metavariable-regex:
+                      metavariable: $SET
+                      regex: ^(new|create!?|update!?|update_attributes!?|assign_attributes|insert|build)$
           - focus-metavariable: $P

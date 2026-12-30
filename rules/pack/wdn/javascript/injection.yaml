@@ -88,7 +88,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -267,7 +267,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -458,7 +458,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -630,7 +630,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -783,7 +783,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -1000,7 +1000,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -1029,7 +1029,7 @@ rules:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
-              regex: ^`(https?://[^/{$`]+/|/[^/{$`\\]|[\w-]+/|[^{$`]*\?|(https?://)?\$\{(this\.)?(process\.env\.|[A-Z][A-Z0-9_.]+\b|[\w.()]*([bB]ase|[cC]onfig|[sS]ettings|[eE]ndpoint|[oO]rigin|[hH]ost|[aA]piUrl)))
+              regex: ^`(https?://[^/{$`]+/|/[^/{$`\\]|[\w-]+/|[^{$`]*\?|\$\{[\w.]+\(\)\}[/?]|(https?://)?\$\{(this\.)?(process\.env\.|[A-Z][A-Z0-9_.]+\b|[\w.()]*([bB]ase|[cC]onfig|[sS]ettings|[eE]ndpoint|[oO]rigin|[hH]ost|[aA]piUrl)))
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1184,10 +1184,10 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
       owasp: ["A01:2021 - Broken Access Control"]
-      confidence: MEDIUM
+      confidence: LOW
       impact: MEDIUM
       likelihood: MEDIUM
-      security-severity: "6.1"
+      security-severity: "4.7"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
@@ -1254,7 +1254,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -1283,7 +1283,7 @@ rules:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
-              regex: ^`(https?://[^/{$`]+/|/[^/{$`\\]|[\w-]+/|[^{$`]*\?|(https?://)?\$\{(this\.)?(process\.env\.|[A-Z][A-Z0-9_.]+\b|[\w.()]*([bB]ase|[cC]onfig|[sS]ettings|[eE]ndpoint|[oO]rigin|[hH]ost|[aA]piUrl)))
+              regex: ^`(https?://[^/{$`]+/|/[^/{$`\\]|[\w-]+/|[^{$`]*\?|\$\{[\w.]+\(\)\}[/?]|(https?://)?\$\{(this\.)?(process\.env\.|[A-Z][A-Z0-9_.]+\b|[\w.()]*([bB]ase|[cC]onfig|[sS]ettings|[eE]ndpoint|[oO]rigin|[hH]ost|[aA]piUrl)))
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1404,7 +1404,7 @@ rules:
               - pattern: $O.$F(...)
           - metavariable-regex:
               metavariable: $F
-              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize)\w*(url|path|redirect)\w*)$
+              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize|resolve|allowed)\w*(url|path|redirect)\w*)$
       # The request's own address
       - patterns:
           - pattern: $R.$PROP
@@ -1522,7 +1522,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -1548,7 +1548,7 @@ rules:
               - pattern: $O.$F(...)
           - metavariable-regex:
               metavariable: $F
-              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize)\w*(url|path|redirect)\w*)$
+              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize|resolve|allowed)\w*(url|path|redirect)\w*)$
       - pattern: escape(...)
       - pattern: encodeURIComponent(...)
       - pattern: JSON.stringify(...)
@@ -1745,7 +1745,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
@@ -1903,7 +1903,7 @@ rules:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: ^(this\.)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
