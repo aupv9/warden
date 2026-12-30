@@ -107,6 +107,10 @@ and after 20 rules timed out on a file the file's remaining rules don't run.
 4 GiB). On a Docker host these are limits, not reservations: size `WARDEN_SCAN__SLOTS_PER_NODE` to the
 host's memory. The Helm chart's default sandbox quota fits 7 concurrent source scans; a values file
 with its own `sandbox.resourceQuota` needs about 4.25 CPUs and 8.75 GiB for each.
+Opengrep's 25-minute limit is fixed, and `WARDEN_SCAN__TIMEOUT` (30m) bounds the whole scan. Most
+projects take a few minutes (Gitea, 6,918 files: about 2). A very large JavaScript/TypeScript monorepo
+(measured: 10,190 files, 2,344 CPU seconds) may not finish, least of all under gVisor: the scan is then
+partial, without Opengrep's results, and doesn't pass the gate.
 
 **Limits of the analysis.** Opengrep follows data through the functions of one file, not from file to
 file. Trivy runs offline and never runs your build: see "Maven and Gradle" below.
