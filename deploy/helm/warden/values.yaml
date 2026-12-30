@@ -266,8 +266,8 @@ mirror:
       volumeAttributes: {}
   cronjob:
     enabled: true
-    # The CronJob's own image: bash, curl, jq and gzip, with Warden's
-    # scripts/sync-mirror.sh, scanners/ and rules/opengrep under /opt/warden
+    # The CronJob's own image: bash, curl, jq, gzip and warden-rulepack, with
+    # Warden's scripts/sync-mirror.sh, scanners/ and rules/pack under /opt/warden
     # (deploy/helm/mirror/Dockerfile builds one). Pinned by digest.
     image: ""
     schedule: "17 3 * * *"

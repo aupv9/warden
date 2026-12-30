@@ -4,4 +4,11 @@
 !scripts/sync-mirror.sh
 !scanners/images.lock.json
 !scanners/gitleaks/gitleaks.toml
-!rules/opengrep
+!rules/pack
+!backend/go.mod
+!backend/go.sum
+!backend/cmd/warden-rulepack
+!backend/internal/rulepack
+!backend/internal/domain/severity
+**/*_test.go
+**/testdata

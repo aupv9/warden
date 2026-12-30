@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // ManifestFile is the manifest's name in the mirror's opengrep directory.
@@ -57,4 +58,14 @@ func Load(path string) (*Manifest, error) {
 		return nil, errors.New("rule manifest: no version, languages or rules")
 	}
 	return &m, nil
+}
+
+// Table lists the rules per language, for a log.
+func (m *Manifest) Table() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "    %d Opengrep rules, version %.16s\n", len(m.Rules), m.Version)
+	for _, l := range sortedKeys(m.Languages) {
+		fmt.Fprintf(&b, "    %-14s %4d\n", l, m.Languages[l])
+	}
+	return b.String()
 }

@@ -6,6 +6,9 @@ set -euo pipefail
 # WARDEN_MIRROR_SKIP_TRIVY=1 skips the Trivy DB (the one step that needs
 # Docker), for a caller that fetches it itself: the Helm chart's mirror
 # CronJob runs the pinned Trivy image as an init container for it.
+# The Opengrep rules are built by warden-rulepack: WARDEN_RULEPACK (a path) if
+# set, else from this checkout's source when Go is installed (make mirror, CI),
+# else the one on PATH (the mirror images: deploy/compose/mirror, deploy/helm/mirror).
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MIRROR="${MIRROR:-$ROOT/.cache/mirror}"
 LOCK="$ROOT/scanners/images.lock.json"
@@ -28,6 +31,16 @@ EPSS_URL="${WARDEN_EPSS_URL:-https://epss.empiricalsecurity.com/epss_scores-curr
 OSV_URL="${WARDEN_OSV_URL:-https://osv-vulnerabilities.storage.googleapis.com}"
 OSV_ECOSYSTEMS="${WARDEN_OSV_ECOSYSTEMS:-npm PyPI Go Maven crates.io RubyGems NuGet Packagist}"
 
+rulepack() {
+  if [ -n "${WARDEN_RULEPACK:-}" ]; then "$WARDEN_RULEPACK" "$@"
+  elif [ -f "$ROOT/backend/go.mod" ] && command -v go >/dev/null; then go -C "$ROOT/backend" run ./cmd/warden-rulepack "$@"
+  elif command -v warden-rulepack >/dev/null; then warden-rulepack "$@"
+  else
+    echo "sync-mirror.sh needs warden-rulepack to build the Opengrep rules: install Go, put the binary of this Warden release on PATH, or set WARDEN_RULEPACK" >&2
+    return 1
+  fi
+}
+
 mkdir -p "$MIRROR"/{trivy,opengrep,gitleaks,checkov,intel,intel/osv}
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
@@ -46,16 +59,11 @@ else
 fi
 
 echo "==> opengrep-rules @ ${RULES_COMMIT:0:12}"
-curl -fsSL "${RULES_REPO}/archive/${RULES_COMMIT}.tar.gz" | tar -xz -C "$tmp"
-src="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
-rm -rf "$MIRROR/opengrep/rules" && mkdir -p "$MIRROR/opengrep/rules"
-for lang in python go javascript typescript dockerfile yaml generic bash; do
-  [ -d "$src/$lang" ] || continue
-  (cd "$src" && find "$lang" -type f \( -name '*.yaml' -o -name '*.yml' \) \
-     -path '*/security/*' ! -path '*secret*' ! -name '*.test.yaml' ! -name '*.test.yml' ! -path '*/fixtures/*' -print0 \
-   | xargs -0 -I{} sh -c 'mkdir -p "$1/$(dirname "$2")" && cp "$2" "$1/$2"' _ "$MIRROR/opengrep/rules" {})
-done
-cp "$ROOT"/rules/opengrep/*.yml "$MIRROR/opengrep/rules/"
+mkdir "$tmp/rules"
+curl -fsSL "${RULES_REPO}/archive/${RULES_COMMIT}.tar.gz" | tar -xz --strip-components=1 -C "$tmp/rules"
+# Selects upstream's security rules, adds Warden's own (rules/pack) and replaces
+# opengrep/rules and manifest.json in one step: a failure keeps the previous ones.
+rulepack -upstream "$tmp/rules" -pack "$ROOT/rules/pack" -out "$(cd "$MIRROR/opengrep" && pwd)"
 
 echo "==> gitleaks config"
 cp "$ROOT/scanners/gitleaks/gitleaks.toml" "$MIRROR/gitleaks/gitleaks.toml"
