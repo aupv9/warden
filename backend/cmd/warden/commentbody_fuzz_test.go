@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 )
 
 // FuzzCommentBody renders a whole comment from hostile gate fields: the
@@ -26,6 +28,11 @@ func FuzzCommentBody(f *testing.F) {
 		line := 12
 		g := gate{Status: status, Finished: n%7 != 0, FailOn: []string{"critical", "high", "medium", "low", "info", status}[n%6],
 			FailOnKEV: kev, KEV: int(n), Counts: map[string]int{"critical": int(n), "high": 1}}
+		if n%3 == 0 { // incomplete, with code no rule covers
+			g.Complete = new(bool)
+			g.IncompleteTools, g.runs = []string{rule, pkgVersion, "trivy"}, []toolRun{{Tool: rule, Status: status}}
+			g.noRules = []coverage.Language{{Name: title, Files: 1}, {Name: path, Files: int(n)}}
+		}
 		for i := range int(n % 40) {
 			is := issue{ID: uuid.NewSHA1(uuid.Nil, []byte{byte(i)}).String(), Key: title, Title: title + rule, Severity: rule,
 				RuleID: rule, KEV: i%3 == 0}
