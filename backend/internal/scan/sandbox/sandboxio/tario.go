@@ -130,7 +130,13 @@ func Receive(r io.Reader, dir string, l Limits) (Stats, error) {
 			if err := checkFile(l, name, hdr.Size, st.Bytes); err != nil {
 				return st, err
 			}
-			if err := writeFile(root, name, tr, hdr.Size); err != nil {
+			// Scripts in the scanned tree stay executable (zipcheck.Extract);
+			// nothing that comes out of a Pod is.
+			perm := fs.FileMode(0o644)
+			if l.Files == nil && hdr.Mode&0o111 != 0 {
+				perm = 0o755
+			}
+			if err := writeFile(root, name, tr, hdr.Size, perm); err != nil {
 				return st, err
 			}
 			st.Files++
@@ -201,13 +207,13 @@ func mkdirs(root *os.Root, name string) error {
 	return nil
 }
 
-func writeFile(root *os.Root, name string, r io.Reader, size int64) (err error) {
+func writeFile(root *os.Root, name string, r io.Reader, size int64, perm fs.FileMode) (err error) {
 	if dir := path.Dir(name); dir != "." {
 		if err := mkdirs(root, dir); err != nil {
 			return err
 		}
 	}
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o644)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, perm)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			// A case-insensitive file system folds two names into one.
@@ -354,7 +360,11 @@ func sendFile(tw *tar.Writer, p, name string, room int64) (int64, error) {
 	if fi.Size() > room {
 		return 0, reject("IO_TOO_LARGE", "content exceeds the limit at %q", name)
 	}
-	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: fi.Size()}); err != nil {
+	mode := int64(0o644)
+	if fi.Mode()&0o111 != 0 {
+		mode = 0o755
+	}
+	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Size: fi.Size()}); err != nil {
 		return 0, err
 	}
 	// Exactly the size in the header: a file that changed underneath fails
