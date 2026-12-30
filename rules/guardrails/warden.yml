@@ -1,3 +1,7 @@
+# Rules about Warden's own code, run by selfscan only (backend/cmd/selfscan).
+# They name Warden's packages and are wrong for anyone else's code: never put
+# them in rules/pack, which every customer's scan gets. Each must fire on its
+# sample in backend/internal/rulepack/guardrails_test.go.
 rules:
   - id: warden.unsafe-archive-extract
     languages: [go]
@@ -28,7 +32,9 @@ rules:
       security-severity: "9.1"
 
   - id: warden.docker-socket-in-sandbox
-    languages: [go, yaml, generic]
+    # regex: every text file. It can't be combined with another language
+    # ("invalid language generic"): Opengrep drops the whole rule.
+    languages: [regex]
     severity: ERROR
     message: The Docker socket must never be mounted into a scanner sandbox.
     pattern-regex: "/var/run/docker\\.sock\\s*:"
@@ -82,7 +88,7 @@ rules:
       cwe: ["CWE-295: Improper Certificate Validation"]
 
   - id: warden.rls-setting-not-fail-closed
-    languages: [go, generic]
+    languages: [regex] # Go and SQL
     severity: WARNING
     message: >-
       Use current_setting('app.org_id', true) so an unset tenant yields no rows
@@ -90,3 +96,5 @@ rules:
     pattern-regex: "current_setting\\('app\\.org_id'\\)"
     paths:
       include: ["backend/"]
+      # Tests read through a transaction they scoped themselves.
+      exclude: ["*_test.go"]

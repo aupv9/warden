@@ -1,6 +1,8 @@
 // selfscan scans Warden with Warden: it zips the repo like a developer
 // upload, validates it with zipcheck, runs the four scanners with production
-// sandbox flags and applies the release gate.
+// sandbox flags and applies the release gate. Opengrep runs the rules every
+// customer gets plus Warden's guardrails (rules/guardrails, for this repository
+// only), and the scan fails when any of them doesn't load.
 //
 //	go -C backend run ./cmd/selfscan -root .. -fail-on high
 //	go -C backend run ./cmd/selfscan -root .. -zip sample.zip   # push any archive through
@@ -14,15 +16,18 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 	"github.com/aupv9/warden/backend/internal/pack"
+	"github.com/aupv9/warden/backend/internal/rulepack"
 	"github.com/aupv9/warden/backend/internal/scan/bundlecheck"
 	"github.com/aupv9/warden/backend/internal/scan/gate"
 	"github.com/aupv9/warden/backend/internal/scan/imagecheck"
@@ -52,6 +57,10 @@ type options struct {
 	// imagePath: an image scan of this docker save tarball (Trivy, and
 	// Gitleaks over the layers).
 	imagePath string
+	// rulesMirror: the mirror Opengrep gets, with the guardrails, and ruleIDs
+	// the rules it must load (prepareRules).
+	rulesMirror string
+	ruleIDs     []string
 }
 
 func run() (int, error) {
@@ -151,7 +160,49 @@ func run() (int, error) {
 		return 2, err
 	}
 	defer zipcheck.RemoveAll(scanDir)
+	if slices.Contains(o.tools, "opengrep") {
+		if err := prepareRules(&o, scanDir+"-mirror"); err != nil {
+			return 2, err
+		}
+		defer os.RemoveAll(o.rulesMirror)
+	}
 	return scan(o, failOn, images, scanID, scanDir)
+}
+
+// prepareRules makes the mirror Opengrep sees: a copy of the customers' rules
+// with the guardrails next to them. The real mirror never holds the guardrails.
+func prepareRules(o *options, dir string) error {
+	from := filepath.Join(o.mirror, "opengrep")
+	m, err := rulepack.Load(filepath.Join(from, rulepack.ManifestFile))
+	if err != nil {
+		return fmt.Errorf("Opengrep rules: %w; run `make mirror`", err)
+	}
+	guardrails, err := filepath.Glob(filepath.Join(o.root, "rules/guardrails/*.yml"))
+	if err != nil {
+		return err
+	}
+	if len(guardrails) == 0 {
+		return fmt.Errorf("no guardrails in %s/rules/guardrails", o.root)
+	}
+	rules := filepath.Join(dir, "opengrep/rules")
+	if err := os.CopyFS(rules, os.DirFS(filepath.Join(from, "rules"))); err != nil {
+		return err
+	}
+	o.rulesMirror = dir
+	o.ruleIDs = slices.Collect(maps.Keys(m.Rules))
+	for _, g := range guardrails {
+		ids, err := rulepack.FileRuleIDs(g)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(rules, "guardrails-"+filepath.Base(g))
+		if err := copyFile(g, dst); err != nil {
+			return err
+		}
+		o.ruleIDs = append(o.ruleIDs, ids...)
+	}
+	fmt.Printf("==> Opengrep rules: %d guardrails and\n%s", len(o.ruleIDs)-len(m.Rules), m.Table())
+	return nil
 }
 
 func scan(o options, failOn severity.Severity, images map[string]string, scanID, scanDir string) (int, error) {
@@ -202,9 +253,13 @@ func scan(o options, failOn severity.Severity, images map[string]string, scanID,
 	runs := make([]sandbox.ToolRun, len(o.tools))
 	var wg sync.WaitGroup
 	for i, t := range o.tools {
+		mirror := o.mirror
+		if t == "opengrep" {
+			mirror = o.rulesMirror
+		}
 		wg.Go(func() {
 			runs[i] = sandbox.Run(context.Background(), specs[t], sandbox.RunConfig{
-				ScanID: scanID, ScanDir: scanDir, Image: images[t], Runtime: o.runtime, MirrorDir: o.mirror,
+				ScanID: scanID, ScanDir: scanDir, Image: images[t], Runtime: o.runtime, MirrorDir: mirror,
 			})
 		})
 	}
@@ -215,6 +270,7 @@ func scan(o options, failOn severity.Severity, images map[string]string, scanID,
 	}
 	var inputs []gate.Input
 	var failed []string
+	unloaded := false
 	for _, r := range runs {
 		line := fmt.Sprintf("  %-9s %-9s %6.1fs", r.Tool, r.Status, float64(r.DurationMS)/1000)
 		if r.Error != "" {
@@ -229,6 +285,12 @@ func scan(o options, failOn severity.Severity, images map[string]string, scanID,
 		out := filepath.Join(o.reports, r.Tool+".sarif")
 		if err := copyFile(r.Sarif, out); err != nil {
 			return 2, err
+		}
+		if r.Tool == "opengrep" {
+			if err := rulepack.CheckLoaded(out, o.ruleIDs); err != nil {
+				fmt.Println("FAIL: opengrep:", err)
+				unloaded = true
+			}
 		}
 		// Trivy's JSON report and CycloneDX SBOM, for review.
 		for _, p := range r.Artifacts {
@@ -261,6 +323,9 @@ func scan(o options, failOn severity.Severity, images map[string]string, scanID,
 	}
 	if len(failed) > 0 {
 		fmt.Printf("FAIL: scanner(s) did not complete: %s\n", strings.Join(failed, ", "))
+		return 1, nil
+	}
+	if unloaded {
 		return 1, nil
 	}
 	return code, nil
