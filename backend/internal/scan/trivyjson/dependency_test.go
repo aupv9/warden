@@ -271,3 +271,27 @@ func FuzzAnnotate(f *testing.F) {
 		}
 	})
 }
+
+// Standalone: only where the lockfile lists dependencies and none is this one.
+func TestStandalone(t *testing.T) {
+	got := map[[2]string]bool{}
+	for _, p := range realReport(t).Packages {
+		got[[2]string{p.FilePath, p.Name}] = p.Standalone
+	}
+	for k, want := range map[[2]string]bool{
+		{"npm/package-lock.json", "lodash"}: true, {"npm/package-lock.json", "express"}: true, {"npm/package-lock.json", "qs"}: false,
+		{"yarn/yarn.lock", "lodash"}: false, {"poetry/poetry.lock", "requests"}: true, {"poetry/poetry.lock", "urllib3"}: false,
+		{"ws-npm/package-lock.json", "express"}:   false, // a workspace member needs it
+		{"go/go.mod", "github.com/gin-gonic/gin"}: false, {"ws-req/requirements.txt", "flask"}: false, {"pipenv/Pipfile.lock", "requests"}: false,
+		{"maven/pom.xml", "org.apache.logging.log4j:log4j-core"}: false,
+	} {
+		if v, ok := got[k]; !ok || v != want {
+			t.Errorf("%v: %v %v, want %v", k, v, ok, want)
+		}
+	}
+	r := parse(t, report(M{"Target": "l", "Class": "lang-pkgs", "Type": "npm", "Packages": []any{
+		dpkg("a", "direct", "a@1"), dpkg("b", "direct", "c@1"), dpkg("c", "direct", "b@1")}}))
+	if !r.Packages[0].Standalone || r.Packages[1].Standalone || r.Packages[2].Standalone {
+		t.Fatalf("%+v", r.Packages)
+	}
+}

@@ -15,6 +15,11 @@ const (
 // direct/indirect, which Trivy states per package, is kept.
 const maxEdges = 2_000_000
 
+// listsDependencies are the lockfile types (Trivy's names) that say what each
+// package depends on, peer dependencies included (yarn.lock leaves those out).
+// go.mod, pom.xml, Pipfile.lock, requirements.txt and gradle.lockfile don't.
+var listsDependencies = []string{"npm", "pnpm", "poetry", "uv", "composer", "bundler", "cargo", "nuget"}
+
 // graph is one target's packages (a lockfile's) and what they depend on, as
 // Trivy reports them. The report is hostile: ids may repeat, be missing or
 // form cycles, and edges may point nowhere.
@@ -100,6 +105,21 @@ func (g *graph) settle() {
 			}
 		}
 	}
+}
+
+// needed returns the packages that another package depends on.
+func (g *graph) needed() map[nameVersion]bool {
+	out := map[nameVersion]bool{}
+	for i := range g.nodes {
+		for _, deps := range g.nodes[i].deps {
+			for _, id := range deps {
+				if j, ok := g.byID[id]; ok && int(j) != i {
+					out[g.nodes[j].nameVersion] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 // find returns how the project depends on a package and the shortest chain

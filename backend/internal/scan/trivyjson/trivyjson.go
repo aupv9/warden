@@ -108,6 +108,9 @@ type Package struct {
 	PURL string
 	// Licenses are the License values of the package's licenses, deduplicated.
 	Licenses []string
+	// Standalone: the lockfile says no other package depends on this one, so
+	// only the project's own code can use it. False when it doesn't say.
+	Standalone bool
 	// FilePath is as in License: set by the caller.
 	FilePath string
 }
@@ -213,6 +216,7 @@ func Parse(r io.Reader) (*Report, error) {
 	type pkgKey struct{ target, eco, name, version string }
 	seen := map[key]bool{}
 	pkgIndex := map[pkgKey]int{}
+	inGraph := map[*graph][]int{} // the packages of lockfiles that list dependencies
 	for _, res := range doc.Results {
 		if res.Class != ClassOSPackages && res.Class != ClassLangPackages {
 			continue
@@ -251,6 +255,9 @@ func Parse(r io.Reader) (*Report, error) {
 					pkgIndex[pk] = pi
 					out.Packages = append(out.Packages, Package{Target: target, Class: res.Class, Ecosystem: eco,
 						Name: name, MatchName: pk.name, Version: version, MatchVersion: ecosystem.MatchVersion(eco, version), PURL: pu})
+					if g != nil && slices.Contains(listsDependencies, res.Type) {
+						inGraph[g] = append(inGraph[g], pi)
+					}
 				}
 			}
 			for _, declared := range p.Licenses {
@@ -273,6 +280,13 @@ func Parse(r io.Reader) (*Report, error) {
 				seen[k] = true
 				out.Licenses = append(out.Licenses, l)
 			}
+		}
+	}
+	for g, pkgs := range inGraph {
+		needed := g.needed()
+		for _, pi := range pkgs {
+			p := &out.Packages[pi]
+			p.Standalone = g.chains && !needed[nameVersion{p.Name, p.Version}]
 		}
 	}
 	return out, nil
