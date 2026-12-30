@@ -109,7 +109,7 @@ host's memory. The Helm chart's default sandbox quota fits 7 concurrent source s
 with its own `sandbox.resourceQuota` needs about 4.25 CPUs and 8.75 GiB for each.
 Opengrep's 25-minute limit is fixed, and `WARDEN_SCAN__TIMEOUT` (30m) bounds the whole scan. Most
 projects take a few minutes (Gitea, 6,918 files: about 2). A very large JavaScript/TypeScript monorepo
-(measured: 10,190 files, 2,344 CPU seconds) may not finish, least of all under gVisor: the scan is then
+may not finish, least of all under gVisor (Ghost, 10,190 files, took 34 minutes on a busy machine): the scan is then
 partial, without Opengrep's results, and doesn't pass the gate.
 
 **Limits of the analysis.** Opengrep follows data through the functions of one file, not from file to

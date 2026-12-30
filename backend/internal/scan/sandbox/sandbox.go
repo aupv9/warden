@@ -135,7 +135,9 @@ var Tools = map[string]ToolSpec{
 		// Measured with the mirror's 1028 rules and these flags (runc, -j 1): the
 		// OWASP Benchmark (5.7k files) took 308 CPU seconds and 1.0 GB at its peak,
 		// Gitea (6.9k files) 189 s and 0.8 GB, Warden 95 s and 0.6 GB; a second job
-		// adds under 100 MB. gVisor needs more, by a factor not measured for
+		// adds under 100 MB. Not enough for everything: Ghost (10.2k files, large
+		// JS/TS) took 2344 s, 2.05 GB and, with -j 2 on a busy machine, 34 minutes,
+		// so there the scan ends partial. gVisor needs more, by a factor not measured for
 		// Opengrep; Checkov took 349 MB and 27 CPU seconds on Warden with runc, and
 		// over 2 GB and about 130 s with gVisor (see below). Hence the margin.
 		Name: "opengrep", Timeout: 25 * time.Minute, CPUs: "2", Memory: "4g", TmpfsSize: opengrepTmp,
