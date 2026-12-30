@@ -207,6 +207,11 @@ func refused(err error) bool {
 // API's message (cleaned, capped, with the token cut out should it ever be
 // echoed), never the request URL or headers.
 func (c client) ciCall(ctx context.Context, t ciTarget, method, path string, body, out any) error {
+	return c.ciCallMax(ctx, t, method, path, body, out, maxResponse)
+}
+
+// ciCallMax is ciCall with its own cap on the response's size.
+func (c client) ciCallMax(ctx context.Context, t ciTarget, method, path string, body, out any, limit int64) error {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -238,7 +243,7 @@ func (c client) ciCall(ctx context.Context, t ciTarget, method, path string, bod
 		return netError(method, what, err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return netError(method, what, err)
 	}
@@ -292,23 +297,35 @@ func (c client) comment(ctx context.Context, g gate, scanID string) {
 	} else {
 		updated, err = c.gitlabComment(ctx, t, marker, body)
 	}
-	if err != nil {
-		msg := clean(strings.ReplaceAll(err.Error(), t.token, "[token]"))
-		switch {
-		case !refused(err):
-		case t.platform == commentGitHub:
-			msg += " (the job needs permissions: pull-requests: write; pull requests from forks get a read-only token)"
-		default:
-			msg += " (WARDEN_GITLAB_TOKEN needs the api scope and access to the project)"
+	switch {
+	case err != nil:
+		fmt.Fprintf(c.o.stderr, "warden: warning: couldn't comment on %s: %s\n", t.where(), commentProblem(t, err))
+		if refused(err) { // the token's problem, which inline comments would have too
+			return
 		}
-		fmt.Fprintf(c.o.stderr, "warden: warning: couldn't comment on %s: %s\n", t.where(), msg)
-		return
+	case updated:
+		c.printf("==> updated the Warden comment on %s\n", t.where())
+	default:
+		c.printf("==> posted the Warden comment on %s\n", t.where())
 	}
-	verb := "posted"
-	if updated {
-		verb = "updated"
+	if c.o.commentInline {
+		c.commentLines(ctx, t, g)
 	}
-	c.printf("==> %s the Warden comment on %s\n", verb, t.where())
+}
+
+// commentProblem is err as a warning: cleaned, without the token, and with
+// what the token needs when the API refused.
+func commentProblem(t ciTarget, err error) string {
+	msg := clean(strings.ReplaceAll(err.Error(), t.token, "[token]"))
+	switch {
+	// 400 and 422 are about the request (a line that is no longer in the diff).
+	case !refused(err) || isStatus(err, http.StatusBadRequest) || isStatus(err, http.StatusUnprocessableEntity):
+	case t.platform == commentGitHub:
+		msg += " (the job needs permissions: pull-requests: write; pull requests from forks get a read-only token)"
+	default:
+		msg += " (WARDEN_GITLAB_TOKEN needs the api scope and access to the project)"
+	}
+	return msg
 }
 
 // hasMarker: the body's first line is exactly the marker.
@@ -323,20 +340,27 @@ type githubUser struct {
 	Type  string `json:"type"`
 }
 
-// githubComment updates our comment, or posts one. updated reports which.
-func (c client) githubComment(ctx context.Context, t ciTarget, marker, body string) (bool, error) {
+// githubMine tells our own comments from everyone else's.
+func (c client) githubMine(ctx context.Context, t ciTarget) (func(githubUser) bool, error) {
 	// Who are we? A personal or app user token can read /user; the Actions
 	// GITHUB_TOKEN can't (403) and comments as github-actions[bot].
 	var me githubUser
 	err := c.ciCall(ctx, t, "GET", "/user", nil, &me)
-	mine := func(u githubUser) bool { return me.ID != 0 && u.ID == me.ID }
 	switch {
 	case err == nil && me.ID == 0:
-		return false, errors.New("GET /user: unexpected response")
+		return nil, errors.New("GET /user: unexpected response")
 	case err == nil:
+		return func(u githubUser) bool { return u.ID == me.ID }, nil
 	case refused(err) && !isStatus(err, http.StatusUnauthorized):
-		mine = func(u githubUser) bool { return u.Login == githubActionsBot && u.Type == "Bot" }
-	default:
+		return func(u githubUser) bool { return u.Login == githubActionsBot && u.Type == "Bot" }, nil
+	}
+	return nil, err
+}
+
+// githubComment updates our comment, or posts one. updated reports which.
+func (c client) githubComment(ctx context.Context, t ciTarget, marker, body string) (bool, error) {
+	mine, err := c.githubMine(ctx, t)
+	if err != nil {
 		return false, err
 	}
 	issue := "/repos/" + t.repo + "/issues/" + strconv.Itoa(t.number)
@@ -375,16 +399,25 @@ func (c client) githubComment(ctx context.Context, t ciTarget, marker, body stri
 	return false, c.ciCall(ctx, t, "POST", issue+"/comments", in, nil)
 }
 
-// gitlabComment updates our note, or posts one. updated reports which.
-func (c client) gitlabComment(ctx context.Context, t ciTarget, marker, body string) (bool, error) {
+// gitlabMe is the token's own user id.
+func (c client) gitlabMe(ctx context.Context, t ciTarget) (int64, error) {
 	var me struct {
 		ID int64 `json:"id"`
 	}
 	if err := c.ciCall(ctx, t, "GET", "/user", nil, &me); err != nil {
-		return false, err
+		return 0, err
 	}
 	if me.ID == 0 {
-		return false, errors.New("GET /user: unexpected response")
+		return 0, errors.New("GET /user: unexpected response")
+	}
+	return me.ID, nil
+}
+
+// gitlabComment updates our note, or posts one. updated reports which.
+func (c client) gitlabComment(ctx context.Context, t ciTarget, marker, body string) (bool, error) {
+	me, err := c.gitlabMe(ctx, t)
+	if err != nil {
+		return false, err
 	}
 	notes := "/projects/" + t.repo + "/merge_requests/" + strconv.Itoa(t.number) + "/notes"
 	var found int64
@@ -402,7 +435,7 @@ func (c client) gitlabComment(ctx context.Context, t ciTarget, marker, body stri
 			return false, err
 		}
 		for _, n := range list {
-			if n.ID > 0 && !n.System && n.Author.ID == me.ID && hasMarker(n.Body, marker) {
+			if n.ID > 0 && !n.System && n.Author.ID == me && hasMarker(n.Body, marker) {
 				found = n.ID
 				break
 			}

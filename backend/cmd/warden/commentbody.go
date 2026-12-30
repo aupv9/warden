@@ -177,10 +177,14 @@ func (c client) commentBody(g gate, scanID string) string {
 		nBlocking = max(nBlocking, len(g.Blocking))
 	}
 	switch {
+	case g.Pass && g.incomplete(): // --allow-incomplete
+		fmt.Fprintf(&head, "### Warden: passed (incomplete scan)\n\nNo active issues %s were found.\n\n", which)
 	case g.Pass:
 		fmt.Fprintf(&head, "### Warden: passed\n\nNo active issues %s.\n\n", which)
 	case !g.Finished:
 		head.WriteString("### Warden: failed\n\nThe scan hasn't finished.\n\n")
+	case len(g.Blocking) == 0 && g.incomplete():
+		fmt.Fprintf(&head, "### Warden: failed\n\nNo active issues %s were found, but the scan is incomplete.\n\n", which)
 	case len(g.Blocking) == 0:
 		fmt.Fprintf(&head, "### Warden: failed\n\nThe scan ended %s.\n\n", mdText(g.Status, 20))
 	default:
@@ -189,6 +193,18 @@ func (c client) commentBody(g gate, scanID string) string {
 	head.WriteString(counts + "\n")
 	if g.FailOnKEV {
 		fmt.Fprintf(&head, "\nKnown exploited (CISA KEV): %d.\n", g.KEV)
+	}
+	// Names come from the server and, for languages, from the upload.
+	text := func(s string) string { return mdText(s, 2*maxName) }
+	if g.incomplete() {
+		what := "a scanner"
+		if u := g.unfinished(); len(u) > 0 {
+			what = list(u, text)
+		}
+		fmt.Fprintf(&head, "\n**Incomplete scan:** %s didn't finish, so issues may be missing.\n", what)
+	}
+	if len(g.noRules) > 0 {
+		fmt.Fprintf(&head, "\n**No code analysis rules for:** %s. That code was not analyzed.\n", list(languageNames(g.noRules), text))
 	}
 
 	var foot strings.Builder
