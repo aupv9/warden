@@ -304,6 +304,10 @@ rules:
                       metavariable: $FIELD
                       regex: (?i)^\w*(user(name)?|email|login|password|pass|token|code|otp)$
           - focus-metavariable: $X
+          # A filter with named fields; the second pattern looks at those that log a user in.
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!\{|\[)
 
   - id: command-injection
     languages: [javascript, typescript]
@@ -1630,3 +1634,7 @@ rules:
                       metavariable: $MODEL
                       regex: ^([\w.]*\.)?([A-Z]\w*(?<!Error|Date|Event|Client|Request)|prisma\.\w+|db\.\w+)$|^prisma
           - focus-metavariable: $X
+          # { name: req.body.name } names its fields.
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!\{)

@@ -1,0 +1,187 @@
+rules:
+  - id: tls-certificate-validation-disabled
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Certificate checks are switched off for this client, so anyone on the network path can read and change the
+      traffic. Leave them on; for a private CA, set ca_file.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      # http.verify_mode = OpenSSL::SSL::VERIFY_NONE has an upstream rule
+      - pattern: "HTTParty.$M(..., verify: false, ...)"
+      - pattern: "RestClient::Request.execute(..., verify_ssl: false, ...)"
+      - pattern: "RestClient::Resource.new(..., verify_ssl: false, ...)"
+      - pattern: "Faraday.new(..., ssl: {..., verify: false, ...}, ...)"
+      - pattern: $CONN.ssl.verify = false
+      - pattern: "Typhoeus.$M(..., ssl_verifypeer: false, ...)"
+      - pattern: "Excon.defaults[:ssl_verify_peer] = false"
+      - pattern: "Excon.$M(..., ssl_verify_peer: false, ...)"
+
+  - id: weak-password-hash
+    languages: [ruby]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use a password hash: has_secure_password,
+      BCrypt::Password.create or Argon2::Password.create.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^@?((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text))?$
+      - patterns:
+          - pattern: $OBJ[:$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^\w*(password|passwd|pwd|passphrase)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Digest::$ALG.$M($X, ...)
+              - pattern: OpenSSL::Digest::$ALG.$M($X, ...)
+          - metavariable-regex:
+              metavariable: $ALG
+              regex: ^(MD5|SHA1|SHA2|SHA256|SHA384|SHA512)$
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(hexdigest|digest|base64digest)$
+          - focus-metavariable: $X
+
+  - id: insecure-random-token
+    languages: [ruby]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built with rand, sample or shuffle, which are
+      predictable, so an attacker can guess it. Use SecureRandom (hex, urlsafe_base64, random_number).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: rand(...)
+      - pattern: Random.rand(...)
+      - pattern: Kernel.rand(...)
+      - pattern: Random.new.rand(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $LIST.sample
+              - pattern: $LIST.sample($N)
+              - pattern: $LIST.shuffle
+              - pattern: $LIST.shuffle[...]
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: (?i).*(chars|letters|alphabet|digits|charset|\.\.|to_a)
+      # token = Array.new(8) { chars.sample }.join: a block's result isn't followed
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = $V
+              - pattern: $O.$NAME = $V
+          - metavariable-pattern:
+              metavariable: $V
+              patterns:
+                - pattern-either:
+                    - pattern: <... rand(...) ...>
+                    - pattern: <... $LIST.sample ...>
+          - focus-metavariable: $V
+    pattern-sanitizers:
+      - pattern: SecureRandom.$M(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = $X
+              - pattern: $O.$NAME = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^@?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+
+  - id: xxe-entities-enabled
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Nokogiri replaces external entities with the NOENT or DTDLOAD option, so a document from outside can read
+      local files or make the server send requests. Use the default options.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: Nokogiri::XML($X, ..., Nokogiri::XML::ParseOptions::NOENT, ...)
+      - pattern: Nokogiri::XML($X, ..., $A | Nokogiri::XML::ParseOptions::NOENT, ...)
+      - pattern: Nokogiri::XML($X, ..., Nokogiri::XML::ParseOptions::NOENT | $A, ...)
+      - pattern: |
+          Nokogiri::XML(...) do |$CFG|
+            <... $CFG.noent ...>
+          end
+      - pattern: |
+          Nokogiri::XML(...) do |$CFG|
+            <... $CFG.dtdload ...>
+          end
+
+  - id: jwt-signature-not-verified
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      The token is decoded without checking its signature, so anyone can forge its claims (user id, roles). Pass
+      the key, true and algorithm to JWT.decode.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.5"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens"]
+    patterns:
+      - pattern: JWT.decode($TOKEN, $KEY, false, ...)
+      # Reading the key id first, then verifying, is how JWKS works.
+      - pattern-not-inside: |
+          def $FUNC(...)
+            ...
+            <... JWT.decode($T, $K, true, ...) ...>
+            ...
+          end

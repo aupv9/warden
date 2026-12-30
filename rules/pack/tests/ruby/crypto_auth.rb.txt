@@ -1,0 +1,53 @@
+class Tokens
+  def clients
+    # ruleid: tls-certificate-validation-disabled
+    HTTParty.get("https://internal.example.com", verify: false)
+    # ruleid: tls-certificate-validation-disabled
+    Faraday.new(url: "https://internal.example.com", ssl: { verify: false })
+    # ok: tls-certificate-validation-disabled
+    Faraday.new(url: "https://internal.example.com", ssl: { ca_file: "/etc/ssl/ca.pem" })
+  end
+
+  def store(password, content)
+    # ruleid: weak-password-hash
+    Digest::SHA256.hexdigest(password)
+    # ruleid: weak-password-hash
+    Digest::MD5.hexdigest(@salt + password)
+    # ok: weak-password-hash
+    Digest::SHA256.hexdigest(content)
+    # ok: weak-password-hash
+    BCrypt::Password.create(password)
+  end
+
+  def codes
+    # ruleid: insecure-random-token
+    otp = rand(100_000..999_999)
+    # ruleid: insecure-random-token
+    self.reset_token = Array.new(16) { ("a".."z").to_a.sample }.join
+    # ok: insecure-random-token
+    token = SecureRandom.hex(32)
+    # ok: insecure-random-token
+    delay = rand(10)
+  end
+
+  def parse(xml)
+    # ruleid: xxe-entities-enabled
+    Nokogiri::XML(xml, nil, nil, Nokogiri::XML::ParseOptions::NOENT)
+    # ruleid: xxe-entities-enabled
+    Nokogiri::XML(xml) do |config|
+      config.noent.dtdload
+    end
+    # ok: xxe-entities-enabled
+    Nokogiri::XML(xml)
+  end
+
+  def claims(token)
+    # ruleid: jwt-signature-not-verified
+    JWT.decode(token, nil, false)
+  end
+
+  def verified(token)
+    # ok: jwt-signature-not-verified
+    JWT.decode(token, KEY, true, algorithm: "HS256")
+  end
+end

@@ -117,7 +117,7 @@ rules:
               - pattern: $ARR['$NAME'] = $X
           - metavariable-regex:
               metavariable: $NAME
-              regex: (?i)^\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|captcha|auth_?code|private_?key|secret_?key)$
+              regex: (?i)^\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|auth_?code|private_?key|secret_?key)$
           - focus-metavariable: $X
       - patterns:
           - pattern-inside: |

@@ -1,0 +1,1038 @@
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
+rules:
+  - id: sql-injection
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data is interpolated into a SQL statement, so a caller can change the query and read or modify any
+      data the application can reach. Pass the value separately: where(name: value), where("name = ?", value),
+      or exec_params. For names that can't be bound (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      # Rails, Sinatra, Grape, Rack
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              # A string argument with the value in it; a hash or an array is bound.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $MODEL.$M("...#{$X}...", ...)
+                      - pattern: $MODEL.$M("..." + $X, ...)
+                      - pattern: $MODEL.$M("..." + $X + "...", ...)
+                      - pattern: $MODEL.$M("..." % $X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all)$
+                  - metavariable-regex:
+                      metavariable: $MODEL
+                      regex: (?i)^(?!.*(redis|cache|http|client|open3|kernel|logger|request)$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $MODEL.$M($X, ...)
+                      - pattern: $MODEL. ... .$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(find_by_sql|count_by_sql|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|order|reorder|pluck)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: '^(?!\{|\[|\w+: )'
+          - focus-metavariable: $X
+
+  - id: command-injection
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data becomes part of a shell command, so a caller can run their own commands on the server. Pass
+      the program and its arguments separately, system("ping", "-c", "1", host), and accept only values from a
+      fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - pattern: Shellwords.escape(...)
+      - pattern: Shellwords.shellescape(...)
+      - pattern: $X.shellescape
+      - pattern: Shellwords.join(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: system($X)
+              - pattern: exec($X)
+              - pattern: spawn($X)
+              - pattern: Kernel.system($X)
+              - pattern: Kernel.exec($X)
+              - pattern: Kernel.spawn($X)
+              - pattern: IO.popen($X, ...)
+              - pattern: Open3.capture2($X)
+              - pattern: Open3.capture2e($X)
+              - pattern: Open3.capture3($X)
+              - pattern: Open3.popen3($X)
+              - pattern: Open3.popen2e($X)
+              - pattern: '`...#{$X}...`'
+              - pattern: '%x(...#{$X}...)'
+              - pattern: system("=~/^(\/bin\/)?(sh|bash)$/", "-c", $X)
+          - focus-metavariable: $X
+
+  - id: code-injection
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data is evaluated as Ruby code or names the method to call, which can give a caller code execution
+      on the server. Don't evaluate request data; map it to a fixed set of operations.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X, ...)
+              - pattern: instance_eval($X, ...)
+              - pattern: $O.instance_eval($X, ...)
+              - pattern: $O.class_eval($X, ...)
+              - pattern: $O.module_eval($X, ...)
+              - pattern: $O.send($X, ...)
+              - pattern: $O.public_send($X, ...)
+              - pattern: $O.__send__($X, ...)
+          - focus-metavariable: $X
+          # send("find_by_#{x}"): a fixed prefix leaves no useful choice
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!["':]\w)
+
+  - id: template-injection
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data becomes part of an ERB, Haml or Slim template's source, so a caller can run Ruby code on the
+      server. Keep templates constant and pass request data as variables.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.5"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ERB.new($X, ...)
+              - pattern: 'render(inline: $X, ...)'
+              - pattern: 'render inline: $X'
+              - pattern: 'render(..., inline: $X, ...)'
+              - pattern: Haml::Engine.new($X, ...)
+              - pattern: Slim::Template.new { $X }
+          - focus-metavariable: $X
+
+  - id: path-traversal
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path without checking where it ends up, so "../" sequences reach files
+      outside the intended directory (File.join doesn't prevent that). Expand the path and require that it
+      starts with the base directory plus "/", or keep only File.basename(value).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+
+      - pattern: File.basename(...)
+      - pattern: File.extname(...)
+      - pattern: ActiveStorage::Filename.new(...)
+      - pattern: $X.parameterize
+      - pattern: $X.tempfile
+      - pattern: $X[:tempfile]
+      - pattern: $X.path
+      - pattern: $X.read
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.include?("..")
+              - pattern: $X.start_with?(...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: File.read($X, ...)
+              - pattern: File.open($X, ...)
+              - pattern: File.new($X, ...)
+              - pattern: File.write($X, ...)
+              - pattern: File.binread($X, ...)
+              - pattern: File.binwrite($X, ...)
+              - pattern: File.readlines($X, ...)
+              - pattern: File.delete($X)
+              - pattern: File.unlink($X)
+              - pattern: IO.read($X, ...)
+              - pattern: Dir.entries($X)
+              - pattern: Dir.glob($X, ...)
+              - pattern: FileUtils.rm($X, ...)
+              - pattern: FileUtils.rm_rf($X, ...)
+              - pattern: FileUtils.cp($A, $X, ...)
+              - pattern: FileUtils.mv($A, $X, ...)
+              - pattern: send_file($X, ...)
+              - pattern: send_file $X, ...
+              - pattern: 'render file: $X'
+              - pattern: 'render(file: $X, ...)'
+          - focus-metavariable: $X
+          # The function checks the resolved path.
+          - pattern-not-inside: |
+              def $FUNC(...)
+                ...
+                $R.start_with?(...)
+                ...
+              end
+          - pattern-not-inside: |
+              def $FUNC
+                ...
+                if <... $R.start_with?(...) ...>
+                  ...
+                end
+                ...
+              end
+
+  - id: ssrf
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal
+      services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against
+      an allow-list and refuse private addresses and redirects.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+
+      - pattern: CGI.escape(...)
+      - pattern: ERB::Util.url_encode(...)
+      - pattern: URI.encode_www_form_component(...)
+      - pattern: URI.encode_www_form(...)
+      - pattern: $X.to_query
+      # What follows a fixed host can't change it. "https://#{x}" still can.
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][A-Z0-9_:]+\b|[\w.]*(base|config|settings|endpoint|host)))
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!["']([a-zA-Z]+:)?(//)?([^/"']*[.@])?["']$)
+          - focus-metavariable: $RIGHT
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.start_with?("...")
+              # uri = URI.parse(url), and a test of uri.host further down
+              - patterns:
+                  - pattern-either:
+                      - pattern: URI.parse($X)
+                      - pattern: URI($X)
+                      - pattern: Addressable::URI.parse($X)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          $ALLOWED.include?($U.host)
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if <... $U.host ...>
+                            ...
+                          end
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: HTTParty.$M($X, ...)
+                      - pattern: Faraday.$M($X, ...)
+                      - pattern: RestClient.$M($X, ...)
+                      - pattern: Excon.$M($X, ...)
+                      - pattern: HTTP.$M($X, ...)
+                      - pattern: Typhoeus.$M($X, ...)
+                      - pattern: Net::HTTP.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(get|post|put|patch|delete|head|new|start|get_response|post_form|get_print)$
+              - pattern: URI.open($X, ...)
+              - pattern: URI.parse($X).open(...)
+              - pattern: URI($X).open(...)
+              - pattern: URI.parse($X).read
+              - pattern: OpenURI.open_uri($X, ...)
+              - pattern: Down.download($X, ...)
+          - focus-metavariable: $X
+
+  - id: open-redirect
+    languages: [ruby]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page.
+      Redirect to a named route, use redirect_back with allow_other_host: false, or accept only relative paths
+      (one leading "/", not "//").
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+
+      - pattern: CGI.escape(...)
+      - pattern: ERB::Util.url_encode(...)
+      - pattern: URI.encode_www_form_component(...)
+      - pattern: URI.encode_www_form(...)
+      - pattern: $X.to_query
+      # What follows a fixed host can't change it. "https://#{x}" still can.
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][A-Z0-9_:]+\b|[\w.]*(base|config|settings|endpoint|host)))
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!["']([a-zA-Z]+:)?(//)?([^/"']*[.@])?["']$)
+          - focus-metavariable: $RIGHT
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.start_with?("...")
+              # uri = URI.parse(url), and a test of uri.host further down
+              - patterns:
+                  - pattern-either:
+                      - pattern: URI.parse($X)
+                      - pattern: URI($X)
+                      - pattern: Addressable::URI.parse($X)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          $ALLOWED.include?($U.host)
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if <... $U.host ...>
+                            ...
+                          end
+          - focus-metavariable: $X
+
+      - pattern: url_from(...)
+      - pattern: request.fullpath
+      - pattern: request.original_url
+      - pattern: url_for(...)
+      - patterns:
+          - pattern: $HELPER(...)
+          - metavariable-regex:
+              metavariable: $HELPER
+              regex: ^(\w+_(path|url)|\w*(safe|sanitize|valid)\w*)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: redirect_to($X)
+              - pattern: redirect_to $X
+              - pattern: redirect_to($X, ...)
+              - pattern: redirect $X
+          - focus-metavariable: $X
+          # redirect_to action: ..., id: params[:id] stays on this site
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!(\{|:?\w+:? *(=>|:) *))
+          - pattern-not: 'redirect_to($X, ..., allow_other_host: false, ...)'
+          - pattern-not: redirect_to(params.permit(...), ...)
+          - pattern-not: redirect_to($X.merge(...), ...)
+
+  - id: reflected-xss
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data is marked as safe HTML without encoding, so a crafted link runs script in the victim's
+      browser. Let the template encode it (drop raw / html_safe), or run it through sanitize.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+
+      - pattern: sanitize(...)
+      - pattern: strip_tags(...)
+      - pattern: h(...)
+      - pattern: html_escape(...)
+      - pattern: ERB::Util.html_escape(...)
+      - pattern: ERB::Util.h(...)
+      - pattern: CGI.escapeHTML(...)
+      - pattern: CGI.escape(...)
+      - pattern: Rack::Utils.escape_html(...)
+      - pattern: Sanitize.fragment(...)
+      - pattern: link_to(...)
+      - pattern: content_tag(...)
+      - pattern: t(...)
+      - pattern: I18n.t(...)
+      - pattern: $X.to_json
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: raw($X)
+              - pattern: $X.html_safe
+              - pattern: ActiveSupport::SafeBuffer.new($X)
+          - focus-metavariable: $X
+
+  - id: unsafe-deserialization
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Data from the request is deserialized by a format that can create any object (Marshal, unsafe YAML, Oj in
+      object mode), which can give a caller code execution on the server. Exchange data as JSON, and use
+      YAML.safe_load for YAML.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: $X.to_i
+      - pattern: $X.to_f
+      - pattern: $X.to_sym
+      - pattern: Integer(...)
+      - pattern: Float(...)
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.present?
+      - pattern: $X.blank?
+      - pattern: $X.nil?
+      - pattern: $X == $Y
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $MODEL.$FIND(...)
+              - pattern: $MODEL. ... .$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|find_by|find_by!|find_or_create_by|find_or_initialize_by|find_signed|take|first|last|authenticate|exists\?)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Marshal.load($X, ...)
+              - pattern: Marshal.restore($X)
+              - pattern: YAML.unsafe_load($X, ...)
+              - pattern: Psych.unsafe_load($X, ...)
+              - pattern: YAML.load($X)
+              - pattern: Psych.load($X)
+              - pattern: Oj.object_load($X, ...)
+              - pattern: Oj.load($X)
+              - pattern: 'Oj.load($X, mode: :object)'
+          - focus-metavariable: $X
+
+  - id: ldap-injection
+    languages: [ruby]
+    severity: ERROR
+    message: >-
+      Request data is interpolated into an LDAP filter, so a caller can change which entries match, for example
+      to bypass a login. Build the filter with Net::LDAP::Filter.eq, which escapes the value, or use
+      Net::LDAP::Filter.escape.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+      - pattern: cookies
+      - patterns:
+          - pattern: request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(params|env|headers|query_parameters|request_parameters|query_string|body|raw_post|cookies|referer|referrer|user_agent|fullpath|original_url|GET|POST)$
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sanitizers:
+      - pattern: Net::LDAP::Filter.escape(...)
+
+      # An allow-list
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.include?($X)
+              - pattern: $X.in?($ALLOWED)
+              - pattern: $ALLOWED.key?($X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED.fetch(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Net::LDAP::Filter.construct($X)
+              - pattern: Net::LDAP::Filter.from_rfc2254($X)
+              - pattern: Net::LDAP::Filter.from_rfc4515($X)
+              - pattern: '$C.search(..., filter: "...#{$X}...", ...)'
+          - focus-metavariable: $X
+
+  - id: mass-assignment
+    languages: [ruby]
+    severity: WARNING
+    message: >-
+      permit! accepts every parameter of the request, so a caller can set fields the form doesn't show, such as
+      a role or an owner. List the allowed fields: params.require(:user).permit(:name, :email).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: params
+    pattern-propagators:
+      - pattern: $L << $X
+        from: $X
+        to: $L
+    pattern-sinks:
+      - patterns:
+          - pattern: $P.permit!
+          - focus-metavariable: $P

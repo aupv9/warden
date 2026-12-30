@@ -1032,6 +1032,17 @@ rules:
       - pattern: flask.url_for(...)
       - pattern: url_for(...)
       - pattern: reverse(...)
+      # next_url = get_safe_url(value)
+      - patterns:
+          - pattern-either:
+              - pattern: $CLEAN($VALUE, ...)
+              - pattern: $M.$CLEAN($VALUE, ...)
+          - metavariable-regex:
+              metavariable: $CLEAN
+              regex: (?i)^(?!(url_)?(is|has|check|verify|validate)_)_*(\w*(safe|sanitiz|valid|clean|allowed)\w*|get_next_(path|url))$
+          - metavariable-regex:
+              metavariable: $VALUE
+              regex: ^(?!(self\.)?request$)
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1257,6 +1268,17 @@ rules:
       - pattern: flask.url_for(...)
       - pattern: url_for(...)
       - pattern: reverse(...)
+      # next_url = get_safe_url(value)
+      - patterns:
+          - pattern-either:
+              - pattern: $CLEAN($VALUE, ...)
+              - pattern: $M.$CLEAN($VALUE, ...)
+          - metavariable-regex:
+              metavariable: $CLEAN
+              regex: (?i)^(?!(url_)?(is|has|check|verify|validate)_)_*(\w*(safe|sanitiz|valid|clean|allowed)\w*|get_next_(path|url))$
+          - metavariable-regex:
+              metavariable: $VALUE
+              regex: ^(?!(self\.)?request$)
       - by-side-effect: true
         patterns:
           - pattern-either:
