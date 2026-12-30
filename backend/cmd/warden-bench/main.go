@@ -56,7 +56,7 @@ func run() (bool, error) {
 	flag.StringVar(&rulesLabel, "rules-label", "", "how the report names the rules (default: the mirror manifest's version)")
 	flag.BoolVar(&update, "update", false, "accept the results: rewrite benchmarks/thresholds.json and the README's table")
 	flag.BoolVar(&rescore, "rescore", false, "don't scan: score the SARIF an earlier run left in the report directory")
-	flag.IntVar(&parallel, "parallel", 1, "corpora scanned at a time; each uses one CPU")
+	flag.IntVar(&parallel, "parallel", 1, "corpora scanned at a time; each uses two CPUs")
 	flag.Parse()
 	if update && rescore {
 		return false, errors.New("-update needs a fresh scan, not -rescore")

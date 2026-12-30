@@ -271,7 +271,7 @@ jobs:
       - name: Rule tests
         run: make test-rules
       - name: Benchmark
-        run: make bench BENCH_ARGS="-parallel 3"
+        run: make bench BENCH_ARGS="-parallel 2"
       - name: Results in the job summary
         if: always()
         run: cat reports/bench/results.md >> "$GITHUB_STEP_SUMMARY" || true

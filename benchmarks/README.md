@@ -8,7 +8,7 @@ known. CI runs it on every pull request (job `bench`) and fails when a result is
 
 ```sh
 make bench                                    # fetch corpora and rules, build the image, run
-make bench BENCH_ARGS="-parallel 3"           # three corpora at a time, one CPU each
+make bench BENCH_ARGS="-parallel 2"           # two corpora at a time, two CPUs each
 MIRROR=.cache/mirror scripts/bench.sh         # measure the rules of an existing mirror
 scripts/bench.sh -corpus warden               # one corpus only
 scripts/bench.sh -local ~/bin/opengrep        # without Docker (and without the sandbox)
@@ -69,6 +69,9 @@ A file that Opengrep could parse only in part isn't reported: its SARIF doesn't 
 
 ## Limits
 
+- Benchmark cases are short and clear. On 61 findings of Warden's own rules in mature open-source
+  projects, only 11 were right (judged by reading the code): a real scan needs triage, whatever the
+  precision here says.
 - The OWASP cases are generated servlets and Flask handlers. They repeat a few patterns many times and
   are full of dead branches, so a high score doesn't transfer to a real code base, and scores
   aren't comparable with those of tools that ran the whole set or tuned rules for it.
@@ -86,14 +89,14 @@ A file that Opengrep could parse only in part isn't reported: its SARIF doesn't 
 ## Results
 
 <!-- results:begin (written by warden-bench -update) -->
-2026-12-30, Opengrep 1.30.2, rules all upstream security rules in 23 files, `opengrep scan --taint-intrafile --config /data/rules --disable-nosem --sarif --output /out/result.sarif /src`
+2026-12-30, Opengrep 1.30.2, rules Warden's rule pack in 32 files, `opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
 
 Opengrep reported no timeouts or errors.
 
 | Corpus | TP | FN | FP | TN | Recall | FPR | Precision | Youden | Youden, mean of classes |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | owasp-java | 651 | 59 | 153 | 513 | 92% | 23% | 81% | 69% | 68% |
-| owasp-python | 145 | 307 | 106 | 672 | 32% | 14% | 58% | 18% | 16% |
+| owasp-python | 193 | 259 | 133 | 645 | 43% | 17% | 59% | 26% | 25% |
 | warden-interfile/csharp (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
 | warden-interfile/go (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
 | warden-interfile/java (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
@@ -102,14 +105,14 @@ Opengrep reported no timeouts or errors.
 | warden-interfile/php (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
 | warden-interfile/python (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
 | warden-interfile/ruby (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
-| warden/csharp | 6 | 16 | 0 | 22 | 27% | 0% | 100% | 27% | 24% |
-| warden/go | 9 | 8 | 6 | 12 | 53% | 33% | 60% | 20% | 28% |
-| warden/java | 6 | 7 | 0 | 14 | 46% | 0% | 100% | 46% | 50% |
-| warden/javascript | 16 | 7 | 6 | 17 | 70% | 26% | 73% | 44% | 47% |
-| warden/kotlin | 2 | 19 | 0 | 21 | 10% | 0% | 100% | 10% | 8% |
-| warden/php | 13 | 9 | 8 | 14 | 59% | 36% | 62% | 23% | 23% |
-| warden/python | 15 | 7 | 8 | 15 | 68% | 35% | 65% | 33% | 31% |
-| warden/ruby | 13 | 8 | 6 | 15 | 62% | 29% | 68% | 33% | 32% |
+| warden/csharp | 20 | 2 | 1 | 21 | 91% | 4% | 95% | 86% | 83% |
+| warden/go | 16 | 1 | 7 | 11 | 94% | 39% | 70% | 55% | 60% |
+| warden/java | 11 | 2 | 0 | 14 | 85% | 0% | 100% | 85% | 89% |
+| warden/javascript | 20 | 3 | 7 | 16 | 87% | 30% | 74% | 56% | 58% |
+| warden/kotlin | 16 | 5 | 0 | 21 | 76% | 0% | 100% | 76% | 71% |
+| warden/php | 20 | 2 | 10 | 12 | 91% | 46% | 67% | 46% | 46% |
+| warden/python | 21 | 1 | 8 | 15 | 96% | 35% | 72% | 61% | 59% |
+| warden/ruby | 19 | 2 | 7 | 14 | 90% | 33% | 73% | 57% | 57% |
 
 | Corpus | Class | TP | FN | FP | TN | Recall | FPR | Precision | Youden |
 |---|---|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -128,14 +131,14 @@ Opengrep reported no timeouts or errors.
 | owasp-python | codeinj | 20 | 0 | 33 | 0 | 100% | 100% | 38% | 0% |
 | owasp-python | deserialization | 18 | 0 | 12 | 24 | 100% | 33% | 60% | 67% |
 | owasp-python | hash | 54 | 17 | 0 | 80 | 76% | 0% | 100% | 76% |
-| owasp-python | ldapi | 0 | 16 | 0 | 13 | 0% | 0% | - | 0% |
-| owasp-python | pathtraver | 2 | 63 | 2 | 101 | 3% | 2% | 50% | 1% |
-| owasp-python | redirect | 1 | 12 | 1 | 20 | 8% | 5% | 50% | 3% |
+| owasp-python | ldapi | 7 | 9 | 0 | 13 | 44% | 0% | 100% | 44% |
+| owasp-python | pathtraver | 17 | 48 | 12 | 91 | 26% | 12% | 59% | 14% |
+| owasp-python | redirect | 9 | 4 | 3 | 18 | 69% | 14% | 75% | 55% |
 | owasp-python | securecookie | 24 | 0 | 15 | 0 | 100% | 100% | 62% | 0% |
 | owasp-python | sqli | 5 | 0 | 0 | 11 | 100% | 0% | 100% | 100% |
 | owasp-python | trustbound | 0 | 18 | 0 | 19 | 0% | 0% | - | 0% |
 | owasp-python | weakrand | 0 | 99 | 0 | 227 | 0% | 0% | - | 0% |
-| owasp-python | xpathi | 0 | 51 | 0 | 135 | 0% | 0% | - | 0% |
+| owasp-python | xpathi | 18 | 33 | 15 | 120 | 35% | 11% | 54% | 24% |
 | owasp-python | xss | 0 | 31 | 16 | 42 | 0% | 28% | 0% | -28% |
 | owasp-python | xxe | 8 | 0 | 20 | 0 | 100% | 100% | 29% | 0% |
 <!-- results:end -->
@@ -144,18 +147,18 @@ Opengrep reported no timeouts or errors.
 
 Where detection stood before v0.8's own rules, as recall / false positive rate:
 
-| Corpus | v0.7 mirror | all upstream | all upstream, `--taint-intrafile` |
-|---|--:|--:|--:|
-| owasp-java | 0% / 0% | not measured | 92% / 23% |
-| owasp-python | 32% / 14% | not measured | 32% / 14% |
-| warden/csharp | 0% / 0% | 27% / 0% | 27% / 0% |
-| warden/go | 59% / 33% | 47% / 33% | 53% / 33% |
-| warden/java | 0% / 0% | 38% / 0% | 46% / 0% |
-| warden/javascript | 61% / 26% | 61% / 26% | 70% / 26% |
-| warden/kotlin | 0% / 0% | 10% / 0% | 10% / 0% |
-| warden/php | 0% / 0% | 46% / 36% | 59% / 36% |
-| warden/python | 64% / 35% | 64% / 35% | 68% / 35% |
-| warden/ruby | 0% / 0% | 48% / 29% | 62% / 29% |
+| Corpus | v0.7 mirror | all upstream | all upstream, `--taint-intrafile` | with Warden's rules (the table above) |
+|---|--:|--:|--:|--:|
+| owasp-java | 0% / 0% | not measured | 92% / 23% | 92% / 23% |
+| owasp-python | 32% / 14% | not measured | 32% / 14% | 43% / 17% |
+| warden/csharp | 0% / 0% | 27% / 0% | 27% / 0% | 91% / 4% |
+| warden/go | 59% / 33% | 47% / 33% | 53% / 33% | 94% / 39% |
+| warden/java | 0% / 0% | 38% / 0% | 46% / 0% | 85% / 0% |
+| warden/javascript | 61% / 26% | 61% / 26% | 70% / 26% | 87% / 30% |
+| warden/kotlin | 0% / 0% | 10% / 0% | 10% / 0% | 76% / 0% |
+| warden/php | 0% / 0% | 46% / 36% | 59% / 36% | 91% / 46% |
+| warden/python | 64% / 35% | 64% / 35% | 68% / 35% | 96% / 35% |
+| warden/ruby | 0% / 0% | 48% / 29% | 62% / 29% | 90% / 33% |
 
 - Opengrep 1.30.2, opengrep-rules at `f1d2b562b414`. "v0.7 mirror" is what `sync-mirror.sh` shipped: the
   security rules of 8 directories and `rules/opengrep/warden.yml`. "All upstream" takes the same filter
@@ -164,7 +167,7 @@ Where detection stood before v0.8's own rules, as recall / false positive rate:
   `warden.yml`. Two other rules of that file don't load ("invalid language generic").
 - Layout: one rule file per language (9 and 23 files). With one file per rule, "all upstream" with
   `--taint-intrafile` scored the same on both OWASP sets.
-- All of these, and the generated table above when it says 2026-12-30, were measured with `-local` on a
+- The first three columns were measured with `-local` on a
   machine under heavy load (load average 30 to 40 on 4 cores). Opengrep reported no timeout in any of
   them, so the scores stand; scan times don't. `warden` with `--taint-intrafile` was repeated in the
   sandbox image, with identical scores.
