@@ -51,22 +51,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -76,22 +64,21 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          # FastAPI rejects a value that isn't of the declared type.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -121,6 +108,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -237,22 +229,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -262,22 +242,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -307,6 +285,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -409,22 +392,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -434,22 +405,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -476,6 +445,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -568,22 +542,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -593,22 +555,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -635,6 +595,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -730,22 +695,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -755,22 +708,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -800,6 +751,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -948,22 +904,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -973,22 +917,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -1018,6 +960,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -1102,7 +1049,7 @@ rules:
                       - pattern: $M.$CHECK($X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^(url_has_allowed_host_and_scheme|_?(is_safe|is_valid|validate|check|verify)_\w*url\w*)$
+                      regex: ^_*(url_has_allowed_host_and_scheme|(is|has|check|valid|validate|verify|allow|allowed|can)_\w*(url|uri|redirect|host|link|next|domain)\w*)$
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:
@@ -1184,22 +1131,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -1209,22 +1144,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -1254,6 +1187,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -1338,7 +1276,7 @@ rules:
                       - pattern: $M.$CHECK($X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^(url_has_allowed_host_and_scheme|_?(is_safe|is_valid|validate|check|verify)_\w*url\w*)$
+                      regex: ^_*(url_has_allowed_host_and_scheme|(is|has|check|valid|validate|verify|allow|allowed|can)_\w*(url|uri|redirect|host|link|next|domain)\w*)$
           - focus-metavariable: $X
       - pattern: request.path
       - pattern: request.path_info
@@ -1405,22 +1343,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -1430,22 +1356,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -1475,6 +1399,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -1494,6 +1423,8 @@ rules:
       - pattern: nh3.clean(...)
       - pattern: json.dumps(...)
       - pattern: urllib.parse.quote(...)
+      - pattern: urllib.parse.urlencode(...)
+      - pattern: $Q.urlencode(...)
       - pattern: render_template(...)
       - pattern: render_to_string(...)
       - by-side-effect: true
@@ -1583,22 +1514,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -1608,22 +1527,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -1653,6 +1570,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)
@@ -1728,22 +1650,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -1753,22 +1663,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -1881,22 +1789,10 @@ rules:
                   def $FUNC(..., $P, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
                   def $FUNC(..., $P = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
               - pattern-inside: |
                   @$APP.$VERB("$ROUTE", ...)
                   async def $FUNC(..., $P = $DEFAULT, ...): ...
@@ -1906,22 +1802,20 @@ rules:
           - metavariable-regex:
               metavariable: $P
               regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $FUNC(..., $P: $T, ...): ...
+                    - pattern: |
+                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
           - pattern-not-inside: |
               def $FUNC(..., $P: $T = Depends(...), ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: UUID, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: float, ...): ...
           - pattern-not-inside: |
               def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
           - pattern-not-inside: |
@@ -1948,6 +1842,11 @@ rules:
               - pattern: $Q.filter_by(...)
               - pattern: $Q.get_or_404(...)
               - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
 
       - pattern: int(...)
       - pattern: float(...)

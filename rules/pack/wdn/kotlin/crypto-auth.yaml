@@ -148,6 +148,10 @@ rules:
           - metavariable-regex:
               metavariable: $NAME
               regex: (?i)^(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          # "return token": the assignment to it is reported already.
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?i)^(?!\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|key|session_?id|code)$)
           - focus-metavariable: $X
     pattern-sanitizers:
       - pattern: $CHARS.random(SecureRandom())

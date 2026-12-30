@@ -615,7 +615,7 @@ rules:
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|has)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
     pattern-sinks:
@@ -788,7 +788,7 @@ rules:
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|has)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
 

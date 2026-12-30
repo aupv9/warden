@@ -598,6 +598,13 @@ rules:
         patterns:
           - pattern-either:
               - pattern: $X.start_with?("...")
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK($X, ...)
+                      - pattern: $M.$CHECK($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
               # uri = URI.parse(url), and a test of uri.host further down
               - patterns:
                   - pattern-either:
@@ -735,6 +742,13 @@ rules:
         patterns:
           - pattern-either:
               - pattern: $X.start_with?("...")
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK($X, ...)
+                      - pattern: $M.$CHECK($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
               # uri = URI.parse(url), and a test of uri.host further down
               - patterns:
                   - pattern-either:
@@ -763,6 +777,21 @@ rules:
           - metavariable-regex:
               metavariable: $HELPER
               regex: ^(\w+_(path|url)|\w*(safe|sanitize|valid)\w*)$
+      # Routes.title_path(story), and a record built from the request
+      - patterns:
+          - pattern: $O.$HELPER(...)
+          - metavariable-regex:
+              metavariable: $HELPER
+              regex: ^\w+_(path|url)$
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$NEW(...)
+          - metavariable-regex:
+              metavariable: $MODEL
+              regex: ^(?!URI|URL|Addressable|String)[A-Z]
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^(new|create|create!|build|find_or_create_by!?)$
     pattern-sinks:
       - patterns:
           - pattern-either:

@@ -860,7 +860,7 @@ rules:
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
               # const u = new URL(target), and a test of u.hostname further down
               - patterns:
                   - pattern: new URL($X, ...)
@@ -1058,7 +1058,7 @@ rules:
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
               # const u = new URL(target), and a test of u.hostname further down
               - patterns:
                   - pattern: new URL($X, ...)
