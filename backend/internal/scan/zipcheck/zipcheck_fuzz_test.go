@@ -8,8 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 )
 
 // Fuzz limits: small, so one input stays well under a millisecond of I/O.
@@ -85,8 +88,8 @@ func checkExtract(t *testing.T, data []byte) {
 		case st.Mode().IsRegular():
 			files++
 			total += st.Size()
-			if err == nil && st.Mode().Perm() != 0o444 {
-				t.Fatalf("%q: file mode %v", rel, st.Mode())
+			if b, rerr := os.ReadFile(p); err == nil && (rerr != nil || st.Mode() != wantMode(b)) {
+				t.Fatalf("%q: file mode %v (%v)", rel, st.Mode(), rerr)
 			}
 			for _, part := range strings.Split(strings.TrimPrefix(rel, "a/b/c/out/"), "/") {
 				if part == ".." || strings.ContainsRune(part, 0) {
@@ -110,6 +113,7 @@ func checkExtract(t *testing.T, data []byte) {
 	if res.TotalBytes > fuzzLimits.MaxTotalBytes {
 		t.Fatalf("TotalBytes %d over the limit", res.TotalBytes)
 	}
+	checkSkipped(t, data, res)
 	for safe := range res.Renamed {
 		if _, err := os.Lstat(filepath.Join(dest, filepath.FromSlash(safe))); err != nil {
 			t.Fatalf("renamed %q missing: %v", safe, err)
@@ -117,6 +121,43 @@ func checkExtract(t *testing.T, data []byte) {
 	}
 	if res.RootDir != "" && (strings.ContainsAny(res.RootDir, "/\\") || res.RootDir == ".." || path.Clean(res.RootDir) != res.RootDir) {
 		t.Fatalf("RootDir %q", res.RootDir)
+	}
+}
+
+// wantMode: read-only, and only a script is executable.
+func wantMode(content []byte) fs.FileMode {
+	if bytes.HasPrefix(content, []byte("#!")) {
+		return 0o555
+	}
+	return 0o444
+}
+
+// checkSkipped: every entry that isn't a plain directory was either written or
+// counted in Skipped, so nothing in an upload is left out silently.
+func checkSkipped(t *testing.T, data []byte, res *Result) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+		t.Fatalf("extracted an archive archive/zip can't read: %v", err)
+	}
+	entries := 0
+	for _, f := range zr.File {
+		name, _, _ := decodeName(f)
+		if !strings.HasSuffix(name, "/") || f.UncompressedSize64 > 0 || f.CompressedSize64 > 2 {
+			entries++
+		}
+	}
+	n := res.Files
+	for _, s := range res.Skipped {
+		if s.Tool != "" || s.Count < 1 || len(s.Examples) > coverage.MaxExamples || !slices.Contains(coverage.Reasons, s.Reason) {
+			t.Fatalf("bad skip %+v", s)
+		}
+		if s.Reason != coverage.NestedArchive {
+			n += s.Count
+		}
+	}
+	if n != entries {
+		t.Fatalf("%d entries, but %d files and %+v", entries, res.Files, res.Skipped)
 	}
 }
 
@@ -133,6 +174,8 @@ func FuzzExtract(f *testing.F) {
 		{{name: "bomb.txt", data: make([]byte, 1<<17)}},
 		{{name: "inner.zip", data: zipBytes(entry{name: "x", data: []byte("y")})}},
 		{{name: "caf\xe9.py", data: []byte("1")}, {name: "a\x1b[31m.py", data: []byte("1")}},
+		{{name: "go.mod", data: []byte("x")}, {name: "vendor/modules.txt", data: []byte("x")}, {name: "vendor/a.go", data: []byte("x")}, {name: "b/vendor/a.go", data: []byte("x")}},
+		{{name: "package.json", data: []byte("{}")}, {name: "dist/a.js", data: []byte("x")}, {name: "dist/a.py", data: []byte("#!x")}},
 		{{name: "dev", data: nil, mode: fs.ModeDevice | 0o644}, {name: "d/", data: nil}, {name: "d/f", data: []byte{0, 1, 2}}},
 	}
 	for _, s := range seeds {
@@ -156,6 +199,8 @@ func FuzzExtractNames(f *testing.F) {
 	f.Add("a/./b/../../../x", uint32(0), "a//b", uint32(0), []byte("x"))
 	f.Add("dir/", uint32(fs.ModeDir|0o755), "dir", uint32(0), []byte("x"))
 	f.Add("caf\xe9/../x", uint32(0), "a\x00b", uint32(0), []byte("x"))
+	f.Add("package.json", uint32(0), `dist\a.js`, uint32(0), []byte("#!x"))
+	f.Add(".", uint32(0), "node_modules/a", uint32(0), []byte("PK\x03\x04"))
 	f.Add("x/\u202e/y", uint32(0), "x/\u202e/y", uint32(0), []byte("x"))
 	f.Fuzz(func(t *testing.T, name1 string, mode1 uint32, name2 string, mode2 uint32, data []byte) {
 		if len(name1)+len(name2)+len(data) > 4096 {
