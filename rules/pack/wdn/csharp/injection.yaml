@@ -1,0 +1,743 @@
+# Taint rules: data from an HTTP request reaching a dangerous call. Sources and
+# common sanitizers are written once (YAML anchors in the first rule).
+rules:
+  - id: sql-injection
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into a SQL statement, so a caller can change the query and read or modify
+      any data the application can reach. Keep the statement constant and bind the value: SqlParameter,
+      Dapper's parameter object, or EF Core's FromSql / ExecuteSqlInterpolated. For names that can't be bound
+      (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources: &sources
+      # ASP.NET Core and System.Web
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      # An action's parameters
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      # Web Forms text boxes
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators: &propagators
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers: &sanitizers
+      # What a service or repository returns for a request value isn't that value.
+      - patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+      - pattern: Guid.Parse(...)
+      - pattern: new Guid(...)
+      - pattern: int.Parse(...)
+      - pattern: long.Parse(...)
+      - pattern: decimal.Parse(...)
+      - pattern: DateTime.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: Convert.ToInt64(...)
+      - pattern: Convert.ToInt16(...)
+      - pattern: Convert.ToBoolean(...)
+      - pattern: Convert.ToDateTime(...)
+      - pattern: Convert.ToDecimal(...)
+      - pattern: Enum.Parse(...)
+      - pattern: $X.Length
+      - pattern: $X.Count
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.ContainsKey($X)
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+              - pattern: $X.All(char.IsLetterOrDigit)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new SqlCommand($Q, ...)
+              - pattern: new SqlDataAdapter($Q, ...)
+              - pattern: new OleDbCommand($Q, ...)
+              - pattern: new OdbcCommand($Q, ...)
+              - pattern: new MySqlCommand($Q, ...)
+              - pattern: new MySqlDataAdapter($Q, ...)
+              - pattern: new NpgsqlCommand($Q, ...)
+              - pattern: new SqliteCommand($Q, ...)
+              - pattern: new SQLiteCommand($Q, ...)
+              - pattern: new SqliteDataAdapter($Q, ...)
+              - pattern: new SQLiteDataAdapter($Q, ...)
+              - pattern: new OracleCommand($Q, ...)
+              - pattern: $CMD.CommandText = $Q
+              - pattern: new $CMD { ..., CommandText = $Q, ... }
+              - pattern: $DB.FromSqlRaw($Q, ...)
+              - pattern: $DB.ExecuteSqlRaw($Q, ...)
+              - pattern: $DB.ExecuteSqlRawAsync($Q, ...)
+              - pattern: $DB.SqlQueryRaw<$TYPE>($Q, ...)
+              - pattern: $DB.ExecuteSqlCommand($Q, ...)
+              - pattern: $DB.ExecuteSqlCommandAsync($Q, ...)
+              - pattern: $SESSION.CreateSQLQuery($Q)
+              - pattern: SqlHelper.$EXEC($CONN, $KIND, $Q, ...)
+              # Dapper
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CONN.$M($Q, ...)
+                      - pattern: $CONN.$M<$TYPE>($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $CONN
+                      regex: (?i)^(this\.)?_?\w*(conn|connection|db|database)$
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Query|QueryFirst|QueryFirstOrDefault|QuerySingle|QuerySingleOrDefault|QueryMultiple|Execute|ExecuteScalar|ExecuteReader)(Async)?$
+          - focus-metavariable: $Q
+
+  - id: command-injection
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data becomes part of an operating system command, so a caller can run their own commands on the
+      server. Start a fixed program and pass values through ProcessStartInfo.ArgumentList, never through
+      "cmd /c" or a shell, and accept only values from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Process.Start($X, ...)
+              - pattern: Process.Start($CMD, $X, ...)
+              - pattern: new ProcessStartInfo($X, ...)
+              - pattern: new ProcessStartInfo($CMD, $X)
+              - pattern: new ProcessStartInfo { ..., FileName = $X, ... }
+              - pattern: new ProcessStartInfo { ..., Arguments = $X, ... }
+              - pattern: $P.StartInfo.FileName = $X
+              - pattern: $P.StartInfo.Arguments = $X
+              - pattern: (ProcessStartInfo $P).FileName = $X
+              - pattern: (ProcessStartInfo $P).Arguments = $X
+          - focus-metavariable: $X
+
+  - id: path-traversal
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path without checking where it ends up, so "../" sequences or an absolute
+      path (Path.Combine drops the base for one) reach files outside the intended directory. Keep only
+      Path.GetFileName(value), or require that Path.GetFullPath(...) starts with the base directory.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|dao|cache)$
+      - pattern: Path.GetFileName(...)
+      - pattern: Path.GetFileNameWithoutExtension(...)
+      - pattern: Path.GetExtension(...)
+      - pattern: Guid.Parse(...)
+      - pattern: int.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: $F.OpenReadStream()
+      - pattern: $F.Length
+      - pattern: $F.ContentType
+      - pattern: $X.Substring($X.LastIndexOf(...), ...)
+      - pattern: $X.Substring($X.LastIndexOf(...) + 1, ...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.ContainsKey($X)
+              - pattern: $X.Contains("..", ...)
+              - pattern: $X.IndexOfAny(Path.GetInvalidFileNameChars())
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: System.IO.File.$M($P, ...)
+                      - pattern: File.$M($P, ...)
+                      - pattern: IOFile.$M($P, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Open|OpenRead|OpenText|OpenWrite|Create|CreateText|Delete|Copy|Move|ReadAllText|ReadAllBytes|ReadAllLines|ReadLines|WriteAllText|WriteAllBytes|WriteAllLines|AppendAllText)(Async)?$
+              - patterns:
+                  - pattern-either:
+                      - pattern: Directory.$M($P, ...)
+                      - pattern: System.IO.Directory.$M($P, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Delete|Move|GetFiles|GetDirectories|EnumerateFiles|EnumerateDirectories|CreateDirectory)$
+              - pattern: new FileStream($P, ...)
+              - pattern: new PhysicalFileResult($P, ...)
+              - pattern: PhysicalFile($P, ...)
+              - pattern: new FileInfo($P)
+              - pattern: Response.WriteFile($P, ...)
+              - pattern: Response.TransmitFile($P, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: new StreamReader($P, ...)
+                      - pattern: new StreamWriter($P, ...)
+                  - pattern-not: new StreamReader($R.Body, ...)
+                  - pattern-not: new StreamReader($R.InputStream, ...)
+                  - pattern-not: new StreamWriter($R.Body, ...)
+          - focus-metavariable: $P
+          # The method checks the full path, usually after building it.
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $R.StartsWith(...) ...>) { ... } ... }
+
+  - id: ssrf
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal
+      services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against
+      an allow-list and refuse private addresses and redirects.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+      - pattern: Uri.EscapeDataString(...)
+      - pattern: HttpUtility.UrlEncode(...)
+      - pattern: WebUtility.UrlEncode(...)
+      - pattern: $BUILDER.AddQueryString(...)
+      - pattern: QueryHelpers.AddQueryString(...)
+      - pattern: Guid.Parse(...)
+      - pattern: int.Parse(...)
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!"([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
+          - focus-metavariable: $RIGHT
+      # $"https://host/{x}", or a base address from a field, a constant or the configuration first
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^[$@]{1,2}"(https?://[^/{"]+/|[\w-]+/|[^{"]*\?|/[^/{"]|(https?://)?\{(_|[A-Z]|[\w.]*([Bb]ase|[Cc]onfig|[Oo]ptions|[Ss]ettings|[Ee]ndpoint)))
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.Contains($X.Host)
+              - pattern: $X.StartsWith("...", ...)
+              - pattern: Regex.IsMatch($X, "...")
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: (HttpClient $C).$M($URL, ...)
+                      - pattern: new HttpClient(...).$M($URL, ...)
+                      - pattern: (WebClient $C).$M($URL, ...)
+                      - pattern: new WebClient().$M($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Get|GetString|GetStream|GetByteArray|Post|Put|Patch|Delete|DownloadString|DownloadData|DownloadFile|OpenRead|UploadString|UploadData|GetFromJson|PostAsJson)(Async|TaskAsync)?$
+              - pattern: new HttpRequestMessage($METHOD, $URL)
+              - pattern: WebRequest.Create($URL)
+              - pattern: WebRequest.CreateHttp($URL)
+              - pattern: HttpWebRequest.Create($URL)
+              - pattern: new RestClient($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: open-redirect
+    languages: [csharp]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page. Use
+      LocalRedirect(), or check the value with Url.IsLocalUrl() first.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+      - pattern: Uri.EscapeDataString(...)
+      - pattern: HttpUtility.UrlEncode(...)
+      - pattern: WebUtility.UrlEncode(...)
+      - pattern: Server.UrlEncode(...)
+      - pattern: Url.Action(...)
+      - pattern: Url.RouteUrl(...)
+      - pattern: Url.Page(...)
+      - pattern: Url.Content(...)
+      - pattern: Request.RawUrl
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!"([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^[$@]{1,2}"(https?://[^/{"]+/|[\w-]+/|[^{"]*\?|~?/[^/{"]|(https?://)?\{(_|[A-Z]|[\w.]*([Bb]ase|[Cc]onfig|[Oo]ptions|[Ss]ettings|[Ee]ndpoint)))
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $URL.IsLocalUrl($X)
+              - pattern: IsLocalUrl($X)
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $X.StartsWith("...", ...)
+              - pattern: $INTERACTION.IsValidReturnUrl($X)
+              - pattern: $INTERACTION.GetAuthorizationContextAsync($X, ...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Redirect($URL)
+              - pattern: this.Redirect($URL)
+              - pattern: RedirectPermanent($URL)
+              - pattern: RedirectPreserveMethod($URL)
+              - pattern: new RedirectResult($URL, ...)
+              - pattern: Results.Redirect($URL, ...)
+              - pattern: TypedResults.Redirect($URL, ...)
+              - pattern: Response.Redirect($URL, ...)
+              - pattern: $CTX.Response.Redirect($URL, ...)
+          - focus-metavariable: $URL
+          # IdentityServer: a non-null context means that the return URL is registered
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... var $C = await $INTERACTION.GetAuthorizationContextAsync(...); ... }
+
+  - id: reflected-xss
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data is written into an HTML response without encoding, so a crafted link runs script in the
+      victim's browser. Let Razor encode it (plain @value), or encode it first with HtmlEncoder.Default.Encode /
+      WebUtility.HtmlEncode; don't use Html.Raw or HtmlString for request data.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+      - patterns:
+          - pattern: $E.$ENC(...)
+          - metavariable-regex:
+              metavariable: $ENC
+              regex: ^((Html|Url|HtmlAttribute|JavaScriptString|Xml)Encode|Encode|EncodeHtml|EscapeDataString|Sanitize|Serialize|SerializeObject|ToBase64String|GetSafeHtmlFragment)$
+      - pattern: int.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: Guid.Parse(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Response.Write($X)
+              - pattern: $CTX.Response.Write($X)
+              - pattern: Response.WriteAsync($X, ...)
+              - pattern: $CTX.Response.WriteAsync($X, ...)
+              - pattern: Content($X, "=~/text\/html/", ...)
+              - pattern: Results.Content($X, "=~/text\/html/", ...)
+              - pattern: Html.Raw($X)
+              - pattern: new HtmlString($X)
+              - pattern: new MvcHtmlString($X)
+              - pattern: MvcHtmlString.Create($X)
+              - pattern: $CTL.InnerHtml = $X
+              - patterns:
+                  - pattern: $LABEL.Text = $X
+                  - metavariable-regex:
+                      metavariable: $LABEL
+                      regex: (?i)^(lbl|lit|label|literal)\w*$|^\w*(label|literal|lbl)$
+          - focus-metavariable: $X
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    $RET $METHOD(...) { ... $CTX.ContentType = $TYPE; ... }
+                - metavariable-regex:
+                    metavariable: $TYPE
+                    regex: (?i).*(json|octet-stream|xml|javascript|pdf|text/plain|csv|event-stream|Plain)
+
+  - id: code-injection
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data is compiled or evaluated as C# code or as a Razor template, which gives a caller code
+      execution on the server. Don't evaluate request data; map it to a fixed set of operations instead.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: CSharpScript.EvaluateAsync($X, ...)
+              - pattern: CSharpScript.EvaluateAsync<$T>($X, ...)
+              - pattern: CSharpScript.RunAsync($X, ...)
+              - pattern: CSharpScript.Create($X, ...)
+              - pattern: CSharpSyntaxTree.ParseText($X, ...)
+              - pattern: $P.CompileAssemblyFromSource($OPT, ..., $X, ...)
+              - pattern: Engine.Razor.RunCompile($X, ...)
+              - pattern: Engine.Razor.Compile($X, ...)
+              - pattern: Razor.Parse($X, ...)
+              - pattern: (ScriptEngine $E).Execute($X, ...)
+              - pattern: Assembly.Load($X)
+              - pattern: Assembly.LoadFrom($X)
+              - pattern: Assembly.LoadFile($X)
+          - focus-metavariable: $X
+
+  - id: unsafe-reflection
+    languages: [csharp]
+    severity: WARNING
+    message: >-
+      The name of the type to load comes from the request, so a caller can create instances of any type the
+      application can load. Map the request value to a fixed set of types.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-470: Use of Externally-Controlled Input to Select Classes or Code ('Unsafe Reflection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/vulnerabilities/Unsafe_use_of_Reflection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Type.GetType($X, ...)
+              - pattern: $ASM.CreateInstance($X, ...)
+              - pattern: Activator.CreateInstance($ASM, $X, ...)
+          - focus-metavariable: $X
+
+  - id: ldap-injection
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into an LDAP filter or path, so a caller can change which entries match, for
+      example to bypass a login. Escape the value for LDAP (AntiXSS Encoder.LdapFilterEncode) or accept only
+      letters and digits.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers:
+      - pattern: Encoder.LdapFilterEncode(...)
+      - pattern: Encoder.LdapDistinguishedNameEncode(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new DirectorySearcher($X)
+              - pattern: new DirectorySearcher($ROOT, $X, ...)
+              - pattern: new DirectorySearcher { ..., Filter = $X, ... }
+              - pattern: (DirectorySearcher $S).Filter = $X
+              - pattern: new SearchRequest($DN, $X, ...)
+              - pattern: new DirectoryEntry($X, ...)
+          - focus-metavariable: $X
+
+  - id: xpath-injection
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into an XPath expression, so a caller can select other parts of the document,
+      for example to bypass a login. Use a constant expression with XsltContext variables, or select with LINQ
+      to XML.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-643: Improper Neutralization of Data within XPath Expressions ('XPath Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DOC.SelectNodes($X, ...)
+              - pattern: $DOC.SelectSingleNode($X, ...)
+              - pattern: $DOC.XPathSelectElement($X, ...)
+              - pattern: $DOC.XPathSelectElements($X, ...)
+              - pattern: $DOC.XPathEvaluate($X, ...)
+              - pattern: XPathExpression.Compile($X, ...)
+              - pattern: (XPathNavigator $N).Select($X)
+              - pattern: (XPathNavigator $N).Evaluate($X)
+          - focus-metavariable: $X
+
+  - id: unsafe-deserialization
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Data from the request is deserialized by a formatter that can instantiate arbitrary types, which leads to
+      remote code execution. Use System.Text.Json (or XmlSerializer / DataContractSerializer) with fixed types.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators:
+      - pattern: $X.CopyTo($S)
+        from: $X
+        to: $S
+      - pattern: $X.CopyToAsync($S)
+        from: $X
+        to: $S
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (BinaryFormatter $F).Deserialize($X, ...)
+              - pattern: new BinaryFormatter(...).Deserialize($X, ...)
+              - pattern: (SoapFormatter $F).Deserialize($X, ...)
+              - pattern: new SoapFormatter(...).Deserialize($X, ...)
+              - pattern: (LosFormatter $F).Deserialize($X)
+              - pattern: new LosFormatter(...).Deserialize($X)
+              - pattern: (ObjectStateFormatter $F).Deserialize($X)
+              - pattern: new ObjectStateFormatter(...).Deserialize($X)
+              - pattern: (NetDataContractSerializer $F).$READ($X, ...)
+              - pattern: new NetDataContractSerializer(...).$READ($X, ...)
+              - pattern: new JavaScriptSerializer(new SimpleTypeResolver()).$READ($X, ...)
+              - pattern: new XmlSerializer(Type.GetType($X), ...)
+          - focus-metavariable: $X
+
+  - id: zip-slip
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      The name of an archive entry is used as a file path without a check, so an archive with "../" names writes
+      outside the target directory (Zip Slip) and can overwrite code or configuration. Require that
+      Path.GetFullPath(...) starts with the target directory, or use ZipFile.ExtractToDirectory.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
+    mode: taint
+    pattern-sources:
+      - pattern: (ZipArchiveEntry $E).FullName
+      - pattern: (TarEntry $E).Name
+      - patterns:
+          - pattern: $E.FullName
+          - pattern-inside: |
+              foreach (var $E in $ARCHIVE.Entries) { ... }
+      - patterns:
+          - pattern: $E.Key
+          - pattern-inside: |
+              foreach (var $E in $ARCHIVE.Entries) { ... }
+    pattern-sanitizers:
+      - pattern: Path.GetFileName(...)
+      - pattern: Path.GetExtension(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: $X.Contains("..", ...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $E.ExtractToFile($P, ...)
+              - pattern: $E.WriteToFile($P, ...)
+              - pattern: File.Create($P, ...)
+              - pattern: File.OpenWrite($P)
+              - pattern: File.WriteAllBytes($P, ...)
+              - pattern: new FileStream($P, ...)
+          - focus-metavariable: $P
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $R.StartsWith(...) ...>) { ... } ... }

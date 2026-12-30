@@ -1,0 +1,328 @@
+rules:
+  - id: tls-certificate-validation-disabled
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      The certificate callback accepts any server certificate, so anyone on the network path can read and change
+      the traffic. Remove the callback; for a private CA, add that CA to the trust store or build a chain with
+      X509ChainTrustMode.CustomRootTrust.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+          - pattern: X509CertificateValidationMode.None
+          - patterns:
+              - pattern-either:
+                  - pattern: $PROP = $CALLBACK
+                  - pattern: $OBJ.$PROP = $CALLBACK
+                  - pattern: $OBJ.$PROP += $CALLBACK
+              - metavariable-regex:
+                  metavariable: $PROP
+                  regex: ^(ServerCertificateCustomValidationCallback|ServerCertificateValidationCallback|RemoteCertificateValidationCallback|ServerCertificateValidationCallBack)$
+              - metavariable-pattern:
+                  metavariable: $CALLBACK
+                  pattern-either:
+                    - pattern: ($A, $B, $C, $D) => true
+                    - pattern: |
+                        ($A, $B, $C, $D) => { return true; }
+                    - pattern: |
+                        delegate { return true; }
+                    - pattern: |
+                        delegate ($T1 $A, $T2 $B, $T3 $C, $T4 $D) { return true; }
+
+  - id: jwt-signature-not-verified
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      The token is accepted without a valid signature, so anyone can forge its claims (user id, roles). Validate
+      it with TokenValidationParameters that set IssuerSigningKey, and leave RequireSignedTokens and the default
+      SignatureValidator alone.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "9.1"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens"]
+    pattern-either:
+      - pattern: new TokenValidationParameters { ..., RequireSignedTokens = false, ... }
+      - pattern: $P.RequireSignedTokens = false
+      - patterns:
+          - pattern-either:
+              - pattern: SignatureValidator = ($TOKEN, $P) => new $JWT($TOKEN)
+              - pattern: $O.SignatureValidator = ($TOKEN, $P) => new $JWT($TOKEN)
+          - metavariable-regex:
+              metavariable: $JWT
+              regex: ^(JwtSecurityToken|JsonWebToken)$
+
+  - id: jwt-claims-read-without-validation
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      A token from the request is only decoded, never validated, so anyone can forge its claims (user id, roles).
+      Call ValidateToken / ValidateTokenAsync, or read the claims from HttpContext.User behind the JWT bearer
+      middleware.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens"]
+    mode: taint
+    pattern-sources:
+      - pattern: $R.Headers[...]
+      - pattern: $R.Headers.Authorization
+      - pattern: $R.Cookies[...]
+      - pattern: $R.Query[...]
+      - patterns:
+          - pattern-inside: |
+              [$ATTR(...)]
+              $RET $METHOD(..., string $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route)$
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $H.ReadJwtToken($X)
+              - pattern: $H.ReadJsonWebToken($X)
+              - pattern: $H.ReadToken($X)
+              - pattern: new JwtSecurityToken($X)
+              - pattern: new JsonWebToken($X)
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              class $C { ... $RET $METHOD(...) { ... $V.ValidateToken(...); ... } ... }
+          - pattern-not-inside: |
+              class $C { ... $RET $METHOD(...) { ... $V.ValidateTokenAsync(...); ... } ... }
+
+  - id: weak-password-hash
+    languages: [csharp]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use ASP.NET Core's PasswordHasher, Argon2id, bcrypt
+      or Rfc2898DeriveBytes with a high iteration count.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME
+              - pattern: $OBJ.$NAME.Text
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^_?(txt)?((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text|chars|salt|and_?salt))?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (MD5 $H).ComputeHash($X, ...)
+              - pattern: (SHA1 $H).ComputeHash($X, ...)
+              - pattern: (SHA256 $H).ComputeHash($X, ...)
+              - pattern: (SHA512 $H).ComputeHash($X, ...)
+              - pattern: (HashAlgorithm $H).ComputeHash($X, ...)
+              - pattern: MD5.Create().ComputeHash($X, ...)
+              - pattern: SHA1.Create().ComputeHash($X, ...)
+              - pattern: SHA256.Create().ComputeHash($X, ...)
+              - pattern: SHA512.Create().ComputeHash($X, ...)
+              - patterns:
+                  - pattern: new $ALG(...).ComputeHash($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(MD5|SHA1|SHA256|SHA384|SHA512)(CryptoServiceProvider|Managed)$
+              - patterns:
+                  - pattern-inside: |
+                      var $H = new $ALG(...);
+                      ...
+                  - pattern: $H.ComputeHash($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(MD5|SHA1|SHA256|SHA384|SHA512)(CryptoServiceProvider|Managed)$
+              - patterns:
+                  - pattern-inside: |
+                      var $H = $ALG.Create(...);
+                      ...
+                  - pattern: $H.ComputeHash($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(MD5|SHA1|SHA256|SHA384|SHA512)$
+              - patterns:
+                  - pattern-inside: |
+                      using (var $H = $ALG.Create(...)) { ... }
+                  - pattern: $H.ComputeHash($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(MD5|SHA1|SHA256|SHA384|SHA512)$
+              - patterns:
+                  - pattern: $ALG.HashData($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(MD5|SHA1|SHA256|SHA384|SHA512)$
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: $X.Length
+
+  - id: insecure-random-token
+    languages: [csharp]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built from System.Random, which is predictable, so
+      an attacker can guess it. Use RandomNumberGenerator (GetBytes, GetInt32, GetString).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: new Random(...)
+      - pattern: Random.Shared
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $R.NextBytes($BUF)
+        from: $R
+        to: $BUF
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $T $NAME = $X;
+              - pattern: var $NAME = $X;
+              - pattern: $NAME = $X;
+              - pattern: $O.$NAME = $X;
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^_?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|captcha|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              $RET $NAME(...) { ... }
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          - pattern: return $X;
+          - focus-metavariable: $X
+
+  - id: newtonsoft-type-name-handling
+    languages: [csharp]
+    severity: WARNING
+    message: >-
+      Json.NET reads the type to instantiate from the JSON when TypeNameHandling isn't None, which leads to remote
+      code execution if the JSON can come from outside. Leave it at None and use a JsonConverter for polymorphic
+      types, or set a SerializationBinder that allows only your own types.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: TypeNameHandling = TypeNameHandling.$MODE
+          - pattern: $S.TypeNameHandling = TypeNameHandling.$MODE
+          - pattern: $S.SerializerSettings.TypeNameHandling = TypeNameHandling.$MODE
+      - metavariable-regex:
+          metavariable: $MODE
+          regex: ^(All|Auto|Objects|Arrays)$
+      - pattern-not-inside: "new JsonSerializerSettings { ..., SerializationBinder = $BINDER, ... }"
+      - pattern-not-inside: "new JsonSerializer { ..., SerializationBinder = $BINDER, ... }"
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $S.SerializationBinder = $BINDER; ... }
+
+  - id: xxe-external-resolver
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      The XML parser is given a resolver that fetches external entities, so a document from outside can read local
+      files or make the server send requests. Leave XmlResolver at null and DtdProcessing at Prohibit.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: (XmlDocument $D).XmlResolver = new XmlUrlResolver(...)
+      - pattern: (XmlTextReader $D).XmlResolver = new XmlUrlResolver(...)
+      - pattern: new XmlDocument { ..., XmlResolver = new XmlUrlResolver(...), ... }
+      - patterns:
+          - pattern: |
+              new XmlReaderSettings { ..., XmlResolver = $RESOLVER, ... }
+          - metavariable-regex:
+              metavariable: $RESOLVER
+              regex: ^(?!null$)
+          - pattern: |
+              new XmlReaderSettings { ..., DtdProcessing = DtdProcessing.Parse, ... }
+      - patterns:
+          - pattern: (XmlReaderSettings $S).XmlResolver = new XmlUrlResolver(...)
+          - pattern-inside: |
+              $RET $METHOD(...) { ... $S.DtdProcessing = DtdProcessing.Parse; ... }
+
+  - id: cors-any-origin-with-credentials
+    languages: [csharp]
+    severity: WARNING
+    message: >-
+      Any website may send credentialed cross-origin requests and read the answers, so a page the user visits can
+      act as that user. List the trusted origins with WithOrigins() when credentials are allowed.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: $B. ... .SetIsOriginAllowed($O => true). ... .AllowCredentials()
+      - pattern: $B. ... .AllowCredentials(). ... .SetIsOriginAllowed($O => true)

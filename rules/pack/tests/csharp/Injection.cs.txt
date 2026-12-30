@@ -1,0 +1,261 @@
+namespace Example.Web;
+
+[ApiController]
+public class InjectionController : ControllerBase
+{
+    private readonly IUserService _userService;
+    private readonly HttpClient _http;
+    private static readonly string[] Columns = { "name", "age" };
+
+    // --- SQL ---
+    [HttpGet("{id}")]
+    public IActionResult Get(string id, [FromQuery] int page, string sort, [FromServices] SqlTemplates templates)
+    {
+        // ruleid: sql-injection
+        var cmd = new SqlCommand("SELECT * FROM Users WHERE Id = '" + id + "'", conn);
+        // ruleid: sql-injection
+        cmd.CommandText = $"SELECT * FROM Users WHERE Id = '{id}'";
+        // ok: sql-injection
+        cmd.CommandText = $"SELECT * FROM Users ORDER BY Id OFFSET {page} ROWS";
+        // ok: sql-injection
+        cmd.CommandText = "SELECT * FROM Users WHERE Id = @id";
+        cmd.Parameters.AddWithValue("@id", id);
+        // ruleid: sql-injection
+        _db.Users.FromSqlRaw("SELECT * FROM Users WHERE Id = " + Request.Query["id"]);
+        // ok: sql-injection
+        _db.Users.FromSqlInterpolated($"SELECT * FROM Users WHERE Id = {id}");
+        // ruleid: sql-injection
+        _connection.Query<User>("SELECT * FROM Users WHERE Name LIKE '%" + id + "%'");
+        // ok: sql-injection
+        _connection.Query<User>("SELECT * FROM Users WHERE Name = @id", new { id });
+        // ok: sql-injection
+        cmd.CommandText = "SELECT * FROM Users WHERE Id = " + int.Parse(id);
+        // ok: sql-injection
+        cmd.CommandText = "SELECT * FROM " + templates.Table;
+        // ok: sql-injection
+        cmd.CommandText = "SELECT * FROM Users WHERE Id = " + _userService.Resolve(id);
+        var sql = new StringBuilder("SELECT * FROM Users");
+        sql.Append(" ORDER BY ").Append(sort);
+        // ruleid: sql-injection
+        cmd.CommandText = sql.ToString();
+        if (!Columns.Contains(sort)) return BadRequest();
+        // ok: sql-injection
+        cmd.CommandText = "SELECT * FROM Users ORDER BY " + sort;
+        Find(id);
+        return Ok();
+    }
+
+    private void Find(string name)
+    {
+        // ruleid: sql-injection
+        var adapter = new SqlDataAdapter("SELECT * FROM Users WHERE Name = '" + name + "'", conn);
+    }
+
+    // --- commands ---
+    [HttpPost]
+    public IActionResult Ping([FromForm] string host)
+    {
+        // ruleid: command-injection
+        Process.Start("cmd.exe", "/c ping " + host);
+        var process = new Process();
+        // ruleid: command-injection
+        process.StartInfo.Arguments = $"-c 1 {host}";
+        var info = new ProcessStartInfo("ping");
+        // ok: command-injection
+        info.ArgumentList.Add(host);
+        // ok: command-injection
+        Process.Start(info);
+        return Ok();
+    }
+
+    // --- files ---
+    [HttpGet("files")]
+    public IActionResult Download(string name, IFormFile upload)
+    {
+        // ruleid: path-traversal
+        var bytes = System.IO.File.ReadAllBytes(Path.Combine(_root, name));
+        // ruleid: path-traversal
+        using var target = new FileStream(Path.Combine(_root, upload.FileName), FileMode.Create);
+        // ok: path-traversal
+        using var safe = new FileStream(Path.Combine(_root, Path.GetFileName(upload.FileName)), FileMode.Create);
+        // ok: path-traversal
+        using var reader = new StreamReader(Request.Body);
+        // ok: path-traversal
+        using var form = new StreamReader(upload.OpenReadStream());
+        // ruleid: path-traversal
+        return PhysicalFile("/srv/files/" + name, "application/pdf");
+    }
+
+    [HttpGet("checked")]
+    public IActionResult Checked(string name)
+    {
+        var path = Path.GetFullPath(Path.Combine(_root, name));
+        if (!path.StartsWith(_root)) return NotFound();
+        // ok: path-traversal
+        return File(System.IO.File.ReadAllBytes(path), "application/pdf");
+    }
+
+    public void Unzip(ZipArchive archive, string dir)
+    {
+        foreach (var entry in archive.Entries)
+        {
+            // ruleid: zip-slip
+            entry.ExtractToFile(Path.Combine(dir, entry.FullName));
+        }
+    }
+
+    public void UnzipChecked(ZipArchive archive, string dir)
+    {
+        foreach (var entry in archive.Entries)
+        {
+            var path = Path.GetFullPath(Path.Combine(dir, entry.FullName));
+            if (path.StartsWith(dir, StringComparison.Ordinal))
+            {
+                // ok: zip-slip
+                entry.ExtractToFile(path);
+            }
+        }
+    }
+
+    // --- URLs ---
+    [HttpGet("fetch")]
+    public async Task<IActionResult> Fetch(string url, string id)
+    {
+        // ruleid: ssrf
+        var body = await _http.GetStringAsync(url);
+        // ruleid: ssrf
+        var request = WebRequest.Create("http://" + id);
+        // ruleid: ssrf
+        await _http.GetAsync($"https://{id}.internal.example/status");
+        // ok: ssrf
+        await _http.GetAsync($"https://api.example.com/items/{id}");
+        // ok: ssrf
+        await _http.GetAsync($"{_options.BaseUrl}/items/{id}");
+        // ok: ssrf
+        await _http.GetAsync("https://api.example.com/items/" + id);
+        // ruleid: open-redirect
+        return Redirect(url);
+    }
+
+    [HttpPost("login")]
+    public IActionResult Login(LoginForm model, string returnUrl)
+    {
+        if (model.Remember)
+        {
+            // ruleid: open-redirect
+            return Redirect(model.ReturnUrl);
+        }
+        if (Url.IsLocalUrl(returnUrl))
+        {
+            // ok: open-redirect
+            return Redirect(returnUrl);
+        }
+        // ok: open-redirect
+        return LocalRedirect(returnUrl);
+    }
+
+    [HttpGet("next")]
+    public IActionResult Next(string id)
+    {
+        // ok: open-redirect
+        return Redirect($"/items/{id}");
+    }
+
+    // --- HTML ---
+    [HttpGet("hello")]
+    public IActionResult Hello(string name)
+    {
+        // ruleid: reflected-xss
+        ViewBag.Title = new HtmlString("<b>" + name + "</b>");
+        // ok: reflected-xss
+        ViewBag.Title = new HtmlString("<b>" + HtmlEncoder.Default.Encode(name) + "</b>");
+        // ok: reflected-xss
+        return Content("Hello " + name);
+    }
+
+    [HttpGet("hello2")]
+    public IActionResult Hello2(string name)
+    {
+        // ruleid: reflected-xss
+        return Content("<b>" + name + "</b>", "text/html");
+    }
+
+    // --- code ---
+    [HttpPost("eval")]
+    public async Task<IActionResult> Eval([FromBody] EvalRequest body, string type)
+    {
+        // ruleid: code-injection
+        await CSharpScript.EvaluateAsync(body.Expression);
+        // ok: code-injection
+        await CSharpScript.EvaluateAsync("1 + 1");
+        // ruleid: unsafe-reflection
+        var t = Type.GetType(type);
+        // ok: unsafe-reflection
+        var known = Type.GetType("Example.Handler");
+        return Ok();
+    }
+
+    // --- LDAP, XPath ---
+    [HttpPost("search")]
+    public IActionResult Search(string user, XmlDocument doc)
+    {
+        // ruleid: ldap-injection
+        var searcher = new DirectorySearcher("(uid=" + user + ")");
+        // ruleid: ldap-injection
+        searcher.Filter = $"(uid={user})";
+        // ok: ldap-injection
+        searcher.Filter = "(uid=" + Encoder.LdapFilterEncode(user) + ")";
+        // ruleid: xpath-injection
+        users.SelectSingleNode("//user[@name='" + user + "']");
+        // ok: xpath-injection
+        users.SelectSingleNode("//user[@name='admin']");
+        return Ok();
+    }
+
+    // --- deserialization ---
+    [HttpPost("state")]
+    public IActionResult State(string state)
+    {
+        var formatter = new BinaryFormatter();
+        // ruleid: unsafe-deserialization
+        var o = formatter.Deserialize(new MemoryStream(Convert.FromBase64String(state)));
+        // ruleid: unsafe-deserialization
+        new LosFormatter().Deserialize(Request.Cookies["state"]);
+        // ok: unsafe-deserialization
+        var ok = JsonSerializer.Deserialize<State>(state);
+        // ok: unsafe-deserialization
+        formatter.Deserialize(System.IO.File.OpenRead("/var/lib/app/cache.bin"));
+        return Ok();
+    }
+}
+
+public partial class SearchPage : System.Web.UI.Page
+{
+    protected void Go_Click(object sender, EventArgs e)
+    {
+        // ruleid: sql-injection
+        var cmd = new SqlCommand("SELECT * FROM Items WHERE Name = '" + txtName.Text + "'", conn);
+        // ruleid: reflected-xss
+        lblResult.Text = "Results for " + Request.QueryString["q"];
+        // ok: reflected-xss
+        lblResult.Text = "Results for " + Server.HtmlEncode(Request.QueryString["q"]);
+        // ruleid: reflected-xss
+        Response.Write(Request["q"]);
+    }
+}
+
+public static class Api
+{
+    public static void Map(WebApplication app)
+    {
+        // ruleid: sql-injection
+        app.MapGet("/users/{name}", (string name, AppDb db) => db.Users.FromSqlRaw("SELECT * FROM Users WHERE Name = '" + name + "'"));
+        // ok: sql-injection
+        app.MapGet("/orders/{id}", (int id, AppDb db) => db.Orders.FromSqlRaw("SELECT * FROM Orders WHERE Id = " + id));
+        app.MapGet("/go", (string to) =>
+        {
+            // ruleid: open-redirect
+            return Results.Redirect(to);
+        });
+    }
+}
