@@ -42,9 +42,9 @@ func newWorld() world {
 			{Prefix: "SELECT issue_seq FROM project WHERE id = $1 FOR UPDATE", Rows: row(7)},
 			{Prefix: "SELECT sla_days, license_policy FROM organization", Rows: row([]byte(`{"critical":7,"high":30,"medium":90,"low":180}`), []byte(`{}`))},
 			{Prefix: "SELECT id, fingerprint", Rows: [][]any{
-				{uuid.New(), fpOf(a), "opengrep", a.RuleID, "open", "low", false, prev},
-				{uuid.New(), fpOf(b), "opengrep", b.RuleID, "fixed", "high", false, prev},
-				{uuid.New(), fpOf(c), "opengrep", c.RuleID, "in_progress", "high", false, prev},
+				{uuid.New(), fpOf(a), "opengrep", a.RuleID, a.FilePath, "open", "low", false, prev},
+				{uuid.New(), fpOf(b), "opengrep", b.RuleID, b.FilePath, "fixed", "high", false, prev},
+				{uuid.New(), fpOf(c), "opengrep", c.RuleID, c.FilePath, "in_progress", "high", false, prev},
 			}},
 			{Prefix: "SELECT assign_rules FROM project", Rows: row([]byte(`[]`))},
 			{Prefix: "UPDATE project SET issue_seq = issue_seq + $2", Rows: row(8), Args: func(args []any) error {

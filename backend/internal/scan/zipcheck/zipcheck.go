@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 	"github.com/aupv9/warden/backend/internal/scan/archpath"
 )
 
@@ -75,8 +76,11 @@ type Result struct {
 	Files      int
 	TotalBytes int64
 	Warnings   []string
-	Renamed    map[string]string // safe path -> original entry name
-	RootDir    string            // the single top-level directory, if there is one
+	// Skipped counts every file of the archive no scanner reads, by reason
+	// (tool ""), with a few examples.
+	Skipped []coverage.Skip
+	Renamed map[string]string // safe path -> original entry name
+	RootDir string            // the single top-level directory, if there is one
 }
 
 func SHA256File(p string) (string, error) {
