@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -137,16 +138,83 @@ func TestOpengrepSeverity(t *testing.T) {
 	for _, c := range []struct {
 		level string
 		ss    *float64
+		conf  string
 		want  severity.Severity
 	}{
-		{"warning", ptr(9.1), severity.Critical},
-		{"error", nil, severity.High},
-		{"warning", ptr(5.0), severity.Medium},
-		{"note", nil, severity.Low},
-		{"", nil, severity.Medium},
+		// security-severity decides when there is one, whatever the level.
+		{"warning", ptr(9.0), "", severity.Critical},
+		{"note", ptr(8.9), "high", severity.High},
+		{"warning", ptr(7.0), "", severity.High},
+		{"error", ptr(6.9), "", severity.Medium},
+		{"error", ptr(4.0), "", severity.Medium},
+		{"error", ptr(3.9), "high", severity.Low},
+		{"error", ptr(0), "", severity.Low},
+		// Else the level.
+		{"error", nil, "", severity.High},
+		{"ERROR", nil, "medium", severity.High},
+		{"warning", nil, "", severity.Medium},
+		{"note", nil, "", severity.Low},
+		{"none", nil, "", severity.Info},
+		{"", nil, "", severity.Medium},
+		{"bogus", nil, "", severity.Medium},
+		// A score off the scale is no score.
+		{"error", ptr(10.1), "", severity.High},
+		{"note", ptr(-1), "", severity.Low},
+		{"note", ptr(math.NaN()), "", severity.Low},
+		{"note", ptr(math.Inf(1)), "", severity.Low},
+		// Low confidence: at most Medium, and never raised to it.
+		{"error", ptr(9.8), "low", severity.Medium},
+		{"error", nil, "low", severity.Medium},
+		{"error", nil, "LOW", severity.Medium},
+		{"error", ptr(2), "low", severity.Low},
+		{"none", nil, "low", severity.Info},
 	} {
-		if got := severity.Opengrep(c.level, c.ss); got != c.want {
-			t.Errorf("%q: %s", c.level, got)
+		if got := severity.Opengrep(c.level, c.ss, c.conf); got != c.want {
+			t.Errorf("%q %v %q: %s, want %s", c.level, c.ss, c.conf, got, c.want)
+		}
+	}
+}
+
+func TestRuleScore(t *testing.T) {
+	ratings := []string{"HIGH", "MEDIUM", "LOW"}
+	score := func(i, l, c int) float64 {
+		s, ok := severity.RuleScore(ratings[i], ratings[l], ratings[c])
+		if !ok || s < 0 || s > 10 {
+			t.Fatalf("%s/%s/%s: %v %v", ratings[i], ratings[l], ratings[c], s, ok)
+		}
+		return s
+	}
+	for i := range 3 {
+		for l := range 3 {
+			for c := range 3 {
+				s := score(i, l, c)
+				// A worse rating never scores higher, and confidence always counts.
+				if i > 0 && score(i-1, l, c) < s || l > 0 && score(i, l-1, c) < s || c > 0 && score(i, l, c-1) <= s {
+					t.Errorf("%s/%s/%s = %v is out of order", ratings[i], ratings[l], ratings[c], s)
+				}
+				// Impact weighs at least as much as likelihood.
+				if i < l && score(l, i, c) > s {
+					t.Errorf("likelihood outweighs impact at %d/%d/%d", i, l, c)
+				}
+				if c == 2 && s >= 7 {
+					t.Errorf("low confidence scores %v", s)
+				}
+				if crit := s >= 9; crit != (i == 0 && l == 0 && c == 0) {
+					t.Errorf("%s/%s/%s = %v: only HIGH/HIGH/HIGH is critical", ratings[i], ratings[l], ratings[c], s)
+				}
+				// The cap Opengrep applies is already in the score.
+				if severity.Opengrep("note", &s, ratings[c]) != severity.Opengrep("note", &s, "") {
+					t.Errorf("score %v and the low-confidence cap disagree", s)
+				}
+			}
+		}
+	}
+	if s, ok := severity.RuleScore(" high", "Medium", "low"); !ok || s != 6.0 {
+		t.Fatal(s, ok)
+	}
+	for _, bad := range [][3]string{{"", "HIGH", "HIGH"}, {"HIGH", "", "HIGH"}, {"HIGH", "HIGH", ""}, {"HIGH", "HIGH", "VERY HIGH"}, {"CRITICAL", "HIGH", "HIGH"}} {
+		if s, ok := severity.RuleScore(bad[0], bad[1], bad[2]); ok || s != 0 {
+			t.Errorf("%q: %v", bad, s)
 		}
 	}
 }
