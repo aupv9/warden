@@ -214,6 +214,14 @@ func TestAPITokensEndToEnd(t *testing.T) {
 	}
 }
 
+// toolRunsSucceeded records a succeeded run of every tool f's scan selected,
+// as the worker does for a completed scan.
+func toolRunsSucceeded(t *testing.T, f orgFixture) {
+	t.Helper()
+	ownerExec(t, f.id, `INSERT INTO scan_tool_run (id, org_id, scan_id, tool, tool_version, image_digest, status)
+		SELECT gen_random_uuid(), org_id, id, unnest(tools), '1', 'x', 'succeeded' FROM scan WHERE id = $1 ON CONFLICT DO NOTHING`, f.scan)
+}
+
 func TestAPIGateCounts(t *testing.T) {
 	w := newHTTPWorld(t)
 	f := w.org("GAT")
@@ -244,6 +252,7 @@ func TestAPIGateCounts(t *testing.T) {
 	seen(5, "critical", "fixed", f.scan)
 	seen(6, "critical", "open", older.Scan.ID) // not seen in this scan
 	ownerExec(t, f.id, `UPDATE scan SET status = 'completed', finished_at = now() WHERE id = $1`, f.scan)
+	toolRunsSucceeded(t, f)
 
 	for failOn, want := range map[string]struct {
 		pass     bool

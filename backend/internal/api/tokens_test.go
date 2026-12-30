@@ -555,14 +555,28 @@ func TestGate(t *testing.T) {
 	e.expect(e.do("GET", path, outsider, nil), 404, "NOT_FOUND")
 	e.expect(e.do("GET", "/scans/"+uuid.NewString()+"/gate", lead, nil), 404, "NOT_FOUND")
 
-	// Clean scans pass once finished; partial counts as finished; failed and cancelled never pass.
-	for status, pass := range map[string]bool{"completed": true, "partial": true, "failed": false, "cancelled": false, "running": false, "queued": false} {
-		clean := e.f.AddScan(e.web, e.u[dev], status, 10)
-		r := e.do("GET", "/scans/"+clean.String()+"/gate", dev, nil)
-		if r.code != 200 || r.obj()["pass"] != pass || len(r.obj()["blocking"].([]any)) != 0 {
-			t.Fatalf("%s: %s", status, r.body)
+	// Clean scans pass once finished; partial counts as finished, but passes
+	// only when the caller accepts a missing tool; failed and cancelled never pass.
+	for _, c := range []struct {
+		status           string
+		pass, passAnyway bool
+	}{{"completed", true, true}, {"partial", false, true}, {"failed", false, false}, {"cancelled", false, false},
+		{"running", false, false}, {"queued", false, false}, {"pending_upload", false, false}} {
+		clean := e.f.AddScan(e.web, e.u[dev], c.status, 10)
+		p := "/scans/" + clean.String() + "/gate"
+		for q, pass := range map[string]bool{"": c.pass, "?fail_on_incomplete=true": c.pass, "?fail_on_incomplete=false": c.passAnyway} {
+			r := e.do("GET", p+q, dev, nil)
+			o := r.obj()
+			if r.code != 200 || o["pass"] != pass || len(o["blocking"].([]any)) != 0 || o["complete"] != (c.status == "completed") ||
+				o["fail_on_incomplete"] != (q != "?fail_on_incomplete=false") || (len(o["incomplete_tools"].([]any)) == 0) != (c.status == "completed") {
+				t.Fatalf("%s%s: %s", c.status, q, r.body)
+			}
 		}
 	}
+	e.expect(e.do("GET", path+"?fail_on_incomplete=0", dev, nil), 422, "VALIDATION_FAILED")
+	e.f.Fail["ToolRuns"] = errors.New("db")
+	e.expect(e.do("GET", path, dev, nil), 500, "INTERNAL")
+	delete(e.f.Fail, "ToolRuns")
 	e.f.Fail["ScanIssueCounts"] = errors.New("db")
 	e.expect(e.do("GET", path, dev, nil), 500, "INTERNAL")
 	delete(e.f.Fail, "ScanIssueCounts")

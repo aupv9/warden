@@ -35,15 +35,22 @@ type GateRepo interface {
 
 // Gate is a CI verdict on one scan.
 type Gate struct {
-	ScanID    uuid.UUID      `json:"scan_id"`
-	Status    string         `json:"status"`
-	Finished  bool           `json:"finished"`
-	FailOn    string         `json:"fail_on"`
-	FailOnKEV bool           `json:"fail_on_kev"`
-	Pass      bool           `json:"pass"`
-	Counts    SeverityCounts `json:"counts"`
-	KEV       int            `json:"kev"`
-	Blocking  []IssueSummary `json:"blocking"`
+	ScanID    uuid.UUID `json:"scan_id"`
+	Status    string    `json:"status"`
+	Finished  bool      `json:"finished"`
+	FailOn    string    `json:"fail_on"`
+	FailOnKEV bool      `json:"fail_on_kev"`
+	// FailOnIncomplete: a scan that isn't Complete doesn't pass.
+	FailOnIncomplete bool `json:"fail_on_incomplete"`
+	// Complete: every tool the scan selected succeeded. IncompleteTools are
+	// those that didn't (failed, timed out, skipped, or not finished yet), in
+	// the scan's order: what they would have found is unknown.
+	Complete        bool           `json:"complete"`
+	IncompleteTools []string       `json:"incomplete_tools"`
+	Pass            bool           `json:"pass"`
+	Counts          SeverityCounts `json:"counts"`
+	KEV             int            `json:"kev"`
+	Blocking        []IssueSummary `json:"blocking"`
 	// BlockingNew: the ids from Blocking (in its order) that this scan
 	// created or reopened; the rest were already open. `warden scan
 	// --comment` marks them New on the pull request.
@@ -70,12 +77,22 @@ func (c SeverityCounts) of(s severity.Severity) int {
 	return 0
 }
 
+// GateOptions are a gate's query parameters as received ("" for the default).
+type GateOptions struct {
+	FailOn           string // critical, high (default), medium or low
+	FailOnKEV        string // "true" or "false" (default)
+	FailOnIncomplete string // "true" (default) or "false"
+}
+
 // Gate reports whether a scan passes: it must have finished (completed or
 // partial; failed and cancelled scans never pass) with no active issue at or
-// above failOn (default high) and, with failOnKEV ("true"), none with a CVE in
-// KEV whatever its severity. false_positive and risk_accepted issues never
+// above FailOn and, with FailOnKEV, none with a CVE in KEV whatever its
+// severity. Unless FailOnIncomplete is "false", every selected tool must have
+// succeeded too: a scanner that crashed or timed out found nothing, which is
+// not the same as there being nothing. false_positive and risk_accepted issues never
 // block. Readable with view_results; for API tokens, scan:write.
-func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, failOnKEV string) (Gate, error) {
+func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, o GateOptions) (Gate, error) {
+	failOn := o.FailOn
 	if failOn == "" {
 		failOn = string(severity.High)
 	}
@@ -84,14 +101,18 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, 
 	if !slices.Contains(gateFailOn, level) {
 		fe.add("fail_on", "must be critical, high, medium or low")
 	}
-	kev := false
-	switch failOnKEV {
-	case "", "false":
-	case "true":
-		kev = true
-	default:
-		fe.add("fail_on_kev", "must be true or false")
+	flag := func(name, v string, def bool) bool {
+		switch v {
+		case "":
+			return def
+		case "true", "false":
+			return v == "true"
+		}
+		fe.add(name, "must be true or false")
+		return def
 	}
+	kev := flag("fail_on_kev", o.FailOnKEV, false)
+	failIncomplete := flag("fail_on_incomplete", o.FailOnIncomplete, true)
 	var out Gate
 	err := s.inOrg(ctx, a, func(r Repo) error {
 		sc, role, err := scanAccess(ctx, r, a, scanID, false)
@@ -104,6 +125,11 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, 
 		if err := fe.err(); err != nil {
 			return err
 		}
+		runs, err := r.ToolRuns(ctx, scanID)
+		if err != nil {
+			return err
+		}
+		incomplete := incompleteTools(sc.Tools, runs)
 		counts, kevCount, err := r.ScanIssueCounts(ctx, scanID)
 		if err != nil {
 			return err
@@ -129,12 +155,26 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, 
 		finished := finishedStatus(sc.Status)
 		out = Gate{
 			ScanID: scanID, Status: sc.Status, Finished: finished, FailOn: failOn, FailOnKEV: kev,
-			Pass:   finished && (sc.Status == "completed" || sc.Status == "partial") && !blocked,
+			FailOnIncomplete: failIncomplete, Complete: len(incomplete) == 0, IncompleteTools: incomplete,
+			Pass: finished && (sc.Status == "completed" || sc.Status == "partial") && !blocked &&
+				(len(incomplete) == 0 || !failIncomplete),
 			Counts: counts, KEV: kevCount, Blocking: blocking, BlockingNew: newIDs,
 		}
 		return nil
 	})
 	return out, err
+}
+
+// incompleteTools are the tools of a scan without a succeeded run. A tool
+// without any run counts: every finished scan has one per tool.
+func incompleteTools(tools []string, runs []ToolRun) []string {
+	out := []string{}
+	for _, t := range tools {
+		if !slices.ContainsFunc(runs, func(r ToolRun) bool { return r.Tool == t && r.Status == "succeeded" }) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // blockingNew keeps blocking's order and lists each id once, whatever the
