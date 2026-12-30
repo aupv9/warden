@@ -39,8 +39,5 @@ func main() {
 	for _, why := range slices.Sorted(maps.Keys(p.Dropped)) {
 		fmt.Printf("    left out %4d: %s\n", p.Dropped[why], why)
 	}
-	if p.SharedIDs > 0 {
-		fmt.Printf("    %d more rules share another's id; all of them run\n", p.SharedIDs)
-	}
 	fmt.Print(p.Manifest.Table())
 }

@@ -33,9 +33,9 @@ const (
 	notSecurity  = "not a security rule"
 	secretRule   = "finds secrets (Gitleaks' job)"
 	checkovRule  = "Checkov has the same check"
-	noisyRule    = "noise"
+	noisyRule    = "noise, or another rule finds the same"
 	unusableRule = "unusable"
-	repeatedRule = "same rule twice"
+	repeatedRule = "id taken by another rule"
 )
 
 // Rules that match a credential's literal value. The finding's snippet would
@@ -84,8 +84,29 @@ var checkovRules = map[string]string{
 	"yaml.openapi.security.use-of-basic-authentication":                                 "CKV_OPENAPI_3",
 }
 
-// noisyRules: see the comment of each group.
-var noisyRules = map[string]string{}
+// noisyRules are the only rules left out for what they find. Audit rules are
+// noise only if they fail builds: scored LOW confidence they stay below High,
+// and all of the pack's 1,000 rules together found 196 things in 2,301 files of
+// 11 open-source applications in 9 languages (4 High, 26 Medium, 166 Low).
+var noisyRules = map[string]string{
+	// 43 of those 196, in 4 files: every "^" range in every package.json. The
+	// lockfile pins the versions, and Trivy reads that.
+	"json.npm.security.package-dependencies-check": "any version range in a package.json",
+	// "new Socket(...)" with a telnet:// or ftp:// host; java.lang's
+	// unencrypted-socket flags every "new Socket(...)".
+	"problem-based-packs.insecure-transport.java-stdlib.socket-request": "java.lang.security.audit.crypto.unencrypted-socket",
+}
+
+// renamedRules gives upstream rules that share an id with others their own, by
+// file. Opengrep doesn't run rules of one id side by side: with csharp's four
+// ssrf rules in place, in four files or in one, only one HTTP client's calls
+// were found. A rule not listed here whose id is taken is left out and reported.
+var renamedRules = map[string]map[string]string{
+	"csharp/lang/security/ssrf/http-client.yaml": {"ssrf": "ssrf-http-client"},
+	"csharp/lang/security/ssrf/rest-client.yaml": {"ssrf": "ssrf-rest-client"},
+	"csharp/lang/security/ssrf/web-client.yaml":  {"ssrf": "ssrf-web-client"},
+	"csharp/lang/security/ssrf/web-request.yaml": {"ssrf": "ssrf-web-request"},
+}
 
 // skipUpstream returns why a rule of upstream's file isn't taken, or "".
 func skipUpstream(file, fullID string, r *rule) string {

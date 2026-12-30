@@ -175,7 +175,7 @@ func prepareRules(o *options, dir string) error {
 	from := filepath.Join(o.mirror, "opengrep")
 	m, err := rulepack.Load(filepath.Join(from, rulepack.ManifestFile))
 	if err != nil {
-		return fmt.Errorf("Opengrep rules: %w; run `make mirror`", err)
+		return fmt.Errorf("rules: %w; run `make mirror`", err)
 	}
 	guardrails, err := filepath.Glob(filepath.Join(o.root, "rules/guardrails/*.yml"))
 	if err != nil {

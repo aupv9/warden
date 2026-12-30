@@ -53,21 +53,23 @@ func ids(p *Pack) []string { return sortedKeys(p.Manifest.Rules) }
 
 func TestBuildSelects(t *testing.T) {
 	p, err := build(t, map[string]string{
-		"java/lang/security/a.yaml":            "rules:\n" + ruleYAML("sqli", "java", securityMeta) + ruleYAML("xss", "java, kt"),
-		"java/lang/security/a.test.yaml":       "rules:\n" + ruleYAML("test-input", "java"),
-		"java/lang/security/fixtures/a.yaml":   "rules:\n" + ruleYAML("fixture", "java"),
-		"java/lang/security/input.yaml":        "apiVersion: v1\n",
-		"java/lang/correctness/b.yaml":         "rules:\n" + ruleYAML("style", "java"),
-		"swift/webview/c.yaml":                 "rules:\n" + ruleYAML("webview", "swift", securityMeta),
-		"python/jwt/security/j.yaml":           "rules:\n" + ruleYAML("jwt-python-hardcoded-secret", "py"),
-		"python/lang/security/pw.yaml":         "rules:\n" + ruleYAML("pw", "py", "metadata:\n  cwe: 'CWE-798: Use of Hard-coded Credentials'"),
-		"generic/secrets/security/s.yaml":      "rules:\n" + ruleYAML("detected-key", "regex"),
-		"terraform/aws/security/t.yaml":        "rules:\n" + ruleYAML("bucket", "hcl"),
-		"yaml/kubernetes/security/priv.yaml":   "rules:\n" + ruleYAML("privileged-container", "yaml"),
-		"org/lang/security/o.yaml":             "rules:\n" + ruleYAML("fake", "java"),
-		"csharp/lang/security/ssrf/one.yaml":   "rules:\n" + ruleYAML("ssrf", "C#"),
-		"csharp/lang/security/ssrf/two.yaml":   "rules:\n" + strings.Replace(ruleYAML("ssrf", "csharp"), "f(...)", "g(...)", 1),
-		"csharp/lang/security/ssrf/three.yaml": "rules:\n" + ruleYAML("ssrf", "C#"),
+		"java/lang/security/a.yaml":                  "rules:\n" + ruleYAML("sqli", "java", securityMeta) + ruleYAML("xss", "java, kt"),
+		"java/lang/security/a.test.yaml":             "rules:\n" + ruleYAML("test-input", "java"),
+		"java/lang/security/fixtures/a.yaml":         "rules:\n" + ruleYAML("fixture", "java"),
+		"java/lang/security/input.yaml":              "apiVersion: v1\n",
+		"java/lang/correctness/b.yaml":               "rules:\n" + ruleYAML("style", "java"),
+		"swift/webview/c.yaml":                       "rules:\n" + ruleYAML("webview", "swift", securityMeta),
+		"python/jwt/security/j.yaml":                 "rules:\n" + ruleYAML("jwt-python-hardcoded-secret", "py"),
+		"python/lang/security/pw.yaml":               "rules:\n" + ruleYAML("pw", "py", "metadata:\n  cwe: 'CWE-798: Use of Hard-coded Credentials'"),
+		"generic/secrets/security/s.yaml":            "rules:\n" + ruleYAML("detected-key", "regex"),
+		"terraform/aws/security/t.yaml":              "rules:\n" + ruleYAML("bucket", "hcl"),
+		"yaml/kubernetes/security/priv.yaml":         "rules:\n" + ruleYAML("privileged-container", "yaml"),
+		"org/lang/security/o.yaml":                   "rules:\n" + ruleYAML("fake", "java"),
+		"csharp/lang/security/ssrf/http-client.yaml": "rules:\n" + ruleYAML("ssrf", "C#"),
+		"csharp/lang/security/ssrf/web-client.yaml":  "rules:\n" + ruleYAML("ssrf", "csharp"),
+		// Not in renamedRules, and one id built from two directories.
+		"java/lang/security/b.yaml": "rules:\n" + ruleYAML("sqli", "java"),
+		"java/lang/z.yaml":          "rules:\n" + ruleYAML("security.xss", "java", securityMeta),
 	}, map[string]string{
 		"wdn/java/x.yaml": "rules:\n" + ruleYAML("spring-sqli", "java", "metadata:\n  confidence: HIGH\n  security-severity: \"9.9\"\n  impact: LOW"),
 		"wdn/java/X.java": "class X {}",
@@ -75,24 +77,21 @@ func TestBuildSelects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"csharp.lang.security.ssrf.ssrf", "java.lang.security.sqli", "java.lang.security.xss", "swift.webview.webview", "wdn.java.spring-sqli"}
+	want := []string{"csharp.lang.security.ssrf.ssrf-http-client", "csharp.lang.security.ssrf.ssrf-web-client", "java.lang.security.sqli", "java.lang.security.xss", "swift.webview.webview", "wdn.java.spring-sqli"}
 	if !slices.Equal(ids(p), want) {
 		t.Errorf("rules %q, want %q", ids(p), want)
 	}
-	if got := p.Manifest.Languages; !reflect.DeepEqual(got, map[string]int{"csharp": 1, "java": 3, "kotlin": 1, "swift": 1}) {
+	if got := p.Manifest.Languages; !reflect.DeepEqual(got, map[string]int{"csharp": 2, "java": 3, "kotlin": 1, "swift": 1}) {
 		t.Errorf("languages %v", got)
 	}
 	if r := p.Manifest.Rules["wdn.java.spring-sqli"]; r.Confidence != "high" || !slices.Equal(r.Languages, []string{"java"}) {
 		t.Errorf("rule %+v", r)
 	}
-	if got := p.Dropped; !reflect.DeepEqual(got, map[string]int{notSecurity: 1, secretRule: 3, checkovRule: 1, repeatedRule: 1}) {
+	if got := p.Dropped; !reflect.DeepEqual(got, map[string]int{notSecurity: 1, secretRule: 3, checkovRule: 1, repeatedRule: 2}) {
 		t.Errorf("dropped %v", got)
 	}
-	if p.SharedIDs != 1 {
-		t.Errorf("%d shared ids, want 1", p.SharedIDs)
-	}
-	if n := strings.Count(string(p.Files["csharp/rules.yaml"]), "id: lang.security.ssrf.ssrf\n"); n != 2 {
-		t.Errorf("%d ssrf rules, want both variants", n)
+	if f := string(p.Files["csharp/rules.yaml"]); !strings.Contains(f, "id: lang.security.ssrf.ssrf-web-client\n") {
+		t.Errorf("the merged file names rules after the rest of their path:\n%s", f)
 	}
 	if !slices.ContainsFunc(p.Notes, func(n string) bool { return strings.Contains(n, `"org" is new upstream`) }) {
 		t.Errorf("unknown directory not reported: %q", p.Notes)
@@ -364,7 +363,7 @@ func TestWriteReplaces(t *testing.T) {
 
 // Every id the policy lists by hand must be written the way build compares it.
 func TestPolicyLists(t *testing.T) {
-	for id := range checkovRules {
+	for _, id := range slices.Concat(sortedKeys(checkovRules), sortedKeys(noisyRules), secretRules, mislabeledInjections) {
 		if top, _, _ := strings.Cut(id, "."); !slices.Contains(upstreamDirs, top) {
 			t.Errorf("%s: %q isn't read from upstream", id, top)
 		}

@@ -50,8 +50,6 @@ type Pack struct {
 	Files map[string][]byte
 	// Dropped upstream rules: count by reason.
 	Dropped map[string]int
-	// SharedIDs: rules kept under the id of another, different one (see add).
-	SharedIDs int
 	// Notes for the operator: what was left out for a reason worth a look.
 	Notes []string
 }
@@ -59,7 +57,7 @@ type Pack struct {
 type builder struct {
 	pack  Pack
 	items map[string][]item // by directory of the merged file
-	texts map[string]string // full id → the first rule's text, to see repeats
+	files map[string]string // full id → the file of the rule that has it
 	used  map[string]bool   // upstream's ids, to see stale policy entries
 }
 
@@ -77,7 +75,7 @@ func Build(upstream, own string) (*Pack, error) {
 			Files:    map[string][]byte{},
 			Dropped:  map[string]int{},
 		},
-		items: map[string][]item{}, texts: map[string]string{}, used: map[string]bool{},
+		items: map[string][]item{}, files: map[string]string{}, used: map[string]bool{},
 	}
 	if err := b.upstream(upstream); err != nil {
 		return nil, fmt.Errorf("upstream rules: %w", err)
@@ -86,7 +84,7 @@ func Build(upstream, own string) (*Pack, error) {
 		return nil, fmt.Errorf("upstream rules: none found in %s", upstream)
 	}
 	if err := b.own(own); err != nil {
-		return nil, fmt.Errorf("Warden's rules: %w", err)
+		return nil, fmt.Errorf("own rules: %w", err)
 	}
 	if err := b.assemble(); err != nil {
 		return nil, err
@@ -130,7 +128,7 @@ func (b *builder) upstream(dir string) error {
 				return nil
 			}
 			for i, r := range rules {
-				id := fullID(file, r.id)
+				id := fullID(file, cmp.Or(renamedRules[file][r.id], r.id))
 				b.used[id] = true
 				if bad[i] == nil {
 					if why := skipUpstream(file, id, r); why != "" {
@@ -139,11 +137,11 @@ func (b *builder) upstream(dir string) error {
 					}
 				}
 				if err := cmp.Or(bad[i], b.add(file, id, upstreamScore(id, r), r)); err != nil {
-					if errors.Is(err, errRepeated) {
-						b.pack.Dropped[repeatedRule]++
-						continue
+					why := unusableRule
+					if errors.Is(err, errTaken) {
+						why = repeatedRule
 					}
-					b.pack.Dropped[unusableRule]++
+					b.pack.Dropped[why]++
 					b.note("%s: rule %q: %v", file, clip(r.id), err)
 				}
 			}
@@ -152,7 +150,13 @@ func (b *builder) upstream(dir string) error {
 			return err
 		}
 	}
-	for _, id := range slices.Concat(sortedKeys(checkovRules), sortedKeys(noisyRules), secretRules, mislabeledInjections) {
+	renamed := []string{}
+	for _, file := range sortedKeys(renamedRules) {
+		for _, id := range renamedRules[file] {
+			renamed = append(renamed, fullID(file, id))
+		}
+	}
+	for _, id := range slices.Concat(renamed, sortedKeys(checkovRules), sortedKeys(noisyRules), secretRules, mislabeledInjections) {
 		if !b.used[id] {
 			b.note("policy entry %s matches no rule: remove it", id)
 		}
@@ -180,7 +184,6 @@ func (b *builder) own(dir string) error {
 	var errs []error
 	fail := func(file string, err error) { errs = append(errs, fmt.Errorf("%s: %w", file, err)) }
 	w := walker{root: root, skip: func(p, why string) error { fail(p, errors.New(why)); return nil }}
-	seen := map[string]string{}
 	err = w.walk(PackPrefix, func(file string, data []byte) error {
 		rules, bad, err := parseRules(data)
 		if err != nil {
@@ -196,12 +199,9 @@ func (b *builder) own(dir string) error {
 			err := bad[i]
 			switch {
 			case err != nil:
-			case seen[id] != "":
-				err = fmt.Errorf("id %s is taken by %s", id, seen[id])
 			case statesSecret(r):
 				err = errors.New("finds secrets: only Gitleaks may (its output alone is redacted)")
 			default:
-				seen[id] = file
 				err = b.add(file, id, ruleScore(r), r)
 			}
 			if err != nil {
@@ -226,43 +226,29 @@ func mergedDir(file string) string {
 	return parts[0]
 }
 
-var errRepeated = errors.New("same rule twice")
+var errTaken = errors.New("another rule has the same id")
 
-// add renders a rule and puts it in the pack. Upstream has rules that share an
-// id on purpose (csharp's ssrf: one file per HTTP client). Opengrep runs all of
-// them under the one id, merged or not, so they are all kept (dropping three of
-// the four would lose findings); only an exact repeat goes.
+// add renders a rule and puts it in the pack. Its full id must be free: rules
+// of one id don't run side by side (see renamedRules).
 func (b *builder) add(file, id, score string, r *rule) error {
 	if len(id) > maxRuleID {
 		return fmt.Errorf("full id longer than %d characters", maxRuleID)
+	}
+	if other := b.files[id]; other != "" {
+		return fmt.Errorf("%w (%s, in %s)", errTaken, id, other)
 	}
 	dir := mergedDir(file)
 	text, want, err := r.render(strings.TrimPrefix(id, strings.ReplaceAll(dir, "/", ".")+"."), score)
 	if err != nil {
 		return err
 	}
-	if t, ok := b.texts[id]; ok {
-		if t == text {
-			return errRepeated
-		}
-		b.pack.SharedIDs++
-	}
-	b.texts[id] = text
+	b.files[id] = file
 	b.items[dir] = append(b.items[dir], item{id, text, want})
 
-	m := b.pack.Manifest
-	have, ok := m.Rules[id]
-	if !ok {
-		have = Rule{Confidence: r.confidence()}
-	}
+	b.pack.Manifest.Rules[id] = Rule{Confidence: r.confidence(), Languages: r.langs}
 	for _, l := range r.langs {
-		if !slices.Contains(have.Languages, l) {
-			have.Languages = append(have.Languages, l)
-			m.Languages[l]++
-		}
+		b.pack.Manifest.Languages[l]++
 	}
-	slices.Sort(have.Languages)
-	m.Rules[id] = have
 	return nil
 }
 
