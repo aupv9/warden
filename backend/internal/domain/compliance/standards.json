@@ -1,0 +1,250 @@
+{
+  "retrieved": "2026-12-30",
+  "about": "CWE lists behind GET /orgs/{org_id}/compliance and Issue.owasp. A list marked official is copied from its publisher and must not be edited: a CWE missing from it is reported as unmapped. A list marked warden is Warden's own reading of the standard.",
+  "standards": [
+    {
+      "id": "owasp-2021",
+      "name": "OWASP Top 10",
+      "version": "2021",
+      "mapping": "official",
+      "sources": [
+        "https://top10.owasp.org/2021/ (each category's List of Mapped CWEs)",
+        "https://github.com/OWASP/Top10/tree/master/2021/docs/en"
+      ],
+      "notes": "197 mappings. Checked against CWE view 1344 (CWE 5.1), which has every mapping but two: CWE-259 in A02 and CWE-100 in A03, both kept as OWASP lists them.",
+      "categories": [
+        {
+          "id": "A01:2021",
+          "name": "Broken Access Control",
+          "cwes": [22, 23, 35, 59, 200, 201, 219, 264, 275, 276, 284, 285, 352, 359, 377, 402, 425, 441, 497, 538, 540, 548, 552, 566, 601, 639, 651, 668, 706, 862, 863, 913, 922, 1275]
+        },
+        {
+          "id": "A02:2021",
+          "name": "Cryptographic Failures",
+          "cwes": [259, 261, 296, 310, 319, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 335, 336, 337, 338, 340, 347, 523, 720, 757, 759, 760, 780, 818, 916]
+        },
+        {
+          "id": "A03:2021",
+          "name": "Injection",
+          "cwes": [20, 74, 75, 77, 78, 79, 80, 83, 87, 88, 89, 90, 91, 93, 94, 95, 96, 97, 98, 99, 100, 113, 116, 138, 184, 470, 471, 564, 610, 643, 644, 652, 917]
+        },
+        {
+          "id": "A04:2021",
+          "name": "Insecure Design",
+          "cwes": [73, 183, 209, 213, 235, 256, 257, 266, 269, 280, 311, 312, 313, 316, 419, 430, 434, 444, 451, 472, 501, 522, 525, 539, 579, 598, 602, 642, 646, 650, 653, 656, 657, 799, 807, 840, 841, 927, 1021, 1173]
+        },
+        {
+          "id": "A05:2021",
+          "name": "Security Misconfiguration",
+          "cwes": [2, 11, 13, 15, 16, 260, 315, 520, 526, 537, 541, 547, 611, 614, 756, 776, 942, 1004, 1032, 1174]
+        },
+        {
+          "id": "A06:2021",
+          "name": "Vulnerable and Outdated Components",
+          "cwes": [937, 1035, 1104]
+        },
+        {
+          "id": "A07:2021",
+          "name": "Identification and Authentication Failures",
+          "cwes": [255, 259, 287, 288, 290, 294, 295, 297, 300, 302, 304, 306, 307, 346, 384, 521, 613, 620, 640, 798, 940, 1216]
+        },
+        {
+          "id": "A08:2021",
+          "name": "Software and Data Integrity Failures",
+          "cwes": [345, 353, 426, 494, 502, 565, 784, 829, 830, 915]
+        },
+        {
+          "id": "A09:2021",
+          "name": "Security Logging and Monitoring Failures",
+          "cwes": [117, 223, 532, 778]
+        },
+        {
+          "id": "A10:2021",
+          "name": "Server-Side Request Forgery (SSRF)",
+          "cwes": [918]
+        }
+      ]
+    },
+    {
+      "id": "cwe-top25",
+      "name": "CWE Top 25 Most Dangerous Software Weaknesses",
+      "version": "2026",
+      "mapping": "official",
+      "sources": [
+        "https://cwe.mitre.org/top25/archive/2026/2026_cwe_top25.html",
+        "https://cwe.mitre.org/data/definitions/1477.html"
+      ],
+      "notes": "In rank order, one category per weakness. A more specific or more general CWE of a finding is not matched to a listed one.",
+      "categories": [
+        {
+          "id": "CWE-79",
+          "name": "Improper Neutralization of Input During Web Page Generation",
+          "cwes": [79]
+        },
+        {
+          "id": "CWE-78",
+          "name": "Improper Neutralization of Special Elements used in an OS Command",
+          "cwes": [78]
+        },
+        {
+          "id": "CWE-89",
+          "name": "Improper Neutralization of Special Elements used in an SQL Command",
+          "cwes": [89]
+        },
+        {
+          "id": "CWE-306",
+          "name": "Missing Authentication for Critical Functionality",
+          "cwes": [306]
+        },
+        {
+          "id": "CWE-284",
+          "name": "Improper Access Control",
+          "cwes": [284]
+        },
+        {
+          "id": "CWE-94",
+          "name": "Improper Control of Generation of Code",
+          "cwes": [94]
+        },
+        {
+          "id": "CWE-22",
+          "name": "Improper Limitation of a Pathname to a Restricted Directory",
+          "cwes": [22]
+        },
+        {
+          "id": "CWE-502",
+          "name": "Deserialization of Untrusted Data",
+          "cwes": [502]
+        },
+        {
+          "id": "CWE-416",
+          "name": "Use After Free",
+          "cwes": [416]
+        },
+        {
+          "id": "CWE-862",
+          "name": "Missing Authorization",
+          "cwes": [862]
+        },
+        {
+          "id": "CWE-20",
+          "name": "Improper Input Validation",
+          "cwes": [20]
+        },
+        {
+          "id": "CWE-787",
+          "name": "Out-of-bounds Write",
+          "cwes": [787]
+        },
+        {
+          "id": "CWE-918",
+          "name": "Server-Side Request Forgery",
+          "cwes": [918]
+        },
+        {
+          "id": "CWE-287",
+          "name": "Improper Authentication",
+          "cwes": [287]
+        },
+        {
+          "id": "CWE-434",
+          "name": "Unrestricted Upload of File with Dangerous Type",
+          "cwes": [434]
+        },
+        {
+          "id": "CWE-122",
+          "name": "Heap-based Buffer Overflow",
+          "cwes": [122]
+        },
+        {
+          "id": "CWE-288",
+          "name": "Authentication Bypass Using an Alternate Path or Channel",
+          "cwes": [288]
+        },
+        {
+          "id": "CWE-269",
+          "name": "Improper Privilege Management",
+          "cwes": [269]
+        },
+        {
+          "id": "CWE-121",
+          "name": "Stack-based Buffer Overflow",
+          "cwes": [121]
+        },
+        {
+          "id": "CWE-125",
+          "name": "Out-of-bounds Read",
+          "cwes": [125]
+        },
+        {
+          "id": "CWE-200",
+          "name": "Exposure of Sensitive Information to an Unauthorized Actor",
+          "cwes": [200]
+        },
+        {
+          "id": "CWE-863",
+          "name": "Incorrect Authorization",
+          "cwes": [863]
+        },
+        {
+          "id": "CWE-693",
+          "name": "Protection Mechanism Failure",
+          "cwes": [693]
+        },
+        {
+          "id": "CWE-77",
+          "name": "Improper Neutralization of Special Elements used in a Command",
+          "cwes": [77]
+        },
+        {
+          "id": "CWE-98",
+          "name": "Improper Control of Filename for Include/Require Statement in PHP Program",
+          "cwes": [98]
+        }
+      ]
+    },
+    {
+      "id": "pci-dss-4",
+      "name": "PCI DSS requirement 6.2.4",
+      "version": "4.0.1",
+      "mapping": "warden",
+      "sources": [
+        "PCI DSS v4.0.1, requirement 6.2.4 (https://www.pcisecuritystandards.org/document_library/)"
+      ],
+      "notes": "The requirement lists the attack classes; it names no CWEs and doesn't number the classes. The CWE lists and the category ids are Warden's own, an aid for a review and not an assessment. The text was checked against two independent copies of the requirement, not the PCI SSC's own document, which is behind a licence form. The last class refers to requirement 6.3.1, the entity's own risk ranking: Warden counts the issues it rates High or Critical there, whatever their CWE. CWE-613 is deprecated in CWE 5.1 but still reported by scanners.",
+      "categories": [
+        {
+          "id": "6.2.4-injection",
+          "name": "Injection attacks",
+          "cwes": [74, 75, 77, 78, 88, 89, 90, 91, 93, 94, 95, 96, 97, 98, 99, 113, 114, 117, 134, 138, 470, 502, 564, 610, 611, 643, 644, 652, 776, 913, 917, 943, 1236, 1321, 1336]
+        },
+        {
+          "id": "6.2.4-data",
+          "name": "Attacks on data and data structures",
+          "cwes": [20, 22, 23, 35, 36, 73, 119, 120, 121, 122, 123, 124, 125, 126, 127, 129, 131, 170, 190, 191, 193, 362, 367, 369, 415, 416, 457, 468, 476, 562, 590, 664, 665, 680, 681, 704, 763, 787, 788, 805, 822, 823, 824, 825, 843, 908, 1284]
+        },
+        {
+          "id": "6.2.4-cryptography",
+          "name": "Attacks on cryptography usage",
+          "cwes": [261, 295, 296, 297, 299, 310, 311, 312, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 335, 336, 337, 338, 340, 347, 354, 523, 614, 757, 759, 760, 780, 916, 1204, 1240, 1241]
+        },
+        {
+          "id": "6.2.4-business-logic",
+          "name": "Attacks on business logic, including XSS and CSRF",
+          "cwes": [79, 80, 83, 84, 85, 86, 87, 116, 346, 352, 434, 441, 444, 451, 601, 602, 799, 840, 841, 915, 918, 942, 1021, 1022, 1275]
+        },
+        {
+          "id": "6.2.4-access-control",
+          "name": "Attacks on access control mechanisms",
+          "cwes": [250, 255, 256, 257, 258, 259, 260, 264, 266, 269, 272, 273, 274, 275, 276, 277, 284, 285, 287, 288, 290, 294, 302, 304, 305, 306, 307, 308, 384, 425, 521, 522, 549, 552, 566, 613, 620, 639, 640, 645, 732, 798, 862, 863, 1220, 1390, 1391, 1392]
+        },
+        {
+          "id": "6.2.4-high-risk",
+          "name": "Attacks via high-risk vulnerabilities (requirement 6.3.1)",
+          "cwes": [],
+          "min_severity": "high"
+        }
+      ]
+    }
+  ]
+}
