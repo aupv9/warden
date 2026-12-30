@@ -82,14 +82,49 @@ var trivyArtifacts = map[string]ArtifactSpec{
 	ArtifactSPDX:      {File: "sbom.spdx.json", MaxBytes: 64 << 20},
 }
 
-// OpengrepMaxTargetBytes is the size of the largest file Opengrep scans (its
-// default). It leaves larger ones out without reporting them, so
-// the orchestrator counts them (scan.coverage).
-const OpengrepMaxTargetBytes = 1_000_000
+// OpengrepMaxTargetBytes is the largest file Opengrep analyzes; it skips a
+// larger one without a word in its SARIF, so the scan's coverage has to count
+// those itself. Opengrep's default is 1 MB.
+const OpengrepMaxTargetBytes = 5_000_000
 
-// Tools is the fixed scanner set. Uploaded code can't configure its own scan: every
-// config path is explicit, and scanners don't read config or ignore files
-// from the scanned directory.
+// opengrepTmp: Opengrep unpacks itself into 246 MB of /tmp, which left 6 MB of
+// the default 256m for its rules, results and log; a scan with many findings
+// ran out of space. The pages count towards the memory limit only once used.
+const opengrepTmp = "1g"
+
+// opengrepFlags are the flags of every Opengrep run (scans and rule tests).
+// None of them can be set from the upload: "nosemgrep" comments, .semgrepignore
+// and .gitignore files are ignored.
+//
+//   - --x-ignore-semgrepignore-files also drops Opengrep's built-in ignore list,
+//     which applies when the upload has no .semgrepignore and skips tests/, test/,
+//     *_test.go, *.min.js, vendor/, build/ and more. What is left out is zipcheck's
+//     decision alone, and it is reported. The flag is marked internal, and an
+//     Opengrep without it fails the scan (unknown option) rather than
+//     skipping files again.
+//   - --taint-intrafile follows data through the functions of a file;
+//     --dataflow-traces puts the path into the SARIF (codeFlows).
+//   - --timeout is per rule and file. A rule that runs out of time is reported
+//     in the SARIF, and only that rule is lost, up to --timeout-threshold rules
+//     per file: then the file's remaining rules don't run. Opengrep's defaults
+//     (5 s, 3 rules) let one slow file part hide the rest of the file. No
+//     threshold at all would let one generated file use up the scan's time.
+//   - -j: Opengrep starts one process per CPU of the host by default, each
+//     with its own copy of the rules and the file, whatever --cpus says.
+func opengrepFlags(jobs string) []string {
+	return []string{
+		"--disable-nosem", "--x-ignore-semgrepignore-files", "--no-git-ignore",
+		"--max-target-bytes", strconv.Itoa(OpengrepMaxTargetBytes),
+		"--taint-intrafile", "--dataflow-traces",
+		"--timeout", "10", "--timeout-threshold", "20", "-j", jobs,
+		"--sarif", "--output", "/out/result.sarif", "/src",
+	}
+}
+
+// Tools is the fixed scanner set. Uploaded code can't configure its own scan:
+// every config path is explicit, and no scanner reads config, ignore files or
+// suppression comments from the scanned directory. Trivy looks for trivy.yaml,
+// .trivyignore and the like only in its working directory, which is /tmp.
 var Tools = map[string]ToolSpec{
 	"gitleaks": {
 		Name: "gitleaks", Timeout: 5 * time.Minute, CPUs: "0.25", Memory: "512m",
@@ -97,11 +132,14 @@ var Tools = map[string]ToolSpec{
 		NeedsHMACKey: true,
 	},
 	"opengrep": {
-		Name: "opengrep", Timeout: 15 * time.Minute, CPUs: "1", Memory: "2g",
-		Command: []string{
-			"opengrep", "scan", "--config", "/data/rules", "--disable-nosem",
-			"--sarif", "--output", "/out/result.sarif", "/src",
-		},
+		// Measured with the mirror's 1028 rules and these flags (runc, -j 1): the
+		// OWASP Benchmark (5.7k files) took 308 CPU seconds and 1.0 GB at its peak,
+		// Gitea (6.9k files) 189 s and 0.8 GB, Warden 95 s and 0.6 GB; a second job
+		// adds under 100 MB. gVisor needs more, by a factor not measured for
+		// Opengrep; Checkov took 349 MB and 27 CPU seconds on Warden with runc, and
+		// over 2 GB and about 130 s with gVisor (see below). Hence the margin.
+		Name: "opengrep", Timeout: 25 * time.Minute, CPUs: "2", Memory: "4g", TmpfsSize: opengrepTmp,
+		Command:     append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("2")...),
 		TmpExec:     true,
 		OKExitCodes: []int{0, 2}, // 2 = some files failed to parse; SARIF still written
 	},
@@ -117,8 +155,19 @@ var Tools = map[string]ToolSpec{
 		// it held a Helm chart), and at a quarter CPU the same scan took 535 s of
 		// a 600 s timeout. A real repository of that size would fail the same way.
 		Name: "checkov", Timeout: 15 * time.Minute, CPUs: "1", Memory: "3g",
+		//
+		// The directory must be one argument, --directory=/src. For "-d DIR" and
+		// "--directory DIR" (compared literally with sys.argv) Checkov also loads
+		// DIR/.checkov.yaml or .yml, whose skip-path and skip-check switch the scan
+		// off; --config-file adds a file and doesn't stop that. The two other
+		// places it looks, the working directory and HOME, are /tmp.
+		//
+		// The variables: by default Checkov leaves out hidden directories,
+		// node_modules, .terraform and .serverless without a word. What is left
+		// out is zipcheck's decision, and it is reported.
 		Command: []string{
-			"checkov", "-d", "/src", "--output", "sarif", "--output-file-path", "/out",
+			"env", "CKV_IGNORE_HIDDEN_DIRECTORIES=False", "CKV_IGNORED_DIRECTORIES=",
+			"checkov", "--directory=/src", "--output", "sarif", "--output-file-path", "/out",
 			"--skip-download", "--skip-framework", "secrets", "sca_package", "sca_image", // Gitleaks is the only secret scanner: only its output is redacted
 			"--quiet", "--soft-fail",
 		},
@@ -305,11 +354,8 @@ func RuleTestTool(tool string) (ToolSpec, error) {
 	switch tool {
 	case "opengrep":
 		return ToolSpec{
-			Name: "opengrep", Timeout: RuleTestTimeout, CPUs: "1", Memory: "2g",
-			Command: []string{
-				"opengrep", "scan", "--config", "/rules/" + file, "--disable-nosem",
-				"--sarif", "--output", "/out/result.sarif", "/src",
-			},
+			Name: "opengrep", Timeout: RuleTestTimeout, CPUs: "1", Memory: "2g", TmpfsSize: opengrepTmp,
+			Command:     append([]string{"opengrep", "scan", "--config", "/rules/" + file}, opengrepFlags("1")...),
 			TmpExec:     true,
 			OKExitCodes: []int{0, 2},
 			OrgRules:    file,

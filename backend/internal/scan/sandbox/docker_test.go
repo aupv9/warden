@@ -135,7 +135,7 @@ func TestExecRunnerOnlyRunsDocker(t *testing.T) {
 func TestBackendAccessors(t *testing.T) {
 	og := Tools["opengrep"]
 	tr, _ := ImageTool("trivy", ImageLimits{})
-	if og.TmpSize() != "256m" || tr.TmpSize() != "1g" || Tools["checkov"].SarifFile() != "results_sarif.sarif" || og.SarifFile() != "result.sarif" {
+	if og.TmpSize() != "1g" || Tools["checkov"].TmpSize() != "256m" || tr.TmpSize() != "1g" || Tools["checkov"].SarifFile() != "results_sarif.sarif" || og.SarifFile() != "result.sarif" {
 		t.Fatal("sizes or names")
 	}
 	if !og.OKExit(2) || og.OKExit(1) || !Tools["trivy"].OKExit(0) || Tools["trivy"].OKExit(2) {

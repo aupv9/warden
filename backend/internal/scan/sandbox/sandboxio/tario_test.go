@@ -277,6 +277,42 @@ func TestReceiveFilesMode(t *testing.T) {
 	}
 }
 
+// A script in the source stays executable in the Pod (Opengrep needs that to
+// recognize it), without any other mode bit; a file from a Pod never is.
+func TestScriptsStayExecutable(t *testing.T) {
+	root := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(root, "src"), 0o755))
+	must(t, os.WriteFile(filepath.Join(root, "src/run"), []byte("#!/bin/sh"), 0o555))
+	must(t, os.WriteFile(filepath.Join(root, "src/a.py"), []byte("1"), 0o444))
+	var buf bytes.Buffer
+	if _, _, err := SendTree(&buf, root, []string{"src"}, roomy); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := receiveIn(t, buf.Bytes(), roomy)
+	must(t, err)
+	mode := func(p string) fs.FileMode {
+		fi, err := os.Lstat(p)
+		must(t, err)
+		return fi.Mode()
+	}
+	if m := mode(filepath.Join(dir, "src/run")); m&0o111 != 0o111 || m&^0o777 != 0 {
+		t.Errorf("script: %v", m)
+	}
+	if m := mode(filepath.Join(dir, "src/a.py")); m&0o111 != 0 {
+		t.Errorf("source: %v", m)
+	}
+
+	buf.Reset()
+	tw := tar.NewWriter(&buf)
+	must(t, tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "result.sarif", Mode: 0o6755}))
+	must(t, tw.Close())
+	dir, _, err = receiveIn(t, buf.Bytes(), Limits{MaxBytes: 10, MaxEntries: 1, Files: map[string]int64{"result.sarif": 10}})
+	must(t, err)
+	if m := mode(filepath.Join(dir, "result.sarif")); m&^0o644 != 0 {
+		t.Errorf("report: %v", m)
+	}
+}
+
 func TestSendTreeRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(root, "src/a/b"), 0o755))

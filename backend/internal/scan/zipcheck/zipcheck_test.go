@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 )
 
 type entry struct {
@@ -351,17 +353,147 @@ func TestSymlinkThenFileThroughIt(t *testing.T) {
 	}
 }
 
+// skips renders Result.Skipped as "reason=count", in order.
+func skips(res *Result) string {
+	var out []string
+	for _, s := range res.Skipped {
+		if s.Tool != "" {
+			out = append(out, "tool "+s.Tool)
+		}
+		out = append(out, fmt.Sprintf("%s=%d", s.Reason, s.Count))
+	}
+	return strings.Join(out, " ")
+}
+
+// keptAndExcluded extracts the named files (content "1") and checks which are
+// scanned: a name starting with "-" must be left out as excluded_dir.
+func keptAndExcluded(t *testing.T, names ...string) {
+	t.Helper()
+	var es []entry
+	left := 0
+	for _, n := range names {
+		if strings.HasPrefix(n, "-") {
+			left++
+		}
+		es = append(es, entry{name: strings.TrimPrefix(n, "-"), data: []byte("1")})
+	}
+	res, out := extract(t, makeZip(t, es...))
+	for _, n := range names {
+		_, err := os.Stat(filepath.Join(out, strings.TrimPrefix(n, "-")))
+		if want := !strings.HasPrefix(n, "-"); want != (err == nil) {
+			t.Errorf("%s: kept=%v", n, err == nil)
+		}
+	}
+	want := ""
+	if left > 0 {
+		want = fmt.Sprintf("excluded_dir=%d", left)
+	}
+	if skips(res) != want || res.Files != len(names)-left {
+		t.Errorf("files=%d skipped %q, want %q", res.Files, skips(res), want)
+	}
+}
+
+// Real source in a directory that is only named like output is scanned.
+func TestSourceInDirsNamedLikeOutputIsScanned(t *testing.T) {
+	keptAndExcluded(t,
+		"app/pom.xml", "app/src/main/java/com/acme/build/Evil.java", "app/src/main/java/com/acme/dist/Evil.java",
+		"app/src/main/java/com/acme/vendor/Evil.java", "app/src/main/webapp/build/app.js",
+	)
+	keptAndExcluded(t, "go.mod", "build/ci.sh", "build/Dockerfile", "vendor/evil.go", "env/prod.py", "venv/x.py", "build/a.js", "dist/b.js")
+	// The whole upload in a directory named build or vendor.
+	keptAndExcluded(t, "build/package.json", "build/index.js", "vendor/composer.json", "vendor/a.php")
+}
+
+func TestDependencyDirsNeedEvidence(t *testing.T) {
+	keptAndExcluded(t, "a/go.mod", "-a/vendor/modules.txt", "-a/vendor/x.org/y/z.go", "b/vendor/modules.txt", "b/vendor/z.go")
+	keptAndExcluded(t, "go.work", "-vendor/modules.txt", "-vendor/z.go")
+	keptAndExcluded(t, "composer.json", "-vendor/composer/installed.json", "-vendor/autoload.php", "x/vendor/composer/installed.json", "x/vendor/a.php")
+	keptAndExcluded(t, "Gemfile", "-vendor/bundle/ruby/x.rb", "vendor/assets/app.js", "x/vendor/bundle/x.rb")
+	keptAndExcluded(t, "a.py", "-venv/pyvenv.cfg", "-venv/lib/x.py", "-sub/env/pyvenv.cfg", "-sub/env/x.py", "sub/venv/x.py")
+	keptAndExcluded(t, "a.py", "-x/.git/config", "-.venv/x.py", "-infra/.terraform/modules/m/main.tf", "-node_modules/a/index.js", ".github/workflows/x.yml", ".git2/x.py")
+	// A marker is recognized however its name is written.
+	keptAndExcluded(t, "./a//go.mod", `-a\vendor\modules.txt`, "-a/vendor/z.go")
+}
+
+// Beside a build manifest only bundles and compiled code are left out: source,
+// IaC and the lockfiles Trivy reads stay.
+func TestBuildOutput(t *testing.T) {
+	keptAndExcluded(t, "web/package.json", "-web/dist/app.js", "-web/dist/assets/app.min.JS", "-web/build/index.html",
+		"web/build/deploy.py", "web/build/main.ts", "web/dist/package-lock.json", "web/build/Dockerfile", "web/dist/main.tf",
+		"dist/app.js")
+	keptAndExcluded(t, "build.gradle", "-build/classes/A.class", "-build/libs/a.jar", "build/generated/A.java")
+}
+
+// An upload can't hide files without the scan saying so, and Skipped counts
+// every one even where a reason has no warning.
+func TestSkippedIsComplete(t *testing.T) {
+	es := []entry{
+		{name: "main.py", data: []byte("1")},
+		{name: "main.py", data: []byte("evil")},
+		{name: "lnk", data: []byte("/etc"), mode: fs.ModeSymlink | 0o777},
+		{name: "dir/"},
+		{name: "./"},
+		{name: ".", data: []byte("evil")},
+		{name: "big.bin", data: append([]byte{0}, randBytes(6<<20)...)},
+		{name: "x.zip", data: []byte("not really")},
+		{name: "photo.png", data: zipBytes(entry{name: "evil.py", data: []byte("1")})},
+	}
+	for i := range 30 {
+		es = append(es, entry{name: fmt.Sprintf("node_modules/m/%d.js", i), data: []byte("1")})
+	}
+	res, out := extract(t, makeZip(t, es...))
+	if got, want := skips(res), "excluded_dir=30 not_regular=2 nested_archive=2 duplicate=1 large_binary=1"; got != want {
+		t.Fatalf("skipped %q, want %q", got, want)
+	}
+	if res.Files != 3 || len(res.Skipped[0].Examples) != coverage.MaxExamples || res.Skipped[0].Examples[0] != "node_modules/m/0.js" {
+		t.Fatalf("files=%d %+v", res.Files, res.Skipped)
+	}
+	if _, err := os.Stat(filepath.Join(out, "photo.png")); err != nil {
+		t.Fatal("a nested archive is kept")
+	}
+	if !hasWarning(res, "photo.png") {
+		t.Fatal(res.Warnings)
+	}
+}
+
+// Go's zip writer refuses content in a directory entry, so patch one in.
+func TestDirectoryEntryWithContentIsReported(t *testing.T) {
+	zp := makeZip(t, entry{name: "ok.py", data: []byte("1")}, entry{name: "evil.pyX", data: []byte("eval(x)")})
+	patchFile(t, zp, func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("evil.pyX"), []byte("evil.py/")) })
+	res, _ := extract(t, zp)
+	if skips(res) != "not_regular=1" || res.Files != 1 {
+		t.Fatalf("files=%d %q", res.Files, skips(res))
+	}
+}
+
+// Opengrep reads a script's language from its first line only if the file is
+// executable; the archive's own mode doesn't matter.
+func TestScriptsAreExecutable(t *testing.T) {
+	res, out := extract(t, makeZip(t, entry{name: "bin/deploy", data: []byte("#!/usr/bin/env python3\n")},
+		entry{name: "elf", data: []byte("\x7fELF"), mode: 0o755}, entry{name: "a.py", data: []byte("x #!/bin/sh"), mode: 0o777}))
+	if res.Files != 3 {
+		t.Fatal(res.Files)
+	}
+	for name, want := range map[string]fs.FileMode{"bin/deploy": 0o555, "elf": 0o444, "a.py": 0o444} {
+		if st, err := os.Stat(filepath.Join(out, name)); err != nil || st.Mode() != want {
+			t.Errorf("%s: %v %v", name, st.Mode(), err)
+		}
+	}
+}
+
 func TestSkipDependencyDirs(t *testing.T) {
 	zp := makeZip(t,
 		entry{name: "app/main.py", data: []byte("1")},
 		entry{name: "app/node_modules/x.js", data: []byte("1")},
+		entry{name: "app/go.mod", data: []byte("1")},
+		entry{name: "app/vendor/modules.txt", data: []byte("1")},
 		entry{name: "app/vendor/y.go", data: []byte("1")},
 		entry{name: "app/.venv/z.py", data: []byte("1")},
 		entry{name: "app/package-lock.json", data: []byte("{}")},
 	)
 	res, out := extract(t, zp)
-	if res.Files != 2 {
-		t.Fatalf("files=%d", res.Files)
+	if res.Files != 3 || skips(res) != "excluded_dir=4" {
+		t.Fatalf("files=%d skipped %q", res.Files, skips(res))
 	}
 	if _, err := os.Stat(filepath.Join(out, "app/node_modules")); err == nil {
 		t.Fatal("node_modules extracted")

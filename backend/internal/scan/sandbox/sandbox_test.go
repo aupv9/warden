@@ -70,6 +70,44 @@ func TestUnpinnedImageRefused(t *testing.T) {
 	}
 }
 
+// The flags that keep an upload from silencing its own scan. What they do was
+// checked against the pinned images; here they must not get lost.
+func TestUploadCannotSilenceItsScan(t *testing.T) {
+	for _, spec := range []ToolSpec{Tools["opengrep"], func() ToolSpec { s, _ := RuleTestTool("opengrep"); return s }()} {
+		for _, flag := range []string{"--disable-nosem", "--x-ignore-semgrepignore-files", "--no-git-ignore"} {
+			if !slices.Contains(spec.Command, flag) {
+				t.Errorf("opengrep runs without %s: %v", flag, spec.Command)
+			}
+		}
+		if i := slices.Index(spec.Command, "-j"); i < 0 || spec.Command[i+1] != spec.CPUs {
+			t.Errorf("opengrep must run as many jobs as it has CPUs (%s): %v", spec.CPUs, spec.Command)
+		}
+		// Opengrep alone fills 246 MB.
+		if spec.TmpfsSize != "1g" {
+			t.Errorf("opengrep's /tmp is %q", spec.TmpfsSize)
+		}
+	}
+	// "-d /src" and "--directory /src" load /src/.checkov.yaml.
+	c := Tools["checkov"].Command
+	if !slices.Contains(c, "--directory=/src") || slices.Contains(c, "-d") || slices.Contains(c, "--directory") || slices.Contains(c, "/src") {
+		t.Errorf("checkov would read the upload's config: %v", c)
+	}
+	if !slices.Contains(c, "CKV_IGNORE_HIDDEN_DIRECTORIES=False") || !slices.Contains(c, "CKV_IGNORED_DIRECTORIES=") {
+		t.Errorf("checkov would skip directories by name: %v", c)
+	}
+	script, err := os.ReadFile("../../../../scanners/gitleaks/warden-gitleaks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both places that run Gitleaks (leaks, and warden-layers' command line).
+	if runs, ignored := strings.Count(string(script), "--gitleaks-ignore-path /opt"), strings.Count(string(script), "--ignore-gitleaks-allow"); runs != 2 || ignored < runs {
+		t.Errorf("%d Gitleaks command lines, --ignore-gitleaks-allow %d times", runs, ignored)
+	}
+	if strings.Contains(string(script), "leaks dir /src") {
+		t.Error("gitleaks dir /src reads /src/.gitleaksignore")
+	}
+}
+
 func TestOnlyGitleaksScansSecrets(t *testing.T) {
 	c := Tools["checkov"].Command
 	i := slices.Index(c, "--skip-framework")
@@ -266,8 +304,7 @@ func TestWithOrgRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(og.Command, []string{"opengrep", "scan", "--config", "/data/rules", "--config", "/rules/opengrep.yml",
-		"--disable-nosem", "--sarif", "--output", "/out/result.sarif", "/src"}) {
+	if !slices.Equal(og.Command, append([]string{"opengrep", "scan", "--config", "/data/rules", "--config", "/rules/opengrep.yml"}, opengrepFlags("2")...)) {
 		t.Fatal(og.Command)
 	}
 	if !slices.Equal(Tools["opengrep"].Command, before) {
@@ -325,8 +362,8 @@ func TestRuleTestTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := argv(t, og, "/scan")
-	if got := a[slices.Index(a, "--entrypoint")+1:]; !slices.Equal(got, []string{"opengrep", digest, "scan", "--config", "/rules/opengrep.yml",
-		"--disable-nosem", "--sarif", "--output", "/out/result.sarif", "/src"}) {
+	if got := a[slices.Index(a, "--entrypoint")+1:]; !slices.Equal(got,
+		append([]string{"opengrep", digest, "scan", "--config", "/rules/opengrep.yml"}, opengrepFlags("1")...)) {
 		t.Fatal(got)
 	}
 	gl, err := RuleTestTool("gitleaks")

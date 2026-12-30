@@ -15,7 +15,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -44,11 +43,7 @@ const (
 
 var zipMagic = []byte("PK\x03\x04")
 
-var SkipDirs = []string{"node_modules", "vendor", "dist", "build", ".git", ".venv"}
-
-var (
-	unsafeNameChars = regexp.MustCompile(`[^A-Za-z0-9._\-]`)
-)
+var unsafeNameChars = regexp.MustCompile(`[^A-Za-z0-9._\-]`)
 
 // Rejected carries a stable error code (ZIP_PATH_TRAVERSAL, ZIP_BOMB, ...).
 type Rejected struct {
@@ -77,7 +72,9 @@ type Result struct {
 	TotalBytes int64
 	Warnings   []string
 	// Skipped counts every file of the archive no scanner reads, by reason
-	// (tool ""), with a few examples.
+	// (tool ""), with a few examples. Unlike Warnings it is complete: Files plus
+	// the counts, without nested archives (kept, but not opened), is the number
+	// of entries that aren't plain directories.
 	Skipped []coverage.Skip
 	Renamed map[string]string // safe path -> original entry name
 	RootDir string            // the single top-level directory, if there is one
@@ -198,8 +195,8 @@ func openZip(zipPath string, limits Limits) (*zip.ReadCloser, error) {
 }
 
 // Extract validates zipPath and extracts it into dest, which must not exist yet.
-// On success the tree is read-only (files 0444, directories 0555). On error the
-// caller must remove dest.
+// On success the tree is read-only (files 0444, scripts and directories 0555:
+// see extractEntry). On error the caller must remove dest.
 func Extract(zipPath, dest string, limits Limits) (*Result, error) {
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		return nil, err
@@ -219,6 +216,9 @@ func Extract(zipPath, dest string, limits Limits) (*Result, error) {
 		return nil, reject("ZIP_TOO_MANY_FILES", "%d entries", len(zr.File))
 	}
 
+	present := markers(zr.File)
+	var skipped coverage.Collector
+	skip := func(reason coverage.Reason, name string) { skipped.Add("", reason, name) }
 	topLevels := map[string]bool{}
 	madeDirs := map[string]bool{destReal: true}
 
@@ -231,31 +231,32 @@ func Extract(zipPath, dest string, limits Limits) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(parts) == 0 {
+		isDir := strings.HasSuffix(name, "/")
+		if len(parts) == 0 || isDir {
+			if len(parts) > 0 {
+				topLevels[parts[0]] = true
+			}
+			// A directory entry holds nothing. One that carries content anyway
+			// (or a file named "."), some extractors may write as a file. (2 bytes:
+			// what deflate makes of nothing.)
+			if !isDir || f.UncompressedSize64 > 0 || f.CompressedSize64 > 2 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("skipped entry %q: a directory with content", name))
+				skip(coverage.NotRegular, original)
+			}
 			continue
 		}
 		topLevels[parts[0]] = true
 
-		isDir := strings.HasSuffix(name, "/")
-		dirParts := parts[:len(parts)-1]
-		if isDir {
-			dirParts = parts
-		}
-		if slices.ContainsFunc(dirParts, func(p string) bool { return slices.Contains(SkipDirs, p) }) {
+		if excluded(parts, present) {
+			skip(coverage.ExcludedDir, original)
 			continue
 		}
-		if isDir {
-			continue
-		}
-
 		if ftype := (f.ExternalAttrs >> 16) & unixTypeMask; ftype != 0 && ftype != unixRegular {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("skipped non-regular entry %q (symlink/device)", name))
+			skip(coverage.NotRegular, original)
 			continue
 		}
 		rel := path.Join(parts...)
-		if strings.EqualFold(path.Ext(rel), ".zip") {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("nested archive %q not extracted", name))
-		}
 
 		target := filepath.Join(destReal, filepath.FromSlash(rel))
 		if !strings.HasPrefix(target, destReal+string(filepath.Separator)) {
@@ -264,14 +265,19 @@ func Extract(zipPath, dest string, limits Limits) (*Result, error) {
 		if err := mkdirs(filepath.Dir(target), madeDirs); err != nil {
 			return nil, err
 		}
-		kept, err := extractEntry(f, target, name, limits, res)
+		dropped, head, err := extractEntry(f, target, name, limits, res)
 		if err != nil {
 			return nil, err
 		}
-		if !kept {
+		if dropped != "" {
+			skip(dropped, original)
 			continue
 		}
 		res.Files++
+		if isArchive(rel, head) {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("nested archive %q not extracted", name))
+			skip(coverage.NestedArchive, original)
+		}
 		if renamed {
 			res.Renamed[rel] = original
 		}
@@ -287,6 +293,7 @@ func Extract(zipPath, dest string, limits Limits) (*Result, error) {
 			}
 		}
 	}
+	res.Skipped = skipped.Skips()
 	return res, makeReadOnly(destReal)
 }
 
@@ -329,29 +336,36 @@ func mkdirs(p string, made map[string]bool) error {
 }
 
 // extractEntry writes one entry, counting the bytes actually decompressed (header
-// sizes are attacker-controlled). It returns false if the entry was skipped.
-func extractEntry(f *zip.File, target, name string, limits Limits, res *Result) (kept bool, err error) {
+// sizes are attacker-controlled). It returns why the entry was left out ("" if
+// it was written) and the first bytes of the content.
+//
+// A script (content starting with "#!") is written as 0555, whatever mode the
+// archive claims: Opengrep recognizes a script without an extension
+// (bin/deploy) by its first line, but only if it is executable; at 0444 it
+// skipped every one of them without a word. Nothing in Warden runs files from
+// an upload, and in the sandbox the mode adds nothing: any interpreter
+// there takes a script it can read.
+func extractEntry(f *zip.File, target, name string, limits Limits, res *Result) (dropped coverage.Reason, head []byte, err error) {
 	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o644)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("duplicate entry %q skipped", name))
-			return false, nil
+			return coverage.Duplicate, nil, nil
 		}
-		return false, pathErr(err)
+		return "", nil, pathErr(err)
 	}
 	defer func() {
 		if cerr := out.Close(); cerr != nil && err == nil {
 			err = cerr
 		}
-		if !kept || err != nil {
+		if dropped != "" || err != nil {
 			os.Remove(target)
-			kept = false
 		}
 	}()
 
 	src, err := f.Open()
 	if err != nil {
-		return false, reject("ZIP_INVALID", "cannot decompress %q: %v", name, err)
+		return "", nil, reject("ZIP_INVALID", "cannot decompress %q: %v", name, err)
 	}
 	defer src.Close()
 
@@ -365,34 +379,39 @@ func extractEntry(f *zip.File, target, name string, limits Limits, res *Result) 
 			if !binaryChecked {
 				binaryChecked = true
 				isBinary = bytes.IndexByte(buf[:min(n, 8192)], 0) >= 0
+				head = bytes.Clone(buf[:min(n, headBytes)])
 			}
 			written += int64(n)
 			res.TotalBytes += int64(n)
 			if res.TotalBytes > limits.MaxTotalBytes {
-				return false, reject("ZIP_BOMB", "uncompressed content exceeds limit")
+				return "", nil, reject("ZIP_BOMB", "uncompressed content exceeds limit")
 			}
 			if written > RatioFloor && written > MaxRatio*compressed {
-				return false, reject("ZIP_BOMB", "entry %q exceeds %d:1 ratio", name, MaxRatio)
+				return "", nil, reject("ZIP_BOMB", "entry %q exceeds %d:1 ratio", name, MaxRatio)
 			}
 			if isBinary && written > MaxBinaryBytes {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("binary file %q > 5 MB skipped", name))
-				return false, nil
+				return coverage.LargeBinary, nil, nil
 			}
 			if _, err := out.Write(buf[:n]); err != nil {
-				return false, err
+				return "", nil, err
 			}
 		}
 		if rerr == io.EOF {
 			break
 		}
 		if rerr != nil { // CRC/size mismatch (ErrChecksum, ErrFormat) or truncated data
-			return false, reject("ZIP_INVALID", "cannot decompress %q: %v", name, rerr)
+			return "", nil, reject("ZIP_INVALID", "cannot decompress %q: %v", name, rerr)
 		}
 	}
-	if err := out.Chmod(0o444); err != nil {
-		return false, err
+	mode := fs.FileMode(0o444)
+	if bytes.HasPrefix(head, []byte("#!")) {
+		mode = 0o555
 	}
-	return true, nil
+	if err := out.Chmod(mode); err != nil {
+		return "", nil, err
+	}
+	return "", head, nil
 }
 
 // fill reads until buf is full or the reader fails. Unlike io.ReadFull it passes
