@@ -729,7 +729,7 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
       owasp: ["A01:2021 - Broken Access Control"]
-      confidence: HIGH
+      confidence: MEDIUM
       impact: HIGH
       likelihood: MEDIUM
       security-severity: "7.5"

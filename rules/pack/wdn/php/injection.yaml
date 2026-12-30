@@ -15,10 +15,10 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
       owasp: ["A03:2021 - Injection"]
-      confidence: HIGH
+      confidence: MEDIUM
       impact: HIGH
       likelihood: HIGH
-      security-severity: "9.3"
+      security-severity: "8.8"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
