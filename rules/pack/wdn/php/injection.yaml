@@ -123,6 +123,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) { ... }
@@ -134,6 +136,8 @@ rules:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) { ... }
@@ -145,6 +149,8 @@ rules:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... isset($ALLOWED[$X]) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) { ... }
@@ -156,6 +162,8 @@ rules:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... is_numeric($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) { ... }
@@ -167,6 +175,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_digit($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -178,6 +188,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) { ... }
@@ -189,6 +201,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alpha($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -200,6 +214,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: preg_replace("$RE", $TO, $X)
@@ -378,6 +394,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) { ... }
@@ -389,6 +407,8 @@ rules:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... is_numeric($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) { ... }
@@ -400,6 +420,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_digit($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -411,6 +433,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -422,6 +446,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... filter_var($X, FILTER_VALIDATE_IP, ...) ...>) { ... }
@@ -433,6 +459,8 @@ rules:
                   - pattern-inside: |
                       if (<... filter_var($X, FILTER_VALIDATE_IP, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... filter_var($X, FILTER_VALIDATE_IP, ...) ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -570,6 +598,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) { ... }
@@ -581,6 +611,8 @@ rules:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) { ... }
@@ -592,6 +624,8 @@ rules:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... isset($ALLOWED[$X]) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) { ... }
@@ -603,6 +637,8 @@ rules:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... is_numeric($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) { ... }
@@ -614,6 +650,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_digit($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -625,6 +663,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) { ... }
@@ -636,6 +676,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alpha($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -647,6 +689,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: preg_replace("$RE", $TO, $X)
@@ -788,6 +832,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) { ... }
@@ -799,6 +845,8 @@ rules:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -810,6 +858,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) { ... }
@@ -821,6 +871,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alpha($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -832,6 +884,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -968,6 +1022,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) { ... }
@@ -979,6 +1035,8 @@ rules:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -990,6 +1048,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... str_contains($X, '..') ...>) { ... }
@@ -1001,6 +1061,8 @@ rules:
                   - pattern-inside: |
                       if (<... str_contains($X, '..') ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... str_contains($X, '..') ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... strpos($X, '..') ...>) { ... }
@@ -1012,6 +1074,8 @@ rules:
                   - pattern-inside: |
                       if (<... strpos($X, '..') ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... strpos($X, '..') ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... strstr($X, '..') ...>) { ... }
@@ -1023,6 +1087,8 @@ rules:
                   - pattern-inside: |
                       if (<... strstr($X, '..') ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... strstr($X, '..') ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -1034,6 +1100,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1256,6 +1324,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... in_array(parse_url($X, ...), ...) ...>) { ... }
@@ -1267,6 +1337,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array(parse_url($X, ...), ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array(parse_url($X, ...), ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... str_starts_with($X, ...) ...>) { ... }
@@ -1278,6 +1350,8 @@ rules:
                   - pattern-inside: |
                       if (<... str_starts_with($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... str_starts_with($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^/", $X) ...>) { ... }
@@ -1289,6 +1363,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^/", $X) ...>) { ... } else { ... }
           - pattern: $X
       # $host = parse_url($url, PHP_URL_HOST), and a test of it further down
       - by-side-effect: true
@@ -1454,6 +1530,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... str_starts_with($X, ...) ...>) { ... }
@@ -1465,6 +1543,8 @@ rules:
                   - pattern-inside: |
                       if (<... str_starts_with($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... str_starts_with($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... strpos($X, ...) ...>) { ... }
@@ -1476,6 +1556,8 @@ rules:
                   - pattern-inside: |
                       if (<... strpos($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... strpos($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^/", $X) ...>) { ... }
@@ -1487,6 +1569,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^/", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... wp_validate_redirect($X, ...) ...>) { ... }
@@ -1498,6 +1582,8 @@ rules:
                   - pattern-inside: |
                       if (<... wp_validate_redirect($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... wp_validate_redirect($X, ...) ...>) { ... } else { ... }
           - pattern: $X
       # $host = parse_url($url, PHP_URL_HOST), and a test of it further down
       - by-side-effect: true
@@ -1649,6 +1735,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) { ... }
@@ -1660,6 +1748,8 @@ rules:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... is_numeric($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) { ... }
@@ -1671,6 +1761,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_digit($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -1682,6 +1774,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -1693,6 +1787,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1935,6 +2031,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) { ... }
@@ -1946,6 +2044,8 @@ rules:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) { ... }
@@ -1957,6 +2057,8 @@ rules:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... isset($ALLOWED[$X]) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) { ... }
@@ -1968,6 +2070,8 @@ rules:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... is_numeric($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) { ... }
@@ -1979,6 +2083,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_digit($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -1990,6 +2096,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) { ... }
@@ -2001,6 +2109,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alpha($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -2012,6 +2122,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: preg_replace("$RE", $TO, $X)
@@ -2140,6 +2252,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) { ... }
@@ -2151,6 +2265,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -2162,6 +2278,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -2284,6 +2402,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) { ... }
@@ -2295,6 +2415,8 @@ rules:
                   - pattern-inside: |
                       if (<... array_key_exists($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... array_key_exists($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) { ... }
@@ -2306,6 +2428,8 @@ rules:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... isset($ALLOWED[$X]) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) { ... }
@@ -2317,6 +2441,8 @@ rules:
                   - pattern-inside: |
                       if (<... is_numeric($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... is_numeric($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) { ... }
@@ -2328,6 +2454,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_digit($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_digit($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) { ... }
@@ -2339,6 +2467,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alnum($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alnum($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) { ... }
@@ -2350,6 +2480,8 @@ rules:
                   - pattern-inside: |
                       if (<... ctype_alpha($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... ctype_alpha($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... }
@@ -2361,6 +2493,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: preg_replace("$RE", $TO, $X)
@@ -2507,6 +2641,8 @@ rules:
                   - pattern-inside: |
                       if (<... in_array($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... in_array($X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... preg_match($RE, $X, ...) ...>) { ... }
@@ -2518,6 +2654,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match($RE, $X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... preg_match($RE, $X, ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) { ... }
@@ -2529,6 +2667,8 @@ rules:
                   - pattern-inside: |
                       if (<... isset($ALLOWED[$X]) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... isset($ALLOWED[$X]) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:

@@ -106,6 +106,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -117,6 +119,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -128,6 +132,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -139,6 +145,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -150,6 +158,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -286,6 +296,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -297,6 +309,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -308,6 +322,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -319,6 +335,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -330,6 +348,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -470,6 +490,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -481,6 +503,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.contains("..") ...>) { ... }
@@ -492,6 +516,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.contains("..") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.contains("../") ...>) { ... }
@@ -503,6 +529,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.contains("../") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) { ... }
@@ -514,6 +542,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -525,6 +555,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -536,6 +568,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -700,6 +734,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X.getHost()) ...>) { ... }
@@ -711,6 +747,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X.getHost()) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.startsWith("...") ...>) { ... }
@@ -722,6 +760,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.startsWith("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -733,6 +773,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -744,6 +786,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       # URI u = new URI(target), and a test of u.getHost() further down
       - by-side-effect: true
@@ -784,6 +828,8 @@ rules:
                   - pattern-inside: |
                       if (<... new URL($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... new URI($X) ...>) { ... }
@@ -795,6 +841,8 @@ rules:
                   - pattern-inside: |
                       if (<... new URI($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... URI.create($X) ...>) { ... }
@@ -806,6 +854,8 @@ rules:
                   - pattern-inside: |
                       if (<... URI.create($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
@@ -817,6 +867,8 @@ rules:
                   - pattern-inside: |
                       if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -967,6 +1019,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.startsWith("...") ...>) { ... }
@@ -978,6 +1032,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.startsWith("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -989,6 +1045,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -1000,6 +1058,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       # URI u = new URI(target), and a test of u.getHost() further down
       - by-side-effect: true
@@ -1040,6 +1100,8 @@ rules:
                   - pattern-inside: |
                       if (<... new URL($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... new URI($X) ...>) { ... }
@@ -1051,6 +1113,8 @@ rules:
                   - pattern-inside: |
                       if (<... new URI($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... URI.create($X) ...>) { ... }
@@ -1062,6 +1126,8 @@ rules:
                   - pattern-inside: |
                       if (<... URI.create($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
@@ -1073,6 +1139,8 @@ rules:
                   - pattern-inside: |
                       if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1313,6 +1381,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -1324,6 +1394,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -1335,6 +1407,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -1346,6 +1420,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -1357,6 +1433,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -1483,6 +1561,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -1494,6 +1574,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -1505,6 +1587,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -1516,6 +1600,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -1527,6 +1613,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -1747,6 +1835,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -1758,6 +1848,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -1769,6 +1861,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -1780,6 +1874,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -1791,6 +1887,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -2000,6 +2098,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -2011,6 +2111,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -2022,6 +2124,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -2033,6 +2137,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -2044,6 +2150,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -2153,6 +2261,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -2164,6 +2274,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -2175,6 +2287,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -2186,6 +2300,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -2197,6 +2313,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -2313,6 +2431,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) { ... }
@@ -2324,6 +2444,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.containsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) { ... }
@@ -2335,6 +2457,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.matches("...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) { ... }
@@ -2346,6 +2470,8 @@ rules:
                   - pattern-inside: |
                       if (<... Pattern.matches("...", $X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -2357,6 +2483,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
           - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
@@ -2450,6 +2578,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.contains("..") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.contains("../") ...>) { ... }
@@ -2461,6 +2591,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.contains("../") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) { ... }
@@ -2472,6 +2604,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:

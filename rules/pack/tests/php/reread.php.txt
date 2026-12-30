@@ -1,0 +1,11 @@
+<?php
+// ok: sql-injection
+function a() { if (!preg_match('/^\d+$/', $_GET['id'])) { echo "x"; } else { $id = $_GET['id']; mysqli_query($c, "SELECT a FROM b WHERE id = '$id'"); } }
+// ok: sql-injection
+function b() { if (preg_match('/^\d+$/', $_GET['id'])) { $id = $_GET['id']; mysqli_query($c, "SELECT a FROM b WHERE id = '$id'"); } }
+// ok: sql-injection
+function c() { if (!in_array($_GET['id'], $ok)) { exit; } mysqli_query($c, "SELECT a FROM b WHERE id = '" . $_GET['id'] . "'"); }
+// ok: sql-injection
+function d() { if (is_numeric($_GET['id'])) { mysqli_query($c, "SELECT a FROM b WHERE id = '" . $_GET['id'] . "'"); } }
+// ruleid: sql-injection
+function bad() { mysqli_query($c, "SELECT a FROM b WHERE id = '" . $_GET['id'] . "'"); }

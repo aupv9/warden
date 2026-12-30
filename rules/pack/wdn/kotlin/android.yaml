@@ -47,24 +47,32 @@ rules:
                   - pattern-inside: |
                       if (<... $X.startsWith("...", ...) ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...", ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN
                   - pattern-inside: |
                       if (<... $ALLOWED.contains($X) ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.endsWith(...) ...>) $THEN
                   - pattern-inside: |
                       if (<... $X.endsWith(...) ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.endsWith(...) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -172,6 +180,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.resolveActivity(...) ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.resolveActivity(...) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:

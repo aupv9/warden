@@ -307,12 +307,16 @@ rules:
                   - pattern-inside: |
                       if (<... $X.includes("..") ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) $THEN
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:

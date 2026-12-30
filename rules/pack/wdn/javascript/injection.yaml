@@ -127,6 +127,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -139,6 +141,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -306,6 +310,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -318,6 +324,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -497,6 +505,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -509,6 +519,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -667,6 +679,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -679,6 +693,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -841,6 +857,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -853,24 +871,32 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.includes("..") ...>) $THEN
                   - pattern-inside: |
                       if (<... $X.includes("..") ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) $THEN
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.test($X) ...>) $THEN
                   - pattern-inside: |
                       if (<... $RE.test($X) ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.test($X) ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1073,6 +1099,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.startsWith("...") ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
               - patterns:
                   - pattern-either:
                       - pattern-either:
@@ -1081,12 +1109,16 @@ rules:
                           - pattern-inside: |
                               if (<... $CHECK(..., $X, ...) ...>) $THEN
                               ...
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
                       - pattern-either:
                           - pattern-inside: |
                               if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
                           - pattern-inside: |
                               if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
                               ...
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $CHECK
                       regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
@@ -1117,6 +1149,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -1129,6 +1163,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1327,6 +1363,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.startsWith("...") ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
               - patterns:
                   - pattern-either:
                       - pattern-either:
@@ -1335,12 +1373,16 @@ rules:
                           - pattern-inside: |
                               if (<... $CHECK(..., $X, ...) ...>) $THEN
                               ...
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
                       - pattern-either:
                           - pattern-inside: |
                               if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
                           - pattern-inside: |
                               if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
                               ...
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $CHECK
                       regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
@@ -1371,6 +1413,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -1383,6 +1427,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1596,6 +1642,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -1608,6 +1656,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1782,6 +1832,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -1794,6 +1846,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1942,6 +1996,8 @@ rules:
                       - pattern-inside: |
                           if (<... $ALLOWED.$HAS($X) ...>) $THEN
                           ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $HAS
                       regex: ^(includes|has|test|indexOf|hasOwnProperty)$
@@ -1954,6 +2010,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X in $ALLOWED ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
           - pattern: $X
       - exact: true
         patterns:
@@ -1979,6 +2037,8 @@ rules:
                   - pattern-inside: |
                       if (<... Object.hasOwn($O, $X) ...>) $THEN
                       ...
+                  - pattern-inside: |
+                      if (<... Object.hasOwn($O, $X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:

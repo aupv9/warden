@@ -142,6 +142,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
@@ -151,6 +153,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -160,6 +164,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -169,6 +175,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
@@ -178,6 +186,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -349,6 +359,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
@@ -358,6 +370,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -367,6 +381,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -376,6 +392,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
@@ -385,6 +403,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -530,6 +550,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
@@ -539,6 +561,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.Contains("..", ...) ...>) $THEN
@@ -548,6 +572,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.Contains("..", ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.Contains("..", ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.IndexOfAny(Path.GetInvalidFileNameChars()) ...>) $THEN
@@ -557,6 +583,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.IndexOfAny(Path.GetInvalidFileNameChars()) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.IndexOfAny(Path.GetInvalidFileNameChars()) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -566,6 +594,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -575,6 +605,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -748,6 +780,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X.Host) ...>) $THEN
@@ -757,6 +791,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X.Host) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X.Host) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.StartsWith("...", ...) ...>) $THEN
@@ -766,6 +802,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.StartsWith("...", ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -775,6 +813,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
           - pattern: $X
       # var u = new Uri(target), and a test of u.Host further down
       - by-side-effect: true
@@ -952,6 +992,8 @@ rules:
                   - pattern-inside: |
                       if (<... $URL.IsLocalUrl($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $URL.IsLocalUrl($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... IsLocalUrl($X) ...>) $THEN
@@ -961,6 +1003,8 @@ rules:
                   - pattern-inside: |
                       if (<... IsLocalUrl($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... IsLocalUrl($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN
@@ -970,6 +1014,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.StartsWith("...", ...) ...>) $THEN
@@ -979,6 +1025,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.StartsWith("...", ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $INTERACTION.IsValidReturnUrl($X) ...>) $THEN
@@ -988,6 +1036,8 @@ rules:
                   - pattern-inside: |
                       if (<... $INTERACTION.IsValidReturnUrl($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $INTERACTION.IsValidReturnUrl($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $INTERACTION.GetAuthorizationContextAsync($X, ...) ...>) $THEN
@@ -997,6 +1047,8 @@ rules:
                   - pattern-inside: |
                       if (<... $INTERACTION.GetAuthorizationContextAsync($X, ...) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $INTERACTION.GetAuthorizationContextAsync($X, ...) ...>) { ... } else { ... }
           - pattern: $X
       # var u = new Uri(target), and a test of u.Host further down
       - by-side-effect: true
@@ -1309,6 +1361,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
@@ -1318,6 +1372,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -1327,6 +1383,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -1336,6 +1394,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
@@ -1345,6 +1405,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1495,6 +1557,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
@@ -1504,6 +1568,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -1513,6 +1579,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -1522,6 +1590,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
@@ -1531,6 +1601,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1651,6 +1723,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -1660,6 +1734,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -1669,6 +1745,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1813,6 +1891,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.Contains($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
@@ -1822,6 +1902,8 @@ rules:
                   - pattern-inside: |
                       if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN
@@ -1831,6 +1913,8 @@ rules:
                   - pattern-inside: |
                       if (<... Regex.IsMatch($X, "...") ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN
@@ -1840,6 +1924,8 @@ rules:
                   - pattern-inside: |
                       if (<... $RE.IsMatch($X) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... } else { ... }
               - pattern-either:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
@@ -1849,6 +1935,8 @@ rules:
                   - pattern-inside: |
                       if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
                       ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
