@@ -136,3 +136,12 @@ public class ValidatedClaimsController : ControllerBase
         return Ok(handler.ReadJwtToken(token).Subject);
     }
 }
+
+public class PwnedPasswordsClient
+{
+    public string Prefix(string password)
+    {
+        // ok: weak-password-hash
+        return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(password)))[..5];
+    }
+}

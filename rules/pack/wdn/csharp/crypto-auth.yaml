@@ -189,6 +189,13 @@ rules:
                   - metavariable-regex:
                       metavariable: $ALG
                       regex: ^(MD5|SHA1|SHA256|SHA384|SHA512)$
+          # Have I Been Pwned's range API takes a SHA-1 prefix.
+          - pattern-not-inside:
+              patterns:
+                - pattern: class $CL { ... }
+                - metavariable-regex:
+                    metavariable: $CL
+                    regex: (?i).*(pwned|breach)
           - focus-metavariable: $X
     pattern-sanitizers:
       - pattern: $X.Length

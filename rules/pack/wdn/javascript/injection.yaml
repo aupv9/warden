@@ -72,7 +72,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -247,7 +251,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -434,7 +442,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -511,6 +523,12 @@ rules:
           - pattern-either:
               - pattern: child_process.exec($X, ...)
               - pattern: child_process.execSync($X, ...)
+              - pattern: execSync($X, ...)
+              - patterns:
+                  - pattern: exec($X, ...)
+                  - pattern-inside: |
+                      $E = require('child_process').exec
+                      ...
               - pattern: child_process.spawn($X, ...)
               - pattern: child_process.spawnSync($X, ...)
               - pattern: child_process.execFile($X, ...)
@@ -599,7 +617,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -745,7 +767,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -958,7 +984,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -1208,7 +1238,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -1472,7 +1506,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -1523,9 +1561,14 @@ rules:
               regex: (?i)^(\w*(escape|encode)\w*|sanitize\w*|xss|filterXSS|createHash|digest|sign)$
       - pattern: ejs.renderFile(...)
       - pattern: $FS.readFileSync(...)
-      - pattern: await $M.findOne(...)
-      - pattern: await $M.find(...)
-      - pattern: await $M.create(...)
+      # Records are sent as JSON.
+      - patterns:
+          - pattern-either:
+              - pattern: $M.$F(...)
+              - pattern: $M.$F(...).then(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(find\\w*|create|update\\w*|query|execute|save|aggregate|count\\w*)$
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -1689,7 +1732,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -1840,7 +1887,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:
@@ -1970,7 +2021,11 @@ rules:
       - pattern: $L.push($X)
         from: $X
         to: $L
-      - pattern: $COLL.$EACH(($X, ...) => { ... })
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
         from: $COLL
         to: $X
     pattern-sanitizers:

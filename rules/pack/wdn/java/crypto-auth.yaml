@@ -146,6 +146,13 @@ rules:
               - pattern: Hashing.md5(). ... .hashString($X, ...)
               - pattern: Hashing.sha1(). ... .hashString($X, ...)
               - pattern: Hashing.sha256(). ... .hashString($X, ...)
+          # Have I Been Pwned's range API takes a SHA-1 prefix.
+          - pattern-not-inside:
+              patterns:
+                - pattern: class $CL { ... }
+                - metavariable-regex:
+                    metavariable: $CL
+                    regex: (?i).*(pwned|breach)
           - focus-metavariable: $X
     pattern-sanitizers:
       - pattern: $X.length()

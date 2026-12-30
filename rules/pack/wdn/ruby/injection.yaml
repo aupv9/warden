@@ -394,7 +394,7 @@ rules:
           # send("find_by_#{x}"): a fixed prefix leaves no useful choice
           - metavariable-regex:
               metavariable: $X
-              regex: ^(?!["':]\w)
+              regex: ^(?!["':]\w|"#\{[^}]*\}[^"#])
 
   - id: template-injection
     languages: [ruby]
@@ -1138,7 +1138,7 @@ rules:
           - pattern: $MODEL.$NEW(...)
           - metavariable-regex:
               metavariable: $MODEL
-              regex: ^(?!URI|URL|Addressable|String)[A-Z]
+              regex: ^(?!URI|URL|Addressable|String)
           - metavariable-regex:
               metavariable: $NEW
               regex: ^(new|create|create!|build|find_or_create_by!?)$

@@ -73,6 +73,9 @@ rules:
       security-severity: "6.5"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    # Have I Been Pwned's range API takes a SHA-1 prefix. (Opengrep has no class pattern for Kotlin.)
+    paths:
+      exclude: ["*[Pp]wned*"]
     mode: taint
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:

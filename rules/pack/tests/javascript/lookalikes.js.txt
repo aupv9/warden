@@ -33,3 +33,13 @@ class Sessions {
     return list[Math.floor(Math.random() * list.length)];
   }
 }
+
+app.get('/status/:site', (req, res) => {
+  const execSync = require('child_process').execSync;
+  // ruleid: command-injection
+  execSync('curl https://example.com/' + req.params.site);
+  db.user.findOne({ id: req.params.site }).then((user) => {
+    // ok: reflected-xss
+    res.send(user);
+  });
+});
