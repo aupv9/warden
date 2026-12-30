@@ -82,6 +82,10 @@ func TestUploadCannotSilenceItsScan(t *testing.T) {
 		if i := slices.Index(spec.Command, "-j"); i < 0 || spec.Command[i+1] != spec.CPUs {
 			t.Errorf("opengrep must run as many jobs as it has CPUs (%s): %v", spec.CPUs, spec.Command)
 		}
+		// Opengrep alone fills 246 MB.
+		if spec.TmpfsSize != "1g" {
+			t.Errorf("opengrep's /tmp is %q", spec.TmpfsSize)
+		}
 	}
 	// "-d /src" and "--directory /src" load /src/.checkov.yaml.
 	c := Tools["checkov"].Command
@@ -300,7 +304,7 @@ func TestWithOrgRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(og.Command, append([]string{"opengrep", "scan", "--config", "/data/rules", "--config", "/rules/opengrep.yml"}, opengrepFlags("1")...)) {
+	if !slices.Equal(og.Command, append([]string{"opengrep", "scan", "--config", "/data/rules", "--config", "/rules/opengrep.yml"}, opengrepFlags("2")...)) {
 		t.Fatal(og.Command)
 	}
 	if !slices.Equal(Tools["opengrep"].Command, before) {

@@ -78,12 +78,13 @@ sandbox:
   namespace: warden-sandbox
   runtimeClassName: gvisor
   resourceQuota:
+    # Two workers with 4 slots each: 8 source scans of 4.25 CPU and 8.75 GiB.
     hard:
       pods: "40"
-      requests.cpu: "16"
-      limits.cpu: "24"
-      requests.memory: 48Gi
-      limits.memory: 64Gi
+      requests.cpu: "36"
+      limits.cpu: "40"
+      requests.memory: 80Gi
+      limits.memory: 80Gi
       requests.ephemeral-storage: 64Gi
       limits.ephemeral-storage: 96Gi
 

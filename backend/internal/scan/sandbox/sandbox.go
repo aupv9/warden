@@ -87,6 +87,11 @@ var trivyArtifacts = map[string]ArtifactSpec{
 // those itself. Opengrep's default is 1 MB.
 const OpengrepMaxTargetBytes = 5_000_000
 
+// opengrepTmp: Opengrep unpacks itself into 246 MB of /tmp, which left 6 MB of
+// the default 256m for its rules, results and log; a scan with many findings
+// ran out of space. The pages count towards the memory limit only once used.
+const opengrepTmp = "1g"
+
 // opengrepFlags are the flags of every Opengrep run (scans and rule tests).
 // None of them can be set from the upload: "nosemgrep" comments, .semgrepignore
 // and .gitignore files are ignored.
@@ -127,8 +132,14 @@ var Tools = map[string]ToolSpec{
 		NeedsHMACKey: true,
 	},
 	"opengrep": {
-		Name: "opengrep", Timeout: 15 * time.Minute, CPUs: "1", Memory: "2g",
-		Command:     append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("1")...),
+		// Measured with the mirror's 1028 rules and these flags (runc, -j 1): the
+		// OWASP Benchmark (5.7k files) took 308 CPU seconds and 1.0 GB at its peak,
+		// Gitea (6.9k files) 189 s and 0.8 GB, Warden 95 s and 0.6 GB; a second job
+		// adds under 100 MB. gVisor needs more, by a factor not measured for
+		// Opengrep; Checkov took 349 MB and 27 CPU seconds on Warden with runc, and
+		// over 2 GB and about 130 s with gVisor (see below). Hence the margin.
+		Name: "opengrep", Timeout: 25 * time.Minute, CPUs: "2", Memory: "4g", TmpfsSize: opengrepTmp,
+		Command:     append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("2")...),
 		TmpExec:     true,
 		OKExitCodes: []int{0, 2}, // 2 = some files failed to parse; SARIF still written
 	},
@@ -343,7 +354,7 @@ func RuleTestTool(tool string) (ToolSpec, error) {
 	switch tool {
 	case "opengrep":
 		return ToolSpec{
-			Name: "opengrep", Timeout: RuleTestTimeout, CPUs: "1", Memory: "2g",
+			Name: "opengrep", Timeout: RuleTestTimeout, CPUs: "1", Memory: "2g", TmpfsSize: opengrepTmp,
 			Command:     append([]string{"opengrep", "scan", "--config", "/rules/" + file}, opengrepFlags("1")...),
 			TmpExec:     true,
 			OKExitCodes: []int{0, 2},

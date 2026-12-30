@@ -215,17 +215,18 @@ sandbox:
   # -p '{"imagePullSecrets":[{"name":"<secret>"}]}').
   # Caps everything the namespace can run at once (scanner Pods of every
   # worker, plus the worker's network canary). A source scan's four scanners
-  # request about 2 CPUs and 5.5 GiB; size for worker.replicas × scan.slotsPerNode.
+  # request about 4 CPUs and 9 GiB; size for worker.replicas × scan.slotsPerNode.
   resourceQuota:
     enabled: true
     hard:
       # Sized for scan.slots_per_node 7 on one worker: a source scan's Pods take
-      # about 2.75 CPU and 6.5 GiB (Checkov 1 CPU / 3 GiB), requests = limits.
+      # about 4.25 CPU and 8.75 GiB (Opengrep 2 CPU / 4 GiB, Checkov 1 / 3; 0.1 CPU
+      # and 64 MiB per Pod for its io container), requests = limits.
       pods: "64"
-      requests.cpu: "24"
-      limits.cpu: "32"
-      requests.memory: 64Gi
-      limits.memory: 64Gi
+      requests.cpu: "32"
+      limits.cpu: "40"
+      requests.memory: 72Gi
+      limits.memory: 72Gi
       requests.ephemeral-storage: 64Gi
       limits.ephemeral-storage: 128Gi
   # Defaults for containers that state no resources, and a per-container cap.
