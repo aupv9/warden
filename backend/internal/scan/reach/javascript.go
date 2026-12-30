@@ -22,7 +22,22 @@ func npmPlugin(name string) bool {
 	return false
 }
 
-// npmCommands are commands not named like their package.
+// npmCommandNames guesses the commands of a package: its name, for @scope/name
+// also scope, name and scope-name, and each without -cli (@svgr/cli's is svgr,
+// webpack-cli's webpack). npmCommands has those that are named otherwise.
+func npmCommandNames(name string) []string {
+	names := []string{name}
+	if scope, n, ok := strings.Cut(strings.TrimPrefix(name, "@"), "/"); ok {
+		names = []string{scope, n, scope + "-" + n}
+	}
+	for _, n := range names {
+		if short := strings.TrimSuffix(n, "-cli"); short != n {
+			names = append(names, short)
+		}
+	}
+	return names
+}
+
 var npmCommands = map[string]string{
 	"tsc": "typescript", "ng": "@angular/cli", "nest": "@nestjs/cli", "vue-cli-service": "@vue/cli-service", "babel": "@babel/cli",
 	"playwright": "@playwright/test", "sentry-cli": "@sentry/cli", "storybook": "@storybook/cli", "start-storybook": "@storybook/react",
@@ -317,10 +332,13 @@ func calls(b []byte, fn string) bool {
 }
 
 func specifierByte(c byte) bool {
-	return c == '@' || c == '/' || c == '.' || c == '-' || c == '~' || c == '!' || c == '?' || (identByte(c) && c < 0x80)
+	return c == '@' || c == '/' || c == '.' || c == '-' || c == '~' || c == '!' || c == '?' || (identByte(c) && c != '$' && c < 0x80)
 }
 
 func (s *scan) npmWord(w []byte) {
+	if strings.HasSuffix(strings.TrimRight(string(w[max(0, len(w)-maxName):]), "/"), "node_modules") {
+		s.blind[javascript] = true // a path to a package, computed
+	}
 	for _, n := range s.wanted[javascript][npmName(string(w))] {
 		s.named[pkg{javascript, n}] = true
 	}

@@ -26,6 +26,7 @@
 package reach
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -118,6 +119,8 @@ type scan struct {
 	wanted [langs]map[string][]string
 	// distributions are the vulnerable PyPI packages' own names.
 	distributions map[string]bool
+	// commands: what the vulnerable npm packages may call their commands.
+	commands map[string][]string
 	// seen: imported somewhere; named: mentioned in a way that may load it.
 	seen, named map[pkg]bool
 	// blind: some of the language's code wasn't read or can't be told.
@@ -135,7 +138,7 @@ type scan struct {
 // else, and an error (an unreadable tree, a canceled context)
 // leaves the rest unknown.
 func Annotate(ctx context.Context, dir, rootDir string, skipped []coverage.Skip, findings []sarif.Finding, packages []trivyjson.Package) error {
-	s := &scan{rootDir: rootDir, seen: map[pkg]bool{}, named: map[pkg]bool{}, distributions: map[string]bool{}}
+	s := &scan{rootDir: rootDir, seen: map[pkg]bool{}, named: map[pkg]bool{}, distributions: map[string]bool{}, commands: map[string][]string{}}
 	of := s.collect(findings, packages)
 	if len(s.manifests) == 0 {
 		return nil
@@ -171,16 +174,20 @@ type subject struct {
 	manifest   *manifest
 	name       string
 	standalone bool
+	// ambiguous: the lockfile has other versions of the package, and the code
+	// gets one that is installed for it, not one nested in another package.
+	ambiguous bool
 }
 
 // collect finds the findings' packages in the supported ecosystems, by index.
 func (s *scan) collect(findings []sarif.Finding, packages []trivyjson.Package) map[int]subject {
 	type key struct{ path, name, version string }
-	known := map[key]*trivyjson.Package{}
+	known, versions := map[key]*trivyjson.Package{}, map[key]int{}
 	for i := range packages {
 		p := &packages[i]
 		if _, ok := byEcosystem[p.Ecosystem]; ok && p.Class == trivyjson.ClassLangPackages {
 			known[key{p.FilePath, p.Name, p.Version}] = p
+			versions[key{path: p.FilePath, name: p.Name}]++
 		}
 	}
 	for l := range s.wanted {
@@ -209,11 +216,18 @@ func (s *scan) collect(findings []sarif.Finding, packages []trivyjson.Package) m
 			places[place{f.FilePath, l}] = m
 			s.manifests = append(s.manifests, m)
 		}
-		of[i] = subject{m, name, p.Standalone}
+		of[i] = subject{m, name, p.Standalone, versions[key{path: p.FilePath, name: p.Name}] > 1}
 		names := []string{name}
 		if l == python {
 			names = pythonModules(name)
 			s.distributions[name] = true
+		}
+		if l == javascript {
+			for _, c := range npmCommandNames(name) {
+				if !slices.Contains(s.commands[c], name) {
+					s.commands[c] = append(s.commands[c], name)
+				}
+			}
 		}
 		for _, n := range names {
 			if !slices.Contains(s.wanted[l][n], name) {
@@ -242,6 +256,8 @@ func dirOf(p string) string {
 func (s *scan) verdict(t subject, dependency string) string {
 	m, p := t.manifest, pkg{t.manifest.lang, t.name}
 	switch {
+	case t.ambiguous && dependency != trivyjson.Direct:
+		return ""
 	case m.imported[t.name]:
 		return Imported
 	case s.seen[p]:
@@ -311,7 +327,10 @@ func (s *scan) walk(ctx context.Context) error {
 			return nil
 		}
 		l, source := byExt[strings.ToLower(path.Ext(p))]
-		if (source && len(s.wanted[l]) == 0) || (!source && !isConfig(p)) {
+		wanted := source && len(s.wanted[l]) > 0
+		// Python may copy npm packages out of node_modules.
+		copies := l == python && len(s.wanted[javascript]) > 0
+		if (source && !wanted && !copies) || (!source && !isConfig(p)) {
 			return nil
 		}
 		if !d.Type().IsRegular() { // zipcheck writes none
@@ -327,15 +346,19 @@ func (s *scan) walk(ctx context.Context) error {
 		if !ok {
 			if source {
 				s.blind[l] = true
+				s.blind[javascript] = s.blind[javascript] || copies
 			} // else data, not configuration
 			return nil
 		}
 		// As findings name it.
 		rel := fingerprint.NormPath(p, s.rootDir, false)
-		if source {
+		if copies && source && bytes.Contains(b, []byte("node_modules")) {
+			s.quoted(b)
+		}
+		if wanted {
 			s.code[l]++
 			s.source(l, rel, b)
-		} else {
+		} else if !source {
 			s.config(path.Base(rel), b)
 		}
 		return nil

@@ -48,6 +48,17 @@ func (s *scan) config(base string, b []byte) {
 				if !slices.Contains(dependencyKeys, k) {
 					words(v, s.mention)
 				}
+				// "typescript": "npm:@typescript/typescript6@6": imported by
+				// another name.
+				for rest := string(v); ; {
+					_, alias, ok := strings.Cut(rest, `"npm:`)
+					if !ok {
+						break
+					}
+					value, _, _ := strings.Cut(alias, `"`)
+					words([]byte(value), s.mention)
+					rest = alias
+				}
 			}
 			return
 		}
@@ -118,6 +129,9 @@ func (s *scan) npmMention(scope, part string) {
 	mark(strings.Trim(part, ".")) // the end of a sentence
 	if strings.HasPrefix(scope, "@") && len(scope) <= maxName {
 		mark(scope + "/" + part)
+	}
+	for _, n := range s.commands[strings.ToLower(part)] {
+		s.named[pkg{javascript, n}] = true
 	}
 	if name, ok := npmCommands[part]; ok {
 		mark(name)

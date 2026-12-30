@@ -110,6 +110,12 @@ func TestVerdicts(t *testing.T) {
 		{"js command", map[string]string{"a.js": "1", "package.json": `{"scripts":{"build":"ng build"}}`}, npm("@angular/cli"), ""},
 		{"js manifest", map[string]string{"a.js": "1", "package.json": `{"dependencies":{"serve":"1"}}`}, npm("serve"), NotImported},
 		{"js broken manifest", map[string]string{"a.js": "1", "package.json": `{"dependencies":{"serve":"1"}`}, npm("serve"), ""},
+		{"js scope's command", map[string]string{"a.js": "1", "package.json": `{"scripts":{"build":"svgr ./x"}}`}, npm("@svgr/cli"), ""},
+		{"js scoped command", map[string]string{"a.js": "1", "package.json": `{"scripts":{"build":"cyclonedx-esbuild ./x"}}`}, npm("@cyclonedx/cyclonedx-esbuild"), ""},
+		{"js alias", map[string]string{"a.js": "import 'ts'", "package.json": `{"dependencies":{"a":"npm:b@1","ts":"npm:@x/ts6@^6.0.2"}}`}, npm("@x/ts6"), ""},
+		{"js copied", map[string]string{"a.js": "copy(`node_modules/${x}`)"}, npm("lodash"), ""},
+		{"js copied by python", map[string]string{"a.js": "1", "copy.py": "ROOT / 'node_modules'"}, npm("lodash"), ""},
+		{"js python without it", map[string]string{"a.js": "1", "x.py": "import x"}, npm("lodash"), NotImported},
 		{"js css", map[string]string{"a.js": "1", "a.scss": `@import "~bootstrap/scss/x";`}, npm("bootstrap"), ""},
 		{"js html", map[string]string{"a.js": "1", "i.html": `<script src="/node_modules/jquery/dist/jquery.js">`}, npm("jquery"), ""},
 		{"js Dockerfile", map[string]string{"a.js": "1", "Dockerfile": "RUN npx serve@14"}, npm("serve"), ""},
@@ -159,6 +165,17 @@ func TestGoNestedModule(t *testing.T) {
 		gomod("cloud.google.com/go"), gomod("cloud.google.com/go/storage"))
 	if !slices.Equal(got, []string{"", Imported}) {
 		t.Fatal(got)
+	}
+}
+
+// Two versions in one lockfile: the code gets the direct one.
+func TestTwoVersions(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a.js": "import 'lodash'"})
+	fs, ps := inputs([]dep{npm("lodash"), {path: "package-lock.json", eco: "npm", name: "lodash", indirect: true}})
+	fs[1].PackageVersion, ps[1].Version = "2", "2"
+	if err := Annotate(context.Background(), dir, "", none, fs, ps); err != nil || fs[0].Reachability != Imported || fs[1].Reachability != "" {
+		t.Fatal(err, fs)
 	}
 }
 
@@ -303,7 +320,7 @@ func FuzzAnnotate(f *testing.F) {
 	}
 	// Without the disk, which would take most of the time.
 	run := func(js, py, config string) []string {
-		s := &scan{seen: map[pkg]bool{}, named: map[pkg]bool{}, distributions: map[string]bool{}}
+		s := &scan{seen: map[pkg]bool{}, named: map[pkg]bool{}, distributions: map[string]bool{}, commands: map[string][]string{}}
 		fs, ps := inputs([]dep{npm("lodash"), pypi("requests"), gomod("a.b/c")})
 		of := s.collect(fs, ps)
 		for l, src := range []string{golang: js, javascript: js, python: py} {
