@@ -533,8 +533,44 @@ func ImagePath(target, osLabel, p string) string {
 	return target + "::" + p
 }
 
+// match is what a rule matched, to the column.
+type match struct {
+	rule, uri              string
+	line, col, eLine, eCol int
+}
+
+// matchOf returns ok false unless the result says exactly what it matched.
+// Opengrep reports a sink once per source that reaches it, with everything but
+// the data flow the same: that is one flaw with one fix, so one issue (the
+// first flow is kept). Two matches on one line differ in their columns.
+func matchOf(result map[string]any) (match, bool) {
+	loc := at(first(result["locations"]), "physicalLocation")
+	rule, ok1 := result["ruleId"].(string)
+	uri, ok2 := at(loc, "artifactLocation", "uri").(string)
+	if !ok1 || !ok2 {
+		return match{}, false
+	}
+	m := match{rule: rule, uri: uri}
+	for key, to := range map[string]*int{"startLine": &m.line, "startColumn": &m.col, "endLine": &m.eLine, "endColumn": &m.eCol} {
+		n := nonNegInt(at(loc, "region", key))
+		if n == nil {
+			return match{}, false
+		}
+		*to = *n
+	}
+	return m, true
+}
+
+func first(v any) any {
+	if a := arr(v); len(a) > 0 {
+		return a[0]
+	}
+	return nil
+}
+
 func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 	var findings []Finding
+	seen := map[match]bool{}
 	for _, r := range arr(doc["runs"]) {
 		run := obj(r)
 		if run == nil {
@@ -555,6 +591,14 @@ func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 			result := obj(res)
 			if result == nil {
 				continue
+			}
+			if tool == "opengrep" {
+				if k, ok := matchOf(result); ok {
+					if seen[k] {
+						continue
+					}
+					seen[k] = true
+				}
 			}
 			f, err := parseResult(result, rules, tool, opts)
 			if err != nil {
