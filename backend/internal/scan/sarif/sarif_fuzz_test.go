@@ -209,6 +209,10 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Add(seed(img), uint8(4), false)
 	f.Add([]byte(`{"runs":[{"results":[{"ruleId":"x","locations":[{"physicalLocation":{"region":{"startLine":-1,"endLine":1e99}}}]}]}]}`), uint8(3), false)
+	flow := flowDoc("r", []any{step("/src/a.py", 1, "q"), step("/src/a%2fb.py", 2, "q"), step("/src/../x", 3, "q"), step("/src/a.py", 4, "q")})
+	flow["runs"].([]any)[0].(st.M)["tool"] = st.M{"driver": st.M{"rules": []any{
+		st.M{"id": "r", "properties": st.M{"tags": []any{"LOW CONFIDENCE", "CWE-89"}, "security-severity": 9.5}}}}}
+	f.Add(seed(flow), uint8(2), false)
 	f.Add([]byte(`{"runs":[{"tool":{"driver":{"rules":"x"}},"results":[1,"x",null,{"ruleId":7}]}],"x":{}}`), uint8(2), false)
 	f.Fuzz(func(t *testing.T, data []byte, which uint8, history bool) {
 		if len(data) > 64<<10 {
@@ -245,6 +249,7 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("tool %q", f.Tool)
 			}
 			checkFinding(t, f, history)
+			checkFlow(t, f)
 		}
 		checkCollapse(t, fs)
 		checkCollapseImage(t, fs)
