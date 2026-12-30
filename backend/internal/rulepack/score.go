@@ -3,6 +3,7 @@ package rulepack
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 )
@@ -18,8 +19,16 @@ var injectionCWEs = []string{"22", "73", "77", "78", "79", "89", "90", "91", "94
 // can't go in the list above (its nan-injection rules aren't severe).
 var mislabeledInjections = []string{"python.flask.security.injection.tainted-sql-string"}
 
-// injectionFloor is the bottom of the High band (severity.Opengrep).
-const injectionFloor = 7.0
+// noneAlgorithmRules find the same authentication bypass, a JWT accepted without
+// a signature, as upstream's rules for Java and JavaScript, which score High.
+// Upstream rates these two lower without a reason (Go's as LOW impact).
+var noneAlgorithmRules = []string{
+	"go.jwt-go.security.jwt-go-none-algorithm",
+	"python.jwt.security.jwt-python-none-alg",
+}
+
+// highFloor is the bottom of the High band (severity.Opengrep).
+const highFloor = 7.0
 
 // ruleScore is the security-severity that a rule's impact, likelihood and
 // confidence make, or "" when it doesn't state all three: Opengrep's level
@@ -39,7 +48,9 @@ func ruleScore(r *rule) string {
 // upstream itself calls the finding an ERROR and doesn't doubt the rule, it
 // stays High. The floor gives back only what the rule's ERROR level gives
 // without a score: it is the lowest High, never lifts a LOW-confidence rule,
-// and a security-severity in the rule wins over it (see render).
+// and a security-severity in the rule wins over it (see render). A rule of LOW
+// impact is left alone too: upstream's avoid-sqlalchemy-text takes any built
+// string as its source, so it has seen no untrusted value at all.
 func upstreamScore(id string, r *rule) string {
 	s, ok := severity.RuleScore(r.metaOne("impact"), r.metaOne("likelihood"), r.metaOne("confidence"))
 	if !ok {
@@ -47,8 +58,10 @@ func upstreamScore(id string, r *rule) string {
 	}
 	injection := slices.Contains(mislabeledInjections, id) ||
 		slices.ContainsFunc(r.cwes(), func(c string) bool { return slices.Contains(injectionCWEs, c) })
-	if c := r.confidence(); injection && r.taint && r.severity == "ERROR" && (c == "high" || c == "medium") {
-		s = max(s, injectionFloor)
+	injection = injection && r.taint && r.severity == "ERROR" && !strings.EqualFold(r.metaOne("impact"), "low")
+	c := r.confidence()
+	if (injection || slices.Contains(noneAlgorithmRules, id)) && (c == "high" || c == "medium") {
+		s = max(s, highFloor)
 	}
 	return formatScore(s)
 }

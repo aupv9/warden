@@ -13,6 +13,7 @@ func TestUpstreamScore(t *testing.T) {
 		"already higher":              {true, "ERROR", "HIGH", "HIGH", "HIGH", "CWE-78: OS Command Injection", "9.5"},
 		"LOW confidence":              {true, "ERROR", "HIGH", "HIGH", "LOW", "CWE-89: SQL Injection", "6.9"},
 		"LOW confidence, all low":     {true, "ERROR", "LOW", "LOW", "LOW", "CWE-89: SQL Injection", "0.5"},
+		"LOW impact":                  {true, "ERROR", "LOW", "LOW", "MEDIUM", "CWE-89: SQL Injection", "2.0"},
 		"a warning":                   {true, "WARNING", "HIGH", "LOW", "MEDIUM", "CWE-89: SQL Injection", "6.0"},
 		"HIGH isn't ERROR":            {true, "HIGH", "HIGH", "LOW", "MEDIUM", "CWE-89: SQL Injection", "6.0"},
 		"search rule":                 {false, "ERROR", "HIGH", "LOW", "MEDIUM", "CWE-89: SQL Injection", "6.0"},
@@ -31,6 +32,13 @@ func TestUpstreamScore(t *testing.T) {
 		"impact": {"MEDIUM"}, "likelihood": {"MEDIUM"}, "confidence": {"MEDIUM"}, "cwe": {"CWE-704: x"}}}
 	if got := upstreamScore(mislabeledInjections[0], r); got != "7.0" {
 		t.Errorf("a mislabeled injection: %q, want 7.0", got)
+	}
+	none := &rule{severity: "ERROR", meta: map[string][]string{
+		"impact": {"LOW"}, "likelihood": {"LOW"}, "confidence": {"HIGH"}, "cwe": {"CWE-327: x"}}}
+	for _, id := range noneAlgorithmRules {
+		if got := upstreamScore(id, none); got != "7.0" {
+			t.Errorf("%s: %q, want 7.0", id, got)
+		}
 	}
 	if got := ruleScore(r); got != "5.5" {
 		t.Errorf("without the floor: %q, want 5.5", got)
