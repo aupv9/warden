@@ -188,7 +188,7 @@ describe("issue page: confidence, data flow, OWASP and dependency", () => {
     expect(t).toContain("Used as Indirect");
     expect(t).toContain("Reachability Not imported in code");
     expect(t).toContain("This isn't a proof that nothing loads it.");
-    expect(t).toMatch(/Brought in through\s+@acme\/pdf-render\s+archiver-utils\s+lodash/);
+    expect(t).toMatch(/Brought in through\s+@acme\/pdf-render@0\.9\.4\s+archiver-utils@2\.1\.0\s+lodash@4\.17\.15/);
     expect(t).toContain("It doesn't change the severity or the SLA.");
     expect(html).toContain('aria-label="About reachability"');
   });
@@ -275,7 +275,10 @@ describe("upgrades", () => {
     const t = text(await page());
     expect(t).toMatch(/golang\.org\/x\/net\s+KEV/);
     expect(t).toMatch(/1\.12\.2\s+→\s+to\s+1\.13\.0/);
-    expect(t).toContain("Fixes 2 issues");
+    expect(t).toContain("3 issues");
+    // The recommended version needn't fix every issue, so nothing says that it does.
+    expect(t).not.toMatch(/Fixes \d/);
+    expect(t).toMatch(/Through\s+@acme\/pdf-render@0\.9\.4/);
     expect(t).toContain("No version to recommend means");
     expect(t).toMatch(/3 packages with a version to upgrade to\s*, 1\s+without/);
   });
@@ -287,9 +290,10 @@ describe("upgrades", () => {
       package_version: HOSTILE,
       file_path: HOSTILE,
       target: HOSTILE,
-      dependency: null,
+      dependency: "indirect",
       reachability: null,
       recommended_version: HOSTILE,
+      dependency_path: [HOSTILE, HOSTILE],
       kev: false,
       open: { critical: 0, high: 1, medium: 0, low: 0, info: 0 },
       issue_ids: [],

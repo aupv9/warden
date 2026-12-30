@@ -61,7 +61,7 @@ enforces them anyway.
 | 14 | Scan rules (v0.6) | everyone reads (`view_results`); org admins and security leads edit (`manage_rules`) | Under Organization in the navigation. The org's own Opengrep and Gitleaks rules: a list per scanner with an on/off switch; a rule page with a plain editor, a live check with problems at their lines, the canonical body, project scope, a snippet test and delete; its versions with a line diff. Issues from these rules carry an Org rule tag and card; the scan panel lists the rules a scan ran |
 | 15 | Registries (v0.7) | org admins and security leads (`manage_registries`); hidden from everyone else | Org settings › Registries. The credentials Warden pulls images with, one per host: list (host, username, last used, last error), add, change the username or password, test, delete. New scan gains "Image from a registry"; issue pages gain "Found in image layer" |
 | 16 | Compliance (v0.8) | everyone (their projects; org admins and security leads all) | After Components in the navigation. Active issues per category of a standard (OWASP Top 10 2021, CWE Top 25, PCI DSS 4) and severity, for all projects or one; OWASP categories link to the filtered issue list; what maps to no category has its own row |
-| 17 | Upgrades (v0.8) | everyone on the project | A project tab. Per vulnerable package: current → recommended version, direct or indirect, imported or not, KEV, and the issues the upgrade fixes |
+| 17 | Upgrades (v0.8) | everyone on the project | A project tab. Per vulnerable package: current → recommended version, direct or indirect, imported or not, KEV, and its open issues |
 
 Members without `view_audit_log` don't see "Audit log" in the navigation, and members don't see
 "Integrations" or the Registries card in Settings.
@@ -1234,8 +1234,11 @@ severities it has.
 
 ### Upgrades
 
-`/orgs/:org/projects/:id/upgrades`, most severe first. The issue count opens the row; its issues
-load then, ten at a time, because the endpoint returns only ids (at most 50, which the row says).
+`/orgs/:org/projects/:id/upgrades`, most severe first. The recommended version fixes
+every issue *that has a fix*, so the page never says that an upgrade fixes them all: the issue count
+opens the row, and an issue without a fix says that it stays open. Those issues load ten at a time,
+because the endpoint returns only ids (at most 50, which the row says). An indirect package names the
+dependency it comes through, since that is what to upgrade.
 "No version to recommend" is explained above the table when a package has none. At 200 packages the
 foot says that the list is cut.
 

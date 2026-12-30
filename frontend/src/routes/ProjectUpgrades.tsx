@@ -71,8 +71,8 @@ export function ProjectUpgradesTab() {
           </span>
           <InfoTip about="this list">
             <p>
-              <strong>Recommended.</strong> The version that fixes the package's open issues, from the vulnerability data. Read its release notes first: Warden doesn't
-              check whether your code works with it.
+              <strong>Recommended.</strong> The lowest version that fixes every open issue of the package that has a fix. An issue without a fix stays open; open the
+              row to see which. Read the release notes first: Warden doesn't check whether your code works with it.
             </p>
             {REACHABILITIES.map((r) => (
               <p key={r}>
@@ -85,8 +85,7 @@ export function ProjectUpgradesTab() {
       </p>
       {without > 0 && (
         <p className="muted small comp-intro">
-          <strong>No version to recommend</strong> means the vulnerability data names no release that fixes all of the package's open issues, or its versions can't be
-          compared safely. Warden doesn't guess. Look in the issues for a workaround, replace the package, or request an exception.
+          <strong>No version to recommend</strong> means none of the package's open issues has a fixed version yet, or the versions can't be compared safely. Warden doesn't guess. Look in the issues for a workaround, replace the package, or request an exception.
         </p>
       )}
       <Card flush aria-label="Upgrades">
@@ -121,6 +120,8 @@ function UpgradeRow({ orgId, u }: { orgId: string; u: Upgrade }) {
   const n = total(u.open);
   const issues = plural(n, "issue");
   const fixes = u.recommended_version !== null;
+  // An indirect package is upgraded through the dependency the project asks for.
+  const via = u.dependency === "indirect" && (u.dependency_path?.length ?? 0) > 1 ? u.dependency_path![0]! : null;
   return (
     <>
       <tr>
@@ -165,12 +166,17 @@ function UpgradeRow({ orgId, u }: { orgId: string; u: Upgrade }) {
           <span className="upgrade-used">
             <span>{u.dependency ? DEPENDENCY_LABELS[u.dependency] : <span className="faint">Unknown</span>}</span>
             {u.reachability && <span className="muted small">{REACHABILITY_LABELS[u.reachability]}</span>}
+            {via && (
+              <span className="muted small">
+                Through <PathText>{via}</PathText>
+              </span>
+            )}
           </span>
         </td>
         <td data-label="Open issues">
           <button type="button" className="upgrade-toggle" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
             {open ? <ChevronIcon /> : <ChevronRightIcon />}
-            <span>{fixes ? `Fixes ${issues}` : issues}</span>
+            <span>{issues}</span>
             <span className="visually-hidden"> in {visibleText(u.package_name)}. Show them</span>
           </button>
           <span className="upgrade-sevs">
@@ -183,7 +189,7 @@ function UpgradeRow({ orgId, u }: { orgId: string; u: Upgrade }) {
       {open && (
         <tr className="expand-row" id={id}>
           <td colSpan={4}>
-            <UpgradeIssues orgId={orgId} ids={u.issue_ids} count={n} />
+            <UpgradeIssues orgId={orgId} ids={u.issue_ids} count={n} upgradable={fixes} />
           </td>
         </tr>
       )}
@@ -192,7 +198,7 @@ function UpgradeRow({ orgId, u }: { orgId: string; u: Upgrade }) {
 }
 
 /** The package's issues, loaded when the row is opened: the list has only their ids. */
-function UpgradeIssues({ orgId, ids, count }: { orgId: string; ids: string[]; count: number }) {
+function UpgradeIssues({ orgId, ids, count, upgradable }: { orgId: string; ids: string[]; count: number; upgradable: boolean }) {
   const [shown, setShown] = useState(PAGE);
   const page = ids.slice(0, shown);
   const queries = useQueries({
@@ -214,6 +220,7 @@ function UpgradeIssues({ orgId, ids, count }: { orgId: string; ids: string[]; co
                   <SeverityMark severity={q.data.severity} />
                   <span className="mono faint">{q.data.key}</span>
                   <Link to={`/orgs/${orgId}/issues/${encodeURIComponent(id)}`}>{q.data.title}</Link>
+                  {upgradable && !q.data.fixed_version && <span className="warn-text small">No fix yet: stays open after this upgrade</span>}
                 </>
               ) : q.isError ? (
                 <Link to={`/orgs/${orgId}/issues/${encodeURIComponent(id)}`}>Open this issue</Link>

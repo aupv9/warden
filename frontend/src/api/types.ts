@@ -699,7 +699,11 @@ export interface Upgrade {
   target: string;
   dependency: DependencyKind | null;
   reachability: Reachability | null;
-  /** The version to move to; null when Warden has none to recommend. */
+  /** `name@version` from the project's own dependency to the package; for an indirect one the first
+   *  entry is what to upgrade. Not in the contract; the endpoint adds it. */
+  dependency_path?: string[];
+  /** The lowest version that fixes every open issue that has a fix; null when none has one or no
+   *  version is certain. Issues without a fix stay open after the upgrade. */
   recommended_version: string | null;
   kev: boolean;
   open: SeverityCounts;

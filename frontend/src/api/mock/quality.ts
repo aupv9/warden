@@ -97,8 +97,9 @@ export function upgradesOf(vulns: Issue[]): Upgrade[] {
       target: first.target,
       dependency: first.dependency,
       reachability: first.reachability,
-      // One issue without a fix: no version fixes them all, so none is recommended.
-      recommended_version: fixed.every((v) => v !== null) ? newest(fixed as string[]) : null,
+      dependency_path: first.dependency_path,
+      // The version that fixes every issue that has a fix (the server also compares versions properly).
+      recommended_version: newest(fixed.filter((v) => v !== null)),
       kev: list.some((i) => i.kev),
       open: severityCounts(list),
       issue_ids: list.map((i) => i.id).slice(0, 50),

@@ -1955,8 +1955,8 @@ GAPS_SCAN.coverage = coverageWithGaps;
 PARTIAL_SCAN.coverage = { ...sourceCoverage(PARTIAL_SCAN.tools), files: 1311 };
 CLEAN_SCAN.coverage = sourceCoverage(CLEAN_SCAN.tools);
 
-// Three more vulnerable packages in PAY, so Upgrades has a package with two issues and one that
-// nothing fixes.
+// Four more vulnerable packages in PAY, so Upgrades has a package with three issues (one without a
+// fix) and a package that nothing fixes.
 issues.push(
   issue({
     p: PAY,
@@ -1987,6 +1987,21 @@ issues.push(
     epss: [0.0008, 0.24],
     description: "A server can exhaust memory because the default response limit isn't applied to streams.",
     remediation: "Upgrade axios to 1.13.0 or later.",
+  }),
+  issue({
+    p: PAY,
+    title: "axios: proxy settings ignored for some hosts",
+    severity: "low",
+    status: "open",
+    tool: "trivy",
+    rule_id: "CVE-2026-11240",
+    file_path: "web/package-lock.json",
+    pkg: ["axios", "1.12.2", null],
+    dueIn: 150 * DAY,
+    cve: ["CVE-2026-11240"],
+    epss: [0.0004, 0.11],
+    description: "NO_PROXY entries with a port are not matched.",
+    remediation: "No fixed version yet.",
   }),
   issue({
     p: PAY,
@@ -2028,18 +2043,18 @@ LONG_FLOW_ISSUE.data_flow = flow(
   "web/src/admin/console.js:42",
 );
 
-Object.assign(byRule("CVE-2023-44487")[0]!, { dependency: "direct", reachability: "imported", dependency_path: ["golang.org/x/net"] } satisfies Partial<Issue>);
+Object.assign(byRule("CVE-2023-44487")[0]!, { dependency: "direct", reachability: "imported", dependency_path: ["golang.org/x/net@v0.17.0"] } satisfies Partial<Issue>);
 export const INDIRECT_ISSUE = byRule("CVE-2020-8203")[0]!;
 Object.assign(INDIRECT_ISSUE, {
   file_path: "web/package-lock.json",
   dependency: "indirect",
   reachability: "not_imported",
-  dependency_path: ["@acme/pdf-render", "archiver-utils", "lodash"],
+  dependency_path: ["@acme/pdf-render@0.9.4", "archiver-utils@2.1.0", "lodash@4.17.15"],
 } satisfies Partial<Issue>);
-for (const rule of ["CVE-2026-10411", "CVE-2026-10977"])
-  Object.assign(byRule(rule)[0]!, { dependency: "direct", reachability: "imported", dependency_path: ["axios"] } satisfies Partial<Issue>);
+for (const rule of ["CVE-2026-10411", "CVE-2026-10977", "CVE-2026-11240"])
+  Object.assign(byRule(rule)[0]!, { dependency: "direct", reachability: "imported", dependency_path: ["axios@1.12.2"] } satisfies Partial<Issue>);
 Object.assign(byRule("CVE-2026-11802")[0]!, {
   dependency: "indirect",
   reachability: "not_imported",
-  dependency_path: ["axios", "follow-redirects"],
+  dependency_path: ["axios@1.12.2", "follow-redirects@1.15.11"],
 } satisfies Partial<Issue>);
