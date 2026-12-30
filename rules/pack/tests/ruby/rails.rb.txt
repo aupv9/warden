@@ -8,6 +8,8 @@ class UsersController < ApplicationController
     # ruleid: sql-injection
     User.where("name = '" + params[:name] + "'")
     # ruleid: sql-injection
+    User.order(Arel.sql(params[:sort]))
+    # ok: sql-injection
     User.order(params[:sort])
     # ruleid: sql-injection
     ActiveRecord::Base.connection.execute("DELETE FROM users WHERE name = '#{name}'")

@@ -300,7 +300,7 @@ func checkFindings(t *testing.T, bin string, pack map[string]rule, src, lang str
 	cmd := exec.Command(bin, "scan", "--config", "rules", "--disable-nosem", "--taint-intrafile",
 		"--timeout", "60", "--disable-version-check", "--json", "--output", report, filepath.Join(src, lang))
 	cmd.Dir = tmp
-	// No LANG: the scanner container has none either.
+	// No LANG, so that rules load in a container that sets none either.
 	cmd.Env = []string{"HOME=" + src, "PATH=" + os.Getenv("PATH")}
 	out, runErr := cmd.CombinedOutput()
 	b, err := os.ReadFile(report)

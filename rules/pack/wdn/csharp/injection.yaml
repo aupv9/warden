@@ -1124,6 +1124,18 @@ rules:
         from: $COLL
         to: $X
     pattern-sanitizers:
+      # A record looked up or a digest computed from the value isn't the value.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $M(...)
+              - pattern: $O.$M(...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: (?i)^(get|find|load|fetch|update|generate|compute)[a-z]\w*$
+          - metavariable-regex:
+              metavariable: $M
+              regex: (?i)^(?!get(string|value|values|query\w*|form\w*|header\w*|cookie\w*)$)
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)

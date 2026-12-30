@@ -72,7 +72,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -154,10 +154,13 @@ rules:
                       - pattern: $MODEL. ... .$M($X, ...)
                   - metavariable-regex:
                       metavariable: $M
-                      regex: ^(find_by_sql|count_by_sql|exec_query|select_all|select_one|select_value|select_values|select_rows|order|reorder|pluck)$
+                      regex: ^(find_by_sql|count_by_sql|exec_query|select_all|select_one|select_value|select_values|select_rows)$
                   - metavariable-regex:
                       metavariable: $X
                       regex: '^(?!\{|\[|\w+: )'
+              - pattern: Arel.sql($X)
+              # order(params[:sort]) alone isn't one: since Rails 6.1, order and pluck refuse
+              # anything but a column unless it's in Arel.sql().
               - patterns:
                   - pattern: $CONN.$M($X, ...)
                   - metavariable-regex:
@@ -237,7 +240,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -332,10 +335,10 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
       owasp: ["A03:2021 - Injection"]
-      confidence: HIGH
+      confidence: MEDIUM
       impact: HIGH
       likelihood: HIGH
-      security-severity: "9.8"
+      security-severity: "8.8"
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
@@ -388,7 +391,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -531,7 +534,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -670,7 +673,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -880,7 +883,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -1119,7 +1122,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -1309,7 +1312,7 @@ rules:
 
   - id: reflected-xss
     languages: [ruby]
-    severity: ERROR
+    severity: WARNING
     message: >-
       Request data is marked as safe HTML without encoding, so a crafted link runs script in the victim's
       browser. Let the template encode it (drop raw / html_safe), or run it through sanitize.
@@ -1318,10 +1321,10 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
       owasp: ["A03:2021 - Injection"]
-      confidence: MEDIUM
+      confidence: LOW
       impact: MEDIUM
       likelihood: MEDIUM
-      security-severity: "7.1"
+      security-severity: "5.4"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
@@ -1375,7 +1378,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -1529,7 +1532,7 @@ rules:
               - pattern: $CLASS.$ATTR.$CALL(...)
           - metavariable-regex:
               metavariable: $CLASS
-              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
+              regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
               regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
@@ -1663,10 +1666,10 @@ rules:
       subcategory: [vuln]
       cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
       owasp: ["A08:2021 - Software and Data Integrity Failures"]
-      confidence: HIGH
+      confidence: LOW
       impact: MEDIUM
       likelihood: MEDIUM
-      security-severity: "6.5"
+      security-severity: "5.0"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
     mode: taint

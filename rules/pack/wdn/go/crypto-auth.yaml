@@ -32,7 +32,7 @@ rules:
     severity: WARNING
     message: >-
       A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
-      billions of guesses per second if the database leaks. Use a password hash: argon2.IDKey or
+      billions of guesses per second if the database leaks. Hash it with argon2.IDKey or
       bcrypt.GenerateFromPassword.
     metadata:
       category: security
