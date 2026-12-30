@@ -1,0 +1,189 @@
+{
+ "version": "2.1.0",
+ "runs": [
+  {
+   "invocations": [
+    {
+     "executionSuccessful": true,
+     "toolExecutionNotifications": [
+      {
+       "descriptor": {
+        "id": "Timeout"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Timeout when running data.rules.x.slow on /src/proj/slow.py:\n "
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Out of memory"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Out of memory when running data.rules.x.slow on /src/proj/a on b.py:\n Exceeded memory limit of 200 MiB"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /src/proj/a:1:\n `x.java:2:\n `}}} ((` was unexpected"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /src/proj/bad.json:1:\n missing element"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Other syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Other syntax error at line /src/proj/bad.yaml:1:\n (approximate error location; error nearby after) error calling parser: did not find expected node content character 0 position 0 returned: 0"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Other syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Other syntax error at line /src/proj/c.yaml:1:\n (approximate error location; error nearby after) error calling parser: mapping values are not allowed in this context character 0 position 0 returned: 0"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Too many matches"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Too many matches when running data.rules.x.os-system on /src/proj/many.py:\n An error occurred while invoking the Opengrep engine. Please help us fix this by creating an issue at https://github.com/opengrep/opengrep\n\n1 rules result in too many matches, most offending rule has 15000: os.system($X)"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Out of memory"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Out of memory when running data.rules.x.slow on /src/proj/slow.py:\n Exceeded memory limit of 200 MiB"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Out of memory"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Out of memory when running data.rules.x.slow on /src/proj/x:3:\n q.py:\n Exceeded memory limit of 200 MiB"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Rule parse error"
+       },
+       "level": "error",
+       "message": {
+        "text": "Rule parse error in rule data.rules.mixed.mixed:\n invalid language generic"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /src/proj/\u00fcn\u00ef on /src/proj/bad.java:2:\n `}}} ((` was unexpected"
+       }
+      }
+     ]
+    }
+   ],
+   "results": [],
+   "tool": {
+    "driver": {
+     "name": "Opengrep OSS",
+     "rules": [
+      {
+       "id": "data.rules.mixed.aftermixed",
+       "name": "data.rules.mixed.aftermixed",
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "properties": {
+        "precision": "very-high",
+        "tags": []
+       }
+      },
+      {
+       "id": "data.rules.x.foo",
+       "name": "data.rules.x.foo",
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "properties": {
+        "precision": "very-high",
+        "tags": []
+       }
+      },
+      {
+       "id": "data.rules.x.jj",
+       "name": "data.rules.x.jj",
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "properties": {
+        "precision": "very-high",
+        "tags": []
+       }
+      },
+      {
+       "id": "data.rules.x.os-system",
+       "name": "data.rules.x.os-system",
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "properties": {
+        "precision": "very-high",
+        "tags": []
+       }
+      },
+      {
+       "id": "data.rules.x.slow",
+       "name": "data.rules.x.slow",
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "properties": {
+        "precision": "very-high",
+        "tags": []
+       }
+      },
+      {
+       "id": "data.rules.x.yy",
+       "name": "data.rules.x.yy",
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "properties": {
+        "precision": "very-high",
+        "tags": []
+       }
+      }
+     ],
+     "semanticVersion": "1.30.2"
+    }
+   }
+  }
+ ],
+ "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json"
+}
