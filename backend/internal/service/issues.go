@@ -43,6 +43,8 @@ type IssueFilter struct {
 	Target    string
 	// ExternalTool: imported issues of this tool (implies tool external).
 	ExternalTool string
+	Dependency   string
+	Reachability string
 	Q            string
 	Sort         string
 	PageParams
@@ -148,6 +150,18 @@ func (s *Service) issueQuery(a *Actor, f IssueFilter) (IssueQuery, error) {
 		q.Source = f.Source
 	default:
 		fe.add("source", "must be code, image, history or import")
+	}
+	switch f.Dependency {
+	case "", "direct", "indirect":
+		q.Dependency = f.Dependency
+	default:
+		fe.add("dependency", "must be direct or indirect")
+	}
+	switch f.Reachability {
+	case "", "imported", "not_imported":
+		q.Reachability = f.Reachability
+	default:
+		fe.add("reachability", "must be imported or not_imported")
 	}
 	if f.Target != "" {
 		if len(f.Target) > maxTarget || !ImageTarget.MatchString(f.Target) {

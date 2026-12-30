@@ -4929,6 +4929,92 @@
           "rule_errors"
         ],
         "additionalProperties": false
+      },
+      "Upgrade": {
+        "type": "object",
+        "properties": {
+          "package_name": {
+            "type": "string"
+          },
+          "package_version": {
+            "type": "string"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "The lockfile or manifest, or the package's place in an image."
+          },
+          "target": {
+            "type": "string",
+            "description": "Image repository; empty string for source code."
+          },
+          "dependency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "direct",
+              "indirect",
+              null
+            ]
+          },
+          "dependency_path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "description": "name@version from the project's own dependency to the package; empty when unknown. For an indirect package, the first entry is the dependency to upgrade."
+          },
+          "reachability": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "imported",
+              "not_imported",
+              null
+            ]
+          },
+          "recommended_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The lowest version that fixes every open issue of the group that has a fix (so the same major version when possible). Null when there is no fix, or no version is certain; never a version OSV lists as malicious. Newer advisories may affect it: the next scan tells."
+          },
+          "kev": {
+            "type": "boolean",
+            "description": "One of the issues has a CVE in KEV."
+          },
+          "open": {
+            "$ref": "#/components/schemas/SeverityCounts"
+          },
+          "issue_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50,
+            "description": "The most severe first; open counts all."
+          }
+        },
+        "required": [
+          "package_name",
+          "package_version",
+          "file_path",
+          "target",
+          "dependency",
+          "dependency_path",
+          "reachability",
+          "recommended_version",
+          "kev",
+          "open",
+          "issue_ids"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -8079,6 +8165,32 @@
               "$ref": "#/components/schemas/ImportTool"
             },
             "description": "Imported issues of this tool (implies tool=external)."
+          },
+          {
+            "name": "dependency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "direct",
+                "indirect"
+              ]
+            },
+            "description": "Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither."
+          },
+          {
+            "name": "reachability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "imported",
+                "not_imported"
+              ]
+            },
+            "description": "Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither."
           },
           {
             "name": "q",
@@ -12621,6 +12733,32 @@
             "description": "Imported issues of this tool (implies tool=external)."
           },
           {
+            "name": "dependency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "direct",
+                "indirect"
+              ]
+            },
+            "description": "Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither."
+          },
+          {
+            "name": "reachability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "imported",
+                "not_imported"
+              ]
+            },
+            "description": "Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither."
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -14494,6 +14632,118 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ImportScanRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/upgrades": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "components"
+        ],
+        "operationId": "listProjectUpgrades",
+        "summary": "Which package upgrades fix the project's vulnerabilities",
+        "description": "Active vulnerability issues (Trivy) grouped by package, version, file and target, most severe first; at most 200 groups. Needs view access to the project; API tokens need issues:read on that project.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "$ref": "#/components/schemas/Upgrade"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
               }
             }
           }

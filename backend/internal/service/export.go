@@ -133,7 +133,8 @@ func exportSummary(q IssueQuery, ex IssueExport) map[string]any {
 	case q.AssigneeID != nil:
 		d["assignee"] = q.AssigneeID.String()
 	}
-	for k, v := range map[string]string{"tool": q.Tool, "kind": q.Kind, "source": q.Source, "target": q.Target, "external_tool": q.ExternalTool} {
+	for k, v := range map[string]string{"tool": q.Tool, "kind": q.Kind, "source": q.Source, "target": q.Target, "external_tool": q.ExternalTool,
+		"dependency": q.Dependency, "reachability": q.Reachability} {
 		if v != "" {
 			d[k] = v
 		}

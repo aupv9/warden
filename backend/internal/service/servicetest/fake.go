@@ -72,6 +72,8 @@ type IssueRow struct {
 	ImageLayer *service.IssueImageLayer
 	// ExternalTool: imported issues (Tool external) only.
 	ExternalTool *string
+	// Dependency and Reachability, "" for none.
+	Dependency, Reachability string
 }
 
 type eventRow struct {
@@ -157,6 +159,8 @@ type Fake struct {
 	AuditBadID int64
 	// Now is the fake database clock.
 	Now time.Time
+	// upgrades is what ProjectUpgrades returns (upgrades.go).
+	upgrades map[uuid.UUID][]service.UpgradeGroup
 }
 
 func New() *Fake {
@@ -847,6 +851,7 @@ func (f *Fake) match(q service.IssueQuery, id uuid.UUID, i IssueRow) bool {
 		q.PastSLA && (i.DueAt == nil || !i.DueAt.Before(q.Now) || !active(i.Status)),
 		q.KeyProject != "" && (f.st.Projects[i.ProjectID].Key != q.KeyProject || i.Number != q.KeyNumber),
 		!f.matchIntel(q, i),
+		!matchDependency(q, i),
 		q.Text != "" && !strings.Contains(strings.ToLower(i.Title+" "+i.RuleID), strings.ToLower(q.Text)):
 		return false
 	}
