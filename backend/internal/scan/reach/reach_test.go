@@ -50,11 +50,17 @@ func inputs(deps []dep) (fs []sarif.Finding, ps []trivyjson.Package) {
 	return fs, ps
 }
 
+// none: the upload check left nothing out.
+var none = []coverage.Skip{}
+
 func annotate(t testing.TB, files map[string]string, skipped []coverage.Skip, deps ...dep) []string {
 	t.Helper()
 	dir := t.TempDir()
 	write(t, dir, files)
 	fs, ps := inputs(deps)
+	if skipped == nil {
+		skipped = none
+	}
 	if err := Annotate(context.Background(), dir, "", skipped, fs, ps); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +170,7 @@ func TestRootDirAndUntouched(t *testing.T) {
 	fs = append(fs, other)
 	want := fs[0]
 	want.Reachability = Imported
-	if err := Annotate(context.Background(), dir, "app-main", nil, fs, ps); err != nil {
+	if err := Annotate(context.Background(), dir, "app-main", none, fs, ps); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(fs[0]) != fmt.Sprint(want) || fmt.Sprint(fs[1]) != fmt.Sprint(other) {
@@ -198,6 +204,15 @@ func TestSkipped(t *testing.T) {
 	}
 }
 
+func TestSkippedUnknown(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"a.js": "import 'express'"})
+	fs, ps := inputs([]dep{npm("lodash"), npm("express")})
+	if err := Annotate(context.Background(), dir, "", nil, fs, ps); err != nil || fs[0].Reachability != "" || fs[1].Reachability != Imported {
+		t.Fatal(err, fs)
+	}
+}
+
 // A link is never followed: not out of the upload, not inside it.
 func TestLinks(t *testing.T) {
 	outside := t.TempDir()
@@ -210,14 +225,14 @@ func TestLinks(t *testing.T) {
 		}
 	}
 	fs, ps := inputs([]dep{npm("lodash")})
-	if err := Annotate(context.Background(), dir, "", nil, fs, ps); err != nil || fs[0].Reachability != "" {
+	if err := Annotate(context.Background(), dir, "", none, fs, ps); err != nil || fs[0].Reachability != "" {
 		t.Fatal(err, fs[0].Reachability)
 	}
 	// A lockfile's path is the report's: hostile too.
 	write(t, outside, map[string]string{"go.mod": "replace a.b/c => d.e/f v1"})
 	write(t, dir, map[string]string{"a.go": "package a\nimport \"a.b/c\""})
 	fs, ps = inputs([]dep{{path: "../" + filepath.Base(outside) + "/go.mod", eco: "Go", name: "d.e/f"}})
-	if err := Annotate(context.Background(), dir, "", nil, fs, ps); err != nil || fs[0].Reachability != "" {
+	if err := Annotate(context.Background(), dir, "", none, fs, ps); err != nil || fs[0].Reachability != "" {
 		t.Fatal(err, fs[0].Reachability)
 	}
 }
@@ -249,7 +264,7 @@ func TestLimits(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	fs, ps := inputs(deps)
-	if err := Annotate(ctx, t.TempDir(), "", nil, fs, ps); err == nil || fs[1].Reachability != "" {
+	if err := Annotate(ctx, t.TempDir(), "", none, fs, ps); err == nil || fs[1].Reachability != "" {
 		t.Error("canceled:", err, fs)
 	}
 }

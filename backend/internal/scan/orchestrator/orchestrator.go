@@ -317,6 +317,7 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 			out.OrgRulesLoaded[run.Tool] = loaded
 		}
 		if run.Tool == "trivy" && rep != nil {
+			dependencyContext(ctx, job, srcDir, src.rootDir, nil, fs, rep)
 			out.Licenses, out.Packages = rep.Licenses, rep.Packages
 			// Non-nil even when empty: Trivy succeeded, so the inventory
 			// becomes empty rather than kept (nil means Trivy didn't report).

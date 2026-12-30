@@ -130,8 +130,9 @@ type scan struct {
 
 // Annotate sets Reachability on Trivy's vulnerability findings from the source
 // under dir, where the upload was extracted. packages are the report's (with
-// FilePath), skipped is what the upload check left out of dir. Findings keep
-// everything else, and an error (an unreadable tree, a canceled context)
+// FilePath), skipped is what the upload check left out of dir; nil means that
+// it isn't known, and then no package is not imported. Findings keep everything
+// else, and an error (an unreadable tree, a canceled context)
 // leaves the rest unknown.
 func Annotate(ctx context.Context, dir, rootDir string, skipped []coverage.Skip, findings []sarif.Finding, packages []trivyjson.Package) error {
 	s := &scan{rootDir: rootDir, seen: map[pkg]bool{}, named: map[pkg]bool{}, distributions: map[string]bool{}}
@@ -266,6 +267,9 @@ func (s *scan) verdict(t subject, dependency string) string {
 // leftOut marks the languages of files the upload check dropped. Their names
 // are examples only, so more of them than examples can be anything.
 func (s *scan) leftOut(skipped []coverage.Skip) {
+	if skipped == nil {
+		s.blind = [langs]bool{true, true, true}
+	}
 	for _, k := range skipped {
 		if k.Tool != "" || (k.Reason != coverage.ExcludedDir && k.Reason != coverage.NotRegular && k.Reason != coverage.Duplicate) {
 			continue
