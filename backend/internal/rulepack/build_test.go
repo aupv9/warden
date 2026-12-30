@@ -135,10 +135,10 @@ func TestRulesKeepTheirMeaning(t *testing.T) {
 		"quoted id":         "rules:\n- id: \"x\"\n  languages: [go]\n  severity: ERROR\n  message: m\n  pattern: f()\n",
 		"CRLF":              "rules:\r\n- id: x\r\n  languages: [go]\r\n  severity: ERROR\r\n  message: m\r\n  pattern: |\r\n    a\r\n    b\r\n",
 		"no final newline":  "rules:\n- id: x\n  languages: [go]\n  severity: ERROR\n  message: m\n  pattern: |\n    a\n    b",
-		"blank-only lines":  "rules:\n- id: x\n  languages: [go]\n  severity: ERROR\n  message: m\n  pattern: |\n    a\n      \n    b\n      \n  metadata:\n    impact: HIGH\n",
+		"blank-only lines":  "rules:\n- id: x\n  languages: [go]\n  severity: ERROR\n  message: m\n  pattern: |\n    a\n      \n    b\n      \n  metadata:\n    impact: HIGH\n    likelihood: LOW\n    confidence: LOW\n",
 		"spaces at the end": "rules:\n- id: x\n  languages: [go]\n  severity: ERROR\n  message: m\n  pattern: |\n    a\n    ",
 		"keep":              "rules:\n- id: x\n  languages: [go]\n  severity: ERROR\n  message: m\n  pattern: |+\n    a\n\n\n",
-		"folded, comments":  "# c\nrules:\n# c\n- id: x # c\n  # c\n  languages: [go]\n  severity: ERROR\n  metadata:\n    # c\n    impact: LOW # c\n  message: >-\n    a\n    b\n\n    # not a comment\n  pattern: 'yes'\n# c\n",
+		"folded, comments":  "# c\nrules:\n# c\n- id: x # c\n  # c\n  languages: [go]\n  severity: ERROR\n  metadata:\n    # c\n    impact: LOW # c\n    likelihood: LOW\n    confidence: LOW\n  message: >-\n    a\n    b\n\n    # not a comment\n  pattern: 'yes'\n# c\n",
 		"yaml 1.1 scalars":  "rules:\n- id: x\n  languages: [go]\n  severity: ERROR\n  message: \"no\"\n  pattern: on\n  options: {a: yes, b: 0x1F, c: 1_000, d: ~}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -214,7 +214,7 @@ func TestHostileUpstreamRules(t *testing.T) {
 		"extract mode":          "rules:\n" + ruleYAML("x", "go", "mode: extract"),
 		"flow rules":            "rules: [{id: x, languages: [go], severity: ERROR, message: m, pattern: f()}]\n",
 		"flow rule":             "rules:\n  - {id: x, languages: [go], severity: ERROR, message: m, pattern: f()}\n",
-		"flow metadata":         "rules:\n" + ruleYAML("x", "go", "metadata: {impact: HIGH}"),
+		"flow metadata":         "rules:\n" + ruleYAML("x", "go", "metadata: {impact: HIGH, likelihood: LOW, confidence: LOW}"),
 		"rule not a mapping":    "rules:\n  - x\n",
 		"metadata not a map":    "rules:\n" + ruleYAML("x", "go", "metadata: [a]"),
 		"id is not on one line": "rules:\n  - id: \"x\\\n      y\"\n    languages: [go]\n    severity: ERROR\n    message: m\n    pattern: f()\n",

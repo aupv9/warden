@@ -28,7 +28,7 @@ var (
 	// The rule schema's own pattern. Opengrep refuses the whole config, not
 	// just the rule, when an id doesn't match it.
 	ruleIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	cweRe    = regexp.MustCompile(`^CWE-[0-9]+`)
+	cweRe    = regexp.MustCompile(`^CWE-0*([0-9]+)`)
 )
 
 // languages maps every language name Opengrep v1.30 accepts (`opengrep show
@@ -61,6 +61,7 @@ type rule struct {
 	id        string
 	langs     []string // canonical, sorted
 	severity  string
+	taint     bool
 	message   string
 	meta      map[string][]string // the metadata's scalars and lists of scalars
 	node      *yaml.Node
@@ -76,11 +77,12 @@ func (r *rule) metaOne(key string) string {
 	return ""
 }
 
+// cwes are the rule's CWE numbers, without leading zeros.
 func (r *rule) cwes() []string {
 	var out []string
 	for _, v := range r.meta["cwe"] {
-		if id := cweRe.FindString(v); id != "" {
-			out = append(out, id)
+		if m := cweRe.FindStringSubmatch(v); m != nil {
+			out = append(out, m[1])
 		}
 	}
 	return out
@@ -205,6 +207,7 @@ func parseRule(n *yaml.Node, lines []string, start, end int) (*rule, error) {
 	if err := checkMode(f); err != nil {
 		return r, err
 	}
+	r.taint = f["mode"] != nil && f["mode"].Value == "taint"
 	if m := f["metadata"]; m != nil {
 		if m.Kind != yaml.MappingNode {
 			return r, errors.New("metadata must be a mapping")

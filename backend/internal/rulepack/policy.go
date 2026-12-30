@@ -43,7 +43,7 @@ const (
 // redacted before it leaves the sandbox. Most say so in their metadata
 // (secretCWEs, technology "secrets"); these don't.
 var (
-	secretCWEs  = []string{"CWE-259", "CWE-321", "CWE-798"}
+	secretCWEs  = []string{"259", "321", "798"}
 	secretDirs  = []string{"generic/secrets/"}
 	hardcodedRe = regexp.MustCompile(`(?i)hard-?coded?.*(auth|cred|jwt|key|passphrase|passport|passw|secret|token)|(auth|cred|jwt|key|passw|secret|token).*hard-?coded?`)
 	secretRules = []string{

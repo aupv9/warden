@@ -14,12 +14,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/aupv9/warden/backend/internal/domain/severity"
 )
 
 // Limits of a rule tree. Upstream has about 3,900 files in the directories
@@ -63,7 +60,7 @@ type builder struct {
 	pack  Pack
 	items map[string][]item // by directory of the merged file
 	texts map[string]string // full id → the first rule's text, to see repeats
-	used  map[string]bool   // policy entries that matched
+	used  map[string]bool   // upstream's ids, to see stale policy entries
 }
 
 type item struct {
@@ -134,14 +131,14 @@ func (b *builder) upstream(dir string) error {
 			}
 			for i, r := range rules {
 				id := fullID(file, r.id)
+				b.used[id] = true
 				if bad[i] == nil {
 					if why := skipUpstream(file, id, r); why != "" {
 						b.pack.Dropped[why]++
-						b.used[id] = true
 						continue
 					}
 				}
-				if err := cmp.Or(bad[i], b.add(file, id, r)); err != nil {
+				if err := cmp.Or(bad[i], b.add(file, id, upstreamScore(id, r), r)); err != nil {
 					if errors.Is(err, errRepeated) {
 						b.pack.Dropped[repeatedRule]++
 						continue
@@ -155,11 +152,9 @@ func (b *builder) upstream(dir string) error {
 			return err
 		}
 	}
-	for _, m := range []map[string]string{checkovRules, noisyRules} {
-		for _, id := range sortedKeys(m) {
-			if !b.used[id] {
-				b.note("policy entry %s matches no rule: remove it", id)
-			}
+	for _, id := range slices.Concat(sortedKeys(checkovRules), sortedKeys(noisyRules), secretRules, mislabeledInjections) {
+		if !b.used[id] {
+			b.note("policy entry %s matches no rule: remove it", id)
 		}
 	}
 	return nil
@@ -207,7 +202,7 @@ func (b *builder) own(dir string) error {
 				err = errors.New("finds secrets: only Gitleaks may (its output alone is redacted)")
 			default:
 				seen[id] = file
-				err = b.add(file, id, r)
+				err = b.add(file, id, ruleScore(r), r)
 			}
 			if err != nil {
 				fail(file, fmt.Errorf("rule %q: %w", clip(r.id), err))
@@ -237,13 +232,9 @@ var errRepeated = errors.New("same rule twice")
 // id on purpose (csharp's ssrf: one file per HTTP client). Opengrep runs all of
 // them under the one id, merged or not, so they are all kept (dropping three of
 // the four would lose findings); only an exact repeat goes.
-func (b *builder) add(file, id string, r *rule) error {
+func (b *builder) add(file, id, score string, r *rule) error {
 	if len(id) > maxRuleID {
 		return fmt.Errorf("full id longer than %d characters", maxRuleID)
-	}
-	score := ""
-	if s, ok := severity.RuleScore(r.metaOne("impact"), r.metaOne("likelihood"), r.metaOne("confidence")); ok {
-		score = strconv.FormatFloat(s, 'f', 1, 64)
 	}
 	dir := mergedDir(file)
 	text, want, err := r.render(strings.TrimPrefix(id, strings.ReplaceAll(dir, "/", ".")+"."), score)
