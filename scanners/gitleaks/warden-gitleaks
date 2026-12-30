@@ -21,6 +21,10 @@
 #               to them as to Warden's rules.
 #   rules-only  the org's rules alone (rule tests: one draft rule on a snippet)
 #
+# Nothing in the upload can silence a finding: "gitleaks:allow" comments are
+# ignored in every mode (--ignore-gitleaks-allow), and so is a .gitleaksignore
+# (see scan_src).
+#
 # Every mode ends in warden-redact.
 #
 # Exit 3: the bundle's history is incomplete (a shallow clone's bundle, which
@@ -47,18 +51,37 @@ rules-only)
   ;;
 esac
 
-# Warden's config (and the org's rules) only; no ignore file or config from the upload.
+# Warden's config (and the org's rules) only; no ignore file, config or allow
+# comment from the upload.
 leaks() {
   gitleaks "$@" \
     --config "$config" \
-    --gitleaks-ignore-path /opt/warden/noignore \
+    --gitleaks-ignore-path /opt/warden/noignore --ignore-gitleaks-allow \
     --report-format sarif --report-path /tmp/raw.sarif \
     --exit-code 0 --no-banner --log-level warn
 }
 
+# scan_src scans /src under a random name. Besides --gitleaks-ignore-path,
+# Gitleaks always reads the .gitleaksignore at the root of what it scans, and no
+# flag turns that off. Its entries are fingerprints that start with the
+# file's path (path:rule:line, compared as a whole), so with a path nobody can
+# predict no entry matches. The trailing slash makes Gitleaks walk the
+# link's target. The report then gets the real path back: the name is 128
+# random bits, so sed can't touch anything else.
+#
+# The other modes don't need it: git scans read a repository made here, and
+# an image's files lie one level below the scanned directory.
+scan_src() {
+  name=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  [ ${#name} -eq 32 ] || { echo "warden-gitleaks: no random name" >&2; exit 2; }
+  ln -s /src "/tmp/$name"
+  leaks dir "/tmp/$name/"
+  sed -i "s|/tmp/$name/|/src/|g" /tmp/raw.sarif
+}
+
 case "${1:-}" in
 "")
-  leaks dir /src
+  scan_src
   ;;
 history)
   max=${2:-}
@@ -116,7 +139,7 @@ image)
   warden-layers -image /src/image.tar -dir /tmp/layers -max-bytes "$max" \
     -sarif /tmp/raw.sarif -report /out/layers.json -- \
     gitleaks dir --config "$config" --gitleaks-ignore-path /opt/warden/noignore \
-    --report-format sarif --exit-code 0 --no-banner --log-level warn
+    --ignore-gitleaks-allow --report-format sarif --exit-code 0 --no-banner --log-level warn
   ;;
 *)
   echo "warden-gitleaks: unknown mode" >&2
