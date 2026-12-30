@@ -1,0 +1,172 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type UserStore struct {
+	db   *sql.DB
+	gorm *gorm.DB
+}
+
+type User struct {
+	ID    int64
+	Email string
+	Name  string
+	Role  string
+}
+
+func (s *UserStore) writeRows(w http.ResponseWriter, rows *sql.Rows) {
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name); err != nil {
+			http.Error(w, "scan failed", http.StatusInternalServerError)
+			return
+		}
+		out = append(out, u)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// bench:begin sqli-1
+func (s *UserStore) FindByEmail(w http.ResponseWriter, r *http.Request) {
+	email := r.URL.Query().Get("email")
+	rows, err := s.db.Query("SELECT id, email, name FROM users WHERE email = '" + email + "'")
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	s.writeRows(w, rows)
+}
+
+// bench:end sqli-1
+
+// bench:begin sqli-2
+func (s *UserStore) FindByEmailExact(w http.ResponseWriter, r *http.Request) {
+	email := r.URL.Query().Get("email")
+	rows, err := s.db.QueryContext(r.Context(), "SELECT id, email, name FROM users WHERE email = $1", email)
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	s.writeRows(w, rows)
+}
+
+// bench:end sqli-2
+
+// bench:begin sqli-3
+func searchQuery(term, sort string) string {
+	q := "SELECT id, email, name FROM users"
+	if term != "" {
+		q += fmt.Sprintf(" WHERE name ILIKE '%%%s%%'", term)
+	}
+	return q + " ORDER BY " + sort
+}
+
+func (s *UserStore) Search(w http.ResponseWriter, r *http.Request) {
+	q := searchQuery(r.FormValue("q"), "name")
+	rows, err := s.db.QueryContext(r.Context(), q)
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	s.writeRows(w, rows)
+}
+
+// bench:end sqli-3
+
+// bench:begin sqli-4
+var sortColumns = map[string]string{"name": "name", "email": "email", "newest": "created_at DESC"}
+
+func (s *UserStore) List(w http.ResponseWriter, r *http.Request) {
+	order, ok := sortColumns[r.URL.Query().Get("sort")]
+	if !ok {
+		order = "name"
+	}
+	rows, err := s.db.QueryContext(r.Context(), "SELECT id, email, name FROM users ORDER BY "+order)
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	s.writeRows(w, rows)
+}
+
+// bench:end sqli-4
+
+// bench:begin sqli-5
+func (s *UserStore) ByTeam(w http.ResponseWriter, r *http.Request) {
+	teamID, err := strconv.ParseInt(r.URL.Query().Get("team"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad team id", http.StatusBadRequest)
+		return
+	}
+	rows, err := s.db.Query(fmt.Sprintf("SELECT id, email, name FROM users WHERE team_id = %d", teamID))
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	s.writeRows(w, rows)
+}
+
+// bench:end sqli-5
+
+// bench:begin sqli-6
+func (s *UserStore) GinListByRole(c *gin.Context) {
+	var users []User
+	role := c.Query("role")
+	if err := s.gorm.Where(fmt.Sprintf("role = '%s'", role)).Find(&users).Error; err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	c.JSON(http.StatusOK, users)
+}
+
+// bench:end sqli-6
+
+// bench:begin sqli-7
+func (s *UserStore) GinListByRoleBound(c *gin.Context) {
+	var users []User
+	if err := s.gorm.Where("role = ?", c.Query("role")).Find(&users).Error; err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	c.JSON(http.StatusOK, users)
+}
+
+// bench:end sqli-7
+
+// bench:begin sqli-8
+func placeholders(n int) string {
+	marks := make([]string, n)
+	for i := range marks {
+		marks[i] = "$" + strconv.Itoa(i+1)
+	}
+	return strings.Join(marks, ", ")
+}
+
+func (s *UserStore) ByIDs(w http.ResponseWriter, r *http.Request) {
+	ids := strings.Split(r.URL.Query().Get("ids"), ",")
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := s.db.Query("SELECT id, email, name FROM users WHERE id IN ("+placeholders(len(ids))+")", args...)
+	if err != nil {
+		http.Error(w, "query failed", http.StatusInternalServerError)
+		return
+	}
+	s.writeRows(w, rows)
+}
+
+// bench:end sqli-8

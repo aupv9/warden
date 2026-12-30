@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: sync-mirror.sh [intel]   ("intel" refreshes only the KEV/EPSS/OSV feeds)
+# Usage: sync-mirror.sh [intel|rules]   ("intel" refreshes only the KEV/EPSS/OSV
+# feeds; "rules" only the Opengrep rules and the Gitleaks config, for scripts/bench.sh)
 # WARDEN_MIRROR_SKIP_TRIVY=1 skips the Trivy DB (the one step that needs
 # Docker), for a caller that fetches it itself: the Helm chart's mirror
 # CronJob runs the pinned Trivy image as an init container for it.
@@ -10,8 +11,9 @@ MIRROR="${MIRROR:-$ROOT/.cache/mirror}"
 LOCK="$ROOT/scanners/images.lock.json"
 lock() { jq -er ".$1" "$LOCK"; }
 ONLY="${1:-}"
-case "$ONLY" in ""|intel) ;; *) echo "usage: $0 [intel]" >&2; exit 2 ;; esac
+case "$ONLY" in ""|intel|rules) ;; *) echo "usage: $0 [intel|rules]" >&2; exit 2 ;; esac
 SKIP_TRIVY="${WARDEN_MIRROR_SKIP_TRIVY:-0}"
+[ "$ONLY" != rules ] || SKIP_TRIVY=1
 case "$SKIP_TRIVY" in 0|1) ;; *) echo "WARDEN_MIRROR_SKIP_TRIVY must be 0 or 1" >&2; exit 2 ;; esac
 
 KEV_URL="${WARDEN_KEV_URL:-https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json}"
@@ -29,12 +31,12 @@ OSV_ECOSYSTEMS="${WARDEN_OSV_ECOSYSTEMS:-npm PyPI Go Maven crates.io RubyGems Nu
 mkdir -p "$MIRROR"/{trivy,opengrep,gitleaks,checkov,intel,intel/osv}
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
-if [ -z "$ONLY" ]; then
+if [ "$ONLY" != intel ]; then
 RULES_REPO="$(lock opengrep.rules.repo)"
 RULES_COMMIT="$(lock opengrep.rules.commit)"
 
 if [ "$SKIP_TRIVY" = 1 ]; then
-  echo "==> Trivy DB: skipped (WARDEN_MIRROR_SKIP_TRIVY=1)"
+  echo "==> Trivy DB: skipped"
 else
   echo "==> Trivy DB"
   TRIVY_IMAGE="$(lock trivy.upstream)"
@@ -57,6 +59,11 @@ cp "$ROOT"/rules/opengrep/*.yml "$MIRROR/opengrep/rules/"
 
 echo "==> gitleaks config"
 cp "$ROOT/scanners/gitleaks/gitleaks.toml" "$MIRROR/gitleaks/gitleaks.toml"
+fi
+if [ "$ONLY" = rules ]; then
+  chmod -R a+rX "$MIRROR"
+  echo "rules ready at $MIRROR"
+  exit 0
 fi
 
 # Exploit intelligence, loaded by the worker's load_vuln_intel job. Each feed is

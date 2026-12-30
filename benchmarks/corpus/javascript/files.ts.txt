@@ -1,0 +1,189 @@
+import { Router, Request, Response } from 'express';
+import axios from 'axios';
+import escapeHtml from 'escape-html';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const UPLOADS = '/var/lib/app/uploads';
+const router = Router();
+
+// bench:begin pathtraver-1
+router.get('/files', (req: Request, res: Response) => {
+  const file = path.join(UPLOADS, req.query.name as string);
+  fs.readFile(file, (err, data) => {
+    if (err) return res.sendStatus(404);
+    res.type('application/octet-stream').send(data);
+  });
+});
+// bench:end pathtraver-1
+
+// bench:begin pathtraver-2
+router.get('/files/named', (req: Request, res: Response) => {
+  const file = path.join(UPLOADS, path.basename(req.query.name as string));
+  fs.readFile(file, (err, data) => {
+    if (err) return res.sendStatus(404);
+    res.type('application/octet-stream').send(data);
+  });
+});
+// bench:end pathtraver-2
+
+// bench:begin pathtraver-3
+function readTemplate(name: string): string {
+  return fs.readFileSync(`${__dirname}/templates/${name}`, 'utf8');
+}
+
+router.get('/templates', (req: Request, res: Response) => {
+  res.type('text/plain').send(readTemplate(String(req.query.name)));
+});
+// bench:end pathtraver-3
+
+// bench:begin pathtraver-4
+function insideUploads(name: string): string | null {
+  const full = path.resolve(UPLOADS, name);
+  return full.startsWith(UPLOADS + path.sep) ? full : null;
+}
+
+router.get('/files/checked', (req: Request, res: Response) => {
+  const file = insideUploads(String(req.query.name));
+  if (file === null) return res.sendStatus(404);
+  res.type('application/octet-stream').send(fs.readFileSync(file));
+});
+// bench:end pathtraver-4
+
+// bench:begin ssrf-1
+router.post('/preview', async (req: Request, res: Response) => {
+  const page = await axios.get(req.body.url);
+  res.json({ status: page.status });
+});
+// bench:end ssrf-1
+
+// bench:begin ssrf-2
+const PREVIEW_HOSTS = new Set(['blog.example.com', 'docs.example.com']);
+
+router.post('/preview/trusted', async (req: Request, res: Response) => {
+  const target = new URL(req.body.url);
+  if (target.protocol !== 'https:' || !PREVIEW_HOSTS.has(target.host)) {
+    return res.sendStatus(400);
+  }
+  const page = await axios.get(target.toString(), { maxRedirects: 0 });
+  res.json({ status: page.status });
+});
+// bench:end ssrf-2
+
+// bench:begin ssrf-3
+async function notify(url: string, event: string): Promise<number> {
+  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ event }) });
+  return r.status;
+}
+
+router.post('/webhooks/test', async (req: Request, res: Response) => {
+  res.json({ status: await notify(req.body.callback, 'ping') });
+});
+// bench:end ssrf-3
+
+// bench:begin ssrf-4
+router.get('/rates', async (req: Request, res: Response) => {
+  const r = await axios.get('https://rates.example.com/latest', { params: { currency: req.query.currency } });
+  res.json(r.data);
+});
+// bench:end ssrf-4
+
+// bench:begin xss-1
+router.get('/hello', (req: Request, res: Response) => {
+  res.send(`<h1>Hello ${req.query.name}</h1>`);
+});
+// bench:end xss-1
+
+// bench:begin xss-2
+router.get('/hello/escaped', (req: Request, res: Response) => {
+  res.send(`<h1>Hello ${escapeHtml(String(req.query.name))}</h1>`);
+});
+// bench:end xss-2
+
+// bench:begin xss-3
+function errorPage(message: string): string {
+  return '<html><body><p class="error">' + message + '</p></body></html>';
+}
+
+router.get('/error', (req: Request, res: Response) => {
+  res.status(400).send(errorPage(req.query.message as string));
+});
+// bench:end xss-3
+
+// bench:begin xss-4
+router.get('/echo', (req: Request, res: Response) => {
+  res.json({ message: req.query.message });
+});
+// bench:end xss-4
+
+// bench:begin redirect-1
+router.get('/login/done', (req: Request, res: Response) => {
+  res.redirect(req.query.next as string);
+});
+// bench:end redirect-1
+
+// bench:begin redirect-2
+router.get('/logout/done', (req: Request, res: Response) => {
+  const targets: Record<string, string> = { home: '/', docs: '/docs' };
+  res.redirect(targets[String(req.query.next)] ?? '/');
+});
+// bench:end redirect-2
+
+// bench:begin redirect-3
+function returnTo(req: Request): string {
+  return (req.query.return_to as string) || '/dashboard';
+}
+
+router.post('/checkout/done', (req: Request, res: Response) => {
+  res.redirect(303, returnTo(req));
+});
+// bench:end redirect-3
+
+// bench:begin redirect-4
+router.get('/o/:id', (req: Request, res: Response) => {
+  res.redirect(`/orders/${encodeURIComponent(req.params.id)}`);
+});
+// bench:end redirect-4
+
+// bench:begin hash-1
+export function hashPassword(password: string): string {
+  return crypto.createHash('md5').update(password).digest('hex');
+}
+// bench:end hash-1
+
+// bench:begin hash-2
+export function derivePassword(password: string, salt: Buffer): Buffer {
+  return crypto.scryptSync(password, salt, 64);
+}
+// bench:end hash-2
+
+// bench:begin crypto-1
+export function sealLegacy(key: Buffer, data: string): string {
+  const cipher = crypto.createCipheriv('des-ede3-ecb', key, null);
+  return cipher.update(data, 'utf8', 'hex') + cipher.final('hex');
+}
+// bench:end crypto-1
+
+// bench:begin crypto-2
+export function seal(key: Buffer, data: string): Buffer {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const body = Buffer.concat([cipher.update(data, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]);
+}
+// bench:end crypto-2
+
+// bench:begin weakrand-1
+export function resetToken(): string {
+  return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+// bench:end weakrand-1
+
+// bench:begin weakrand-2
+export function sessionToken(): string {
+  return crypto.randomBytes(32).toString('base64url');
+}
+// bench:end weakrand-2
+
+export default router;

@@ -1,0 +1,49 @@
+using System.IO;
+using Microsoft.Data.SqlClient;
+
+namespace Shop.Services
+{
+    public class InvoiceService
+    {
+        private readonly string _connectionString;
+
+        public InvoiceService(string connectionString)
+        {
+            _connectionString = connectionString;
+        }
+
+        // bench:begin x-sqli-1
+        public int CountByCustomer(string customer)
+        {
+            using var conn = new SqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new SqlCommand($"SELECT COUNT(*) FROM Invoices WHERE Customer = '{customer}'", conn);
+            return (int)cmd.ExecuteScalar();
+        }
+        // bench:end x-sqli-1
+
+        // bench:begin x-sqli-2
+        public int CountByState(string state)
+        {
+            using var conn = new SqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new SqlCommand($"SELECT COUNT(*) FROM Invoices WHERE State = '{state}'", conn);
+            return (int)cmd.ExecuteScalar();
+        }
+        // bench:end x-sqli-2
+
+        // bench:begin x-pathtraver-1
+        public byte[] Read(string name)
+        {
+            return File.ReadAllBytes(Path.Combine("/srv/invoices", name));
+        }
+        // bench:end x-pathtraver-1
+
+        // bench:begin x-pathtraver-2
+        public byte[] ReadDocument(string name)
+        {
+            return File.ReadAllBytes(Path.Combine("/srv/documents", name));
+        }
+        // bench:end x-pathtraver-2
+    }
+}

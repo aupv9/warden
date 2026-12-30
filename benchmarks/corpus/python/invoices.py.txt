@@ -1,0 +1,35 @@
+from flask import Blueprint, jsonify, request
+
+from .invoice_store import count_by_customer, count_by_state, print_invoice, print_on
+
+bp = Blueprint("invoices", __name__)
+
+
+# bench:begin x-sqli-1
+@bp.route("/invoices/count")
+def by_customer():
+    return jsonify(count=count_by_customer(request.args["customer"]))
+# bench:end x-sqli-1
+
+
+# bench:begin x-sqli-2
+@bp.route("/invoices/overdue")
+def overdue():
+    return jsonify(count=count_by_state("overdue"))
+# bench:end x-sqli-2
+
+
+# bench:begin x-cmdi-1
+@bp.route("/invoices/print", methods=["POST"])
+def do_print():
+    print_invoice(request.form["queue"])
+    return "", 202
+# bench:end x-cmdi-1
+
+
+# bench:begin x-cmdi-2
+@bp.route("/invoices/print-front-desk", methods=["POST"])
+def print_front_desk():
+    print_on("front-desk")
+    return "", 202
+# bench:end x-cmdi-2

@@ -1,0 +1,49 @@
+require "bcrypt"
+require "digest"
+require "openssl"
+require "securerandom"
+
+class Token
+  # bench:begin hash-1
+  def self.digest_password(password)
+    Digest::MD5.hexdigest(password)
+  end
+  # bench:end hash-1
+
+  # bench:begin hash-2
+  def self.hash_password(password)
+    BCrypt::Password.create(password, cost: 12)
+  end
+  # bench:end hash-2
+
+  # bench:begin crypto-1
+  def self.seal_legacy(key, data)
+    cipher = OpenSSL::Cipher.new("des-ede3-cbc").encrypt
+    cipher.key = key
+    iv = cipher.random_iv
+    iv + cipher.update(data) + cipher.final
+  end
+  # bench:end crypto-1
+
+  # bench:begin crypto-2
+  def self.seal(key, data)
+    cipher = OpenSSL::Cipher.new("aes-256-gcm").encrypt
+    cipher.key = key
+    iv = cipher.random_iv
+    body = cipher.update(data) + cipher.final
+    iv + cipher.auth_tag + body
+  end
+  # bench:end crypto-2
+
+  # bench:begin weakrand-1
+  def self.reset_code
+    Array.new(20) { rand(36).to_s(36) }.join
+  end
+  # bench:end weakrand-1
+
+  # bench:begin weakrand-2
+  def self.session_id
+    SecureRandom.urlsafe_base64(32)
+  end
+  # bench:end weakrand-2
+end

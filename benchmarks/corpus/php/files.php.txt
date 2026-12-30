@@ -1,0 +1,98 @@
+<?php
+
+const DOC_ROOT = '/var/www/storage/docs';
+
+// bench:begin pathtraver-1
+function download()
+{
+    $file = $_GET['file'];
+    header('Content-Type: application/octet-stream');
+    readfile(DOC_ROOT . '/' . $file);
+}
+// bench:end pathtraver-1
+
+// bench:begin pathtraver-2
+function download_named()
+{
+    $file = basename($_GET['file']);
+    header('Content-Type: application/octet-stream');
+    readfile(DOC_ROOT . '/' . $file);
+}
+// bench:end pathtraver-2
+
+// bench:begin pathtraver-3
+function template_path($name)
+{
+    return __DIR__ . '/templates/' . $name;
+}
+
+function show_template()
+{
+    header('Content-Type: text/plain');
+    echo file_get_contents(template_path($_GET['template']));
+}
+// bench:end pathtraver-3
+
+// bench:begin pathtraver-4
+function resolve_doc($name)
+{
+    $path = realpath(DOC_ROOT . '/' . $name);
+    if ($path === false || strpos($path, DOC_ROOT . '/') !== 0) {
+        http_response_code(404);
+        exit;
+    }
+    return $path;
+}
+
+function show_doc()
+{
+    header('Content-Type: application/pdf');
+    readfile(resolve_doc($_GET['doc']));
+}
+// bench:end pathtraver-4
+
+// bench:begin ssrf-1
+function import_from_url()
+{
+    $ch = curl_init($_POST['url']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    $body = curl_exec($ch);
+    curl_close($ch);
+    return json_decode($body, true);
+}
+// bench:end ssrf-1
+
+// bench:begin ssrf-2
+function import_from_partner()
+{
+    $hosts = ['eu' => 'https://eu.partner.example.com/feed', 'us' => 'https://us.partner.example.com/feed'];
+    $ch = curl_init($hosts[$_POST['region'] ?? 'eu'] ?? $hosts['eu']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    $body = curl_exec($ch);
+    curl_close($ch);
+    return json_decode($body, true);
+}
+// bench:end ssrf-2
+
+// bench:begin ssrf-3
+function fetch_remote($url)
+{
+    $ctx = stream_context_create(['http' => ['timeout' => 5]]);
+    return file_get_contents($url, false, $ctx);
+}
+
+function preview_link()
+{
+    $html = fetch_remote($_GET['link']);
+    preg_match('/<title>(.*?)<\/title>/s', $html, $m);
+    return htmlspecialchars($m[1] ?? '');
+}
+// bench:end ssrf-3
+
+// bench:begin ssrf-4
+function weather()
+{
+    $url = 'https://api.weather.example.com/v1/now?city=' . urlencode($_GET['city']);
+    return json_decode(file_get_contents($url), true);
+}
+// bench:end ssrf-4
