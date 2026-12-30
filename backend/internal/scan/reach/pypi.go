@@ -6,8 +6,8 @@ import (
 )
 
 // pythonNames: the modules a PyPI package installs, where they aren't its name
-// with underscores. Read from the packages' wheels; pycrypto, web2py's and
-// python-ldap's (no wheel) from their documentation.
+// with underscores. Read from the packages' wheels (pycrypto's, python-ldap's
+// and ansible's from their source archives), not from memory.
 var pythonNames = map[string][]string{
 	"ansible": {"ansible", "ansible_collections"}, "ansible-core": {"ansible"}, "attrs": {"attr", "attrs"},
 	"azure-identity": {"azure.identity"}, "azure-storage-blob": {"azure.storage.blob"},
@@ -23,7 +23,7 @@ var pythonNames = map[string][]string{
 	"pycrypto": {"Crypto"}, "pycryptodome": {"Crypto"}, "pycryptodomex": {"Cryptodome"}, "pyinstaller": {"PyInstaller"}, "pyjwt": {"jwt"},
 	"pyload-ng": {"pyload"}, "pymongo": {"pymongo", "bson", "gridfs"}, "pynacl": {"nacl"}, "pyopenssl": {"OpenSSL"}, "pypdf2": {"PyPDF2"},
 	"pysaml2": {"saml2"}, "python-dateutil": {"dateutil"}, "python-docx": {"docx"}, "python-dotenv": {"dotenv"}, "python-jose": {"jose"},
-	"python-ldap": {"ldap", "ldif", "ldapurl"}, "python-multipart": {"multipart", "python_multipart"}, "python3-saml": {"onelogin"},
+	"python-ldap": {"ldap", "ldif", "ldapurl", "slapdtest"}, "python-multipart": {"multipart", "python_multipart"}, "python3-saml": {"onelogin"},
 	"pyyaml": {"yaml", "_yaml"}, "pyzmq": {"zmq"}, "restrictedpython": {"RestrictedPython"}, "scikit-learn": {"sklearn"},
 	"setuptools": {"setuptools", "pkg_resources", "_distutils_hack"}, "snowflake-connector-python": {"snowflake.connector"},
 	"strawberry-graphql": {"strawberry"}, "sympy": {"sympy", "isympy"}, "websocket-client": {"websocket"}, "zope-interface": {"zope.interface"},
