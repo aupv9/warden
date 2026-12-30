@@ -1,0 +1,199 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Threading.Tasks;
+using Dapper;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Shop.Controllers
+{
+    [ApiController]
+    [Route("api/users")]
+    public class UsersController : ControllerBase
+    {
+        private readonly string _connectionString;
+        private readonly ShopContext _db;
+
+        public UsersController(string connectionString, ShopContext db)
+        {
+            _connectionString = connectionString;
+            _db = db;
+        }
+
+        // bench:begin sqli-1
+        [HttpGet("by-name")]
+        public IActionResult ByName(string name)
+        {
+            using var conn = new SqlConnection(_connectionString);
+            conn.Open();
+            var cmd = new SqlCommand("SELECT Id, Name FROM Users WHERE Name = '" + name + "'", conn);
+            using var reader = cmd.ExecuteReader();
+            return Ok(ReadUsers(reader));
+        }
+        // bench:end sqli-1
+
+        // bench:begin sqli-2
+        [HttpGet("by-name-bound")]
+        public IActionResult ByNameBound(string name)
+        {
+            using var conn = new SqlConnection(_connectionString);
+            conn.Open();
+            var cmd = new SqlCommand("SELECT Id, Name FROM Users WHERE Name = @name", conn);
+            cmd.Parameters.AddWithValue("@name", name);
+            using var reader = cmd.ExecuteReader();
+            return Ok(ReadUsers(reader));
+        }
+        // bench:end sqli-2
+
+        // bench:begin sqli-3
+        [HttpGet("by-city")]
+        public async Task<IActionResult> ByCity([FromQuery] string city)
+        {
+            var users = await _db.Users.FromSqlRaw($"SELECT * FROM Users WHERE City = '{city}'").ToListAsync();
+            return Ok(users);
+        }
+        // bench:end sqli-3
+
+        // bench:begin sqli-4
+        [HttpGet("by-city-interpolated")]
+        public async Task<IActionResult> ByCityInterpolated([FromQuery] string city)
+        {
+            var users = await _db.Users.FromSqlInterpolated($"SELECT * FROM Users WHERE City = {city}").ToListAsync();
+            return Ok(users);
+        }
+        // bench:end sqli-4
+
+        // bench:begin sqli-5
+        private static string BuildSearch(string term)
+        {
+            return string.Format("SELECT Id, Name FROM Users WHERE Name LIKE '%{0}%'", term);
+        }
+
+        [HttpGet("search")]
+        public IActionResult Search([FromQuery] string q)
+        {
+            using var conn = new SqlConnection(_connectionString);
+            return Ok(conn.Query<User>(BuildSearch(q)));
+        }
+        // bench:end sqli-5
+
+        // bench:begin sqli-6
+        [HttpGet("sorted")]
+        public IActionResult Sorted([FromQuery] string sort)
+        {
+            var column = sort switch
+            {
+                "name" => "Name",
+                "created" => "CreatedAt",
+                _ => "Id",
+            };
+            using var conn = new SqlConnection(_connectionString);
+            return Ok(conn.Query<User>("SELECT Id, Name FROM Users ORDER BY " + column));
+        }
+        // bench:end sqli-6
+
+        // bench:begin sqli-7
+        [HttpGet("team/{teamId}")]
+        public IActionResult Team(int teamId)
+        {
+            using var conn = new SqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new SqlCommand("SELECT Id, Name FROM Users WHERE TeamId = " + teamId, conn);
+            using var reader = cmd.ExecuteReader();
+            return Ok(ReadUsers(reader));
+        }
+        // bench:end sqli-7
+
+        // bench:begin xss-1
+        [HttpGet("welcome")]
+        public ContentResult Welcome([FromQuery] string name)
+        {
+            return Content("<h1>Welcome " + name + "</h1>", "text/html");
+        }
+        // bench:end xss-1
+
+        // bench:begin xss-2
+        [HttpGet("welcome-encoded")]
+        public ContentResult WelcomeEncoded([FromQuery] string name)
+        {
+            return Content("<h1>Welcome " + WebUtility.HtmlEncode(name) + "</h1>", "text/html");
+        }
+        // bench:end xss-2
+
+        // bench:begin xss-3
+        private static string ErrorPage(string message)
+        {
+            return $"<html><body><p class=\"error\">{message}</p></body></html>";
+        }
+
+        [HttpGet("error")]
+        public async Task Error()
+        {
+            Response.ContentType = "text/html";
+            await Response.WriteAsync(ErrorPage(Request.Query["message"]));
+        }
+        // bench:end xss-3
+
+        // bench:begin xss-4
+        [HttpGet("echo")]
+        public IActionResult Echo([FromQuery] string message)
+        {
+            return new JsonResult(new { message });
+        }
+        // bench:end xss-4
+
+        // bench:begin redirect-1
+        [HttpGet("login-done")]
+        public IActionResult LoginDone(string returnUrl)
+        {
+            return Redirect(returnUrl);
+        }
+        // bench:end redirect-1
+
+        // bench:begin redirect-2
+        [HttpGet("login-done-local")]
+        public IActionResult LoginDoneLocal(string returnUrl)
+        {
+            if (Url.IsLocalUrl(returnUrl))
+            {
+                return Redirect(returnUrl);
+            }
+            return Redirect("/");
+        }
+        // bench:end redirect-2
+
+        // bench:begin redirect-3
+        private string ReturnTarget()
+        {
+            var target = Request.Query["return_to"].ToString();
+            return string.IsNullOrEmpty(target) ? "/dashboard" : target;
+        }
+
+        [HttpPost("checkout-done")]
+        public void CheckoutDone()
+        {
+            Response.Redirect(ReturnTarget());
+        }
+        // bench:end redirect-3
+
+        // bench:begin redirect-4
+        [HttpGet("logout-done")]
+        public IActionResult LogoutDone(string returnUrl)
+        {
+            return LocalRedirect(returnUrl ?? "/");
+        }
+        // bench:end redirect-4
+
+        private static List<string> ReadUsers(SqlDataReader reader)
+        {
+            var names = new List<string>();
+            while (reader.Read())
+            {
+                names.Add(reader.GetString(1));
+            }
+            return names;
+        }
+    }
+}

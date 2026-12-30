@@ -1,0 +1,113 @@
+const express = require('express');
+const { exec, execFile, execSync } = require('child_process');
+const vm = require('vm');
+const net = require('net');
+const serialize = require('node-serialize');
+const libxmljs = require('libxmljs');
+
+const router = express.Router();
+
+// bench:begin cmdi-1
+router.get('/ping', (req, res) => {
+  exec(`ping -c 3 ${req.query.host}`, (err, stdout) => {
+    res.type('text/plain').send(err ? 'failed' : stdout);
+  });
+});
+// bench:end cmdi-1
+
+// bench:begin cmdi-2
+router.get('/ping-address', (req, res) => {
+  if (net.isIP(String(req.query.host)) === 0) return res.sendStatus(400);
+  execFile('ping', ['-c', '3', String(req.query.host)], (err, stdout) => {
+    res.type('text/plain').send(err ? 'failed' : stdout);
+  });
+});
+// bench:end cmdi-2
+
+// bench:begin cmdi-3
+function gitLog(branch) {
+  return execSync('git log --oneline -20 ' + branch, { cwd: '/srv/repo' }).toString();
+}
+
+router.get('/log', (req, res) => {
+  res.type('text/plain').send(gitLog(req.query.branch));
+});
+// bench:end cmdi-3
+
+// bench:begin cmdi-4
+router.get('/service', (req, res) => {
+  const unit = { web: 'nginx', queue: 'redis' }[req.query.name] === 'nginx' ? 'nginx' : 'redis';
+  exec(`systemctl status ${unit}`, (err, stdout) => {
+    res.type('text/plain').send(stdout);
+  });
+});
+// bench:end cmdi-4
+
+// bench:begin codeinj-1
+router.post('/calculate', (req, res) => {
+  const result = eval(req.body.expression);
+  res.json({ result });
+});
+// bench:end codeinj-1
+
+// bench:begin codeinj-2
+router.post('/sum', (req, res) => {
+  const values = JSON.parse(req.body.values);
+  res.json({ result: values.map(Number).reduce((a, b) => a + b, 0) });
+});
+// bench:end codeinj-2
+
+// bench:begin codeinj-3
+function compileRule(source) {
+  return new Function('order', `return ${source}`);
+}
+
+router.post('/rules/test', (req, res) => {
+  const rule = compileRule(req.body.rule);
+  res.json({ match: Boolean(rule({ total: 100 })) });
+});
+// bench:end codeinj-3
+
+// bench:begin codeinj-4
+router.post('/scripts', (req, res) => {
+  const out = vm.runInNewContext(req.body.script, { input: 1 });
+  res.json({ out });
+});
+// bench:end codeinj-4
+
+// bench:begin codeinj-5
+router.get('/scripts/health', (req, res) => {
+  const out = vm.runInNewContext('input + 1', { input: Number(req.query.n) });
+  res.json({ out });
+});
+// bench:end codeinj-5
+
+// bench:begin deser-1
+router.get('/session', (req, res) => {
+  const session = serialize.unserialize(Buffer.from(req.cookies.session, 'base64').toString());
+  res.json({ user: session.user });
+});
+// bench:end deser-1
+
+// bench:begin deser-2
+router.get('/session/json', (req, res) => {
+  const session = JSON.parse(Buffer.from(req.cookies.session, 'base64').toString());
+  res.json({ user: session.user });
+});
+// bench:end deser-2
+
+// bench:begin xxe-1
+router.post('/import', express.text({ type: '*/xml' }), (req, res) => {
+  const doc = libxmljs.parseXml(req.body, { noent: true, dtdload: true });
+  res.json({ items: doc.find('//item').length });
+});
+// bench:end xxe-1
+
+// bench:begin xxe-2
+router.post('/import/plain', express.text({ type: '*/xml' }), (req, res) => {
+  const doc = libxmljs.parseXml(req.body, { noent: false, nonet: true });
+  res.json({ items: doc.find('//item').length });
+});
+// bench:end xxe-2
+
+module.exports = router;

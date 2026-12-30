@@ -1,0 +1,48 @@
+using Microsoft.AspNetCore.Mvc;
+using Shop.Services;
+
+namespace Shop.Controllers
+{
+    [Route("api/invoices")]
+    public class InvoicesController : ControllerBase
+    {
+        private readonly InvoiceService _invoices;
+
+        public InvoicesController(InvoiceService invoices)
+        {
+            _invoices = invoices;
+        }
+
+        // bench:begin x-sqli-1
+        [HttpGet("customer")]
+        public IActionResult ByCustomer([FromQuery] string customer)
+        {
+            return Ok(_invoices.CountByCustomer(customer));
+        }
+        // bench:end x-sqli-1
+
+        // bench:begin x-sqli-2
+        [HttpGet("overdue")]
+        public IActionResult Overdue()
+        {
+            return Ok(_invoices.CountByState("overdue"));
+        }
+        // bench:end x-sqli-2
+
+        // bench:begin x-pathtraver-1
+        [HttpGet("pdf")]
+        public IActionResult Pdf([FromQuery] string name)
+        {
+            return File(_invoices.Read(name), "application/pdf");
+        }
+        // bench:end x-pathtraver-1
+
+        // bench:begin x-pathtraver-2
+        [HttpGet("terms")]
+        public IActionResult Terms()
+        {
+            return File(_invoices.ReadDocument("terms.pdf"), "application/pdf");
+        }
+        // bench:end x-pathtraver-2
+    }
+}

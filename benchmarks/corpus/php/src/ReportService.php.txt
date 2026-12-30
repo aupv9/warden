@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Service;
+
+class ReportService
+{
+    private \PDO $pdo;
+
+    public function __construct(\PDO $pdo)
+    {
+        $this->pdo = $pdo;
+    }
+
+    // bench:begin x-sqli-1
+    public function findByOwner(string $owner): array
+    {
+        return $this->pdo->query("SELECT * FROM reports WHERE owner = '" . $owner . "'")->fetchAll();
+    }
+    // bench:end x-sqli-1
+
+    // bench:begin x-sqli-2
+    public function findByStatus(string $status): array
+    {
+        return $this->pdo->query("SELECT * FROM reports WHERE status = '" . $status . "'")->fetchAll();
+    }
+    // bench:end x-sqli-2
+
+    // bench:begin x-cmdi-1
+    public function render(string $format): string
+    {
+        return (string) shell_exec('/usr/local/bin/report --format ' . $format);
+    }
+    // bench:end x-cmdi-1
+
+    // bench:begin x-cmdi-2
+    public function renderTo(string $format): string
+    {
+        return (string) shell_exec('/usr/local/bin/report --format ' . $format);
+    }
+    // bench:end x-cmdi-2
+}

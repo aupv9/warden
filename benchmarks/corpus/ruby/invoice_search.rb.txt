@@ -1,0 +1,27 @@
+class InvoiceSearch
+  # bench:begin x-sqli-1
+  def by_customer(name)
+    Invoice.where("customer_name = '#{name}'").limit(100)
+  end
+  # bench:end x-sqli-1
+
+  # bench:begin x-sqli-2
+  def by_state(state)
+    Invoice.where("state = '#{state}'").limit(100)
+  end
+  # bench:end x-sqli-2
+end
+
+class InvoicePrinter
+  # bench:begin x-cmdi-1
+  def self.print(printer)
+    system("lp -d #{printer} /srv/invoices/latest.pdf")
+  end
+  # bench:end x-cmdi-1
+
+  # bench:begin x-cmdi-2
+  def self.print_on(printer)
+    system("lp -d #{printer} /srv/invoices/latest.pdf")
+  end
+  # bench:end x-cmdi-2
+end

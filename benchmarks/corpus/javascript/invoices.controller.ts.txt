@@ -1,0 +1,28 @@
+import { Request, Response } from 'express';
+import { InvoiceService } from './invoices.service';
+
+const service = new InvoiceService();
+
+// bench:begin x-sqli-1
+export async function listByCustomer(req: Request, res: Response) {
+  res.json(await service.findByCustomer(req.query.customer as string));
+}
+// bench:end x-sqli-1
+
+// bench:begin x-sqli-2
+export async function listOverdue(_req: Request, res: Response) {
+  res.json(await service.findByState('overdue'));
+}
+// bench:end x-sqli-2
+
+// bench:begin x-ssrf-1
+export async function verifyCallback(req: Request, res: Response) {
+  res.json({ ok: await service.probe(req.body.callback) });
+}
+// bench:end x-ssrf-1
+
+// bench:begin x-ssrf-2
+export async function verifyGateway(_req: Request, res: Response) {
+  res.json({ ok: await service.probeGateway('https://gateway.example.com/health') });
+}
+// bench:end x-ssrf-2

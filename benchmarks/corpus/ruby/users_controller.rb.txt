@@ -1,0 +1,107 @@
+class UsersController < ApplicationController
+  before_action :authenticate_user!
+
+  # bench:begin sqli-1
+  def index
+    @users = User.where("name LIKE '%#{params[:q]}%'")
+    render :index
+  end
+  # bench:end sqli-1
+
+  # bench:begin sqli-2
+  def search
+    @users = User.where("name LIKE ?", "%#{User.sanitize_sql_like(params[:q].to_s)}%")
+    render :index
+  end
+  # bench:end sqli-2
+
+  # bench:begin sqli-3
+  def by_email
+    row = ActiveRecord::Base.connection.execute("SELECT * FROM users WHERE email = '" + params[:email] + "'")
+    render json: row.to_a
+  end
+  # bench:end sqli-3
+
+  # bench:begin sqli-4
+  def by_team
+    team = Integer(params[:team_id])
+    render json: User.where("team_id = #{team}")
+  end
+  # bench:end sqli-4
+
+  # bench:begin sqli-5
+  def sorted
+    render json: User.order(sort_clause(params[:sort], params[:dir]))
+  end
+
+  def sort_clause(column, direction)
+    Arel.sql("#{column} #{direction}")
+  end
+  # bench:end sqli-5
+
+  # bench:begin sqli-6
+  SORTABLE = %w[name email created_at].freeze
+
+  def listed
+    column = SORTABLE.include?(params[:sort]) ? params[:sort] : "name"
+    direction = params[:dir] == "desc" ? "DESC" : "ASC"
+    render json: User.order(Arel.sql("#{column} #{direction}"))
+  end
+  # bench:end sqli-6
+
+  # bench:begin xss-1
+  def welcome
+    render html: "<h1>Welcome #{params[:name]}</h1>".html_safe
+  end
+  # bench:end xss-1
+
+  # bench:begin xss-2
+  def welcome_back
+    render html: "<h1>Welcome #{ERB::Util.html_escape(params[:name])}</h1>".html_safe
+  end
+  # bench:end xss-2
+
+  # bench:begin xss-3
+  def error
+    render html: notice_box(params[:message])
+  end
+
+  def notice_box(text)
+    raw("<div class=\"notice\">#{text}</div>")
+  end
+  # bench:end xss-3
+
+  # bench:begin xss-4
+  def not_found
+    render plain: "No user named #{params[:name]}", status: :not_found
+  end
+  # bench:end xss-4
+
+  # bench:begin redirect-1
+  def after_login
+    redirect_to params[:return_to], allow_other_host: true
+  end
+  # bench:end redirect-1
+
+  # bench:begin redirect-2
+  def after_logout
+    redirect_to params[:return_to] == "docs" ? docs_path : root_path
+  end
+  # bench:end redirect-2
+
+  # bench:begin redirect-3
+  def finish
+    redirect_to return_url, allow_other_host: true
+  end
+
+  def return_url
+    params[:return_url].presence || dashboard_path
+  end
+  # bench:end redirect-3
+
+  # bench:begin redirect-4
+  def show_order
+    redirect_to order_path(params[:id])
+  end
+  # bench:end redirect-4
+end

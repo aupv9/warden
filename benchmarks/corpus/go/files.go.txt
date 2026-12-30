@@ -1,0 +1,168 @@
+package api
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+const uploadDir = "/var/lib/app/uploads"
+
+// bench:begin pathtraver-1
+func Download(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("file")
+	data, err := os.ReadFile(filepath.Join(uploadDir, name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(data)
+}
+
+// bench:end pathtraver-1
+
+// bench:begin pathtraver-2
+func DownloadByName(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(r.URL.Query().Get("file"))
+	if name == "." || name == ".." || name == string(filepath.Separator) {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(uploadDir, name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(data)
+}
+
+// bench:end pathtraver-2
+
+// bench:begin pathtraver-3
+func openAttachment(ticket, name string) (*os.File, error) {
+	return os.Open(uploadDir + "/" + ticket + "/" + name)
+}
+
+func Attachment(c *gin.Context) {
+	f, err := openAttachment(c.Param("ticket"), c.Query("name"))
+	if err != nil {
+		c.AbortWithStatus(http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	c.Header("Content-Type", "application/octet-stream")
+	_, _ = io.Copy(c.Writer, f)
+}
+
+// bench:end pathtraver-3
+
+// bench:begin pathtraver-4
+func insideUploads(name string) (string, bool) {
+	p := filepath.Join(uploadDir, name)
+	rel, err := filepath.Rel(uploadDir, p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", false
+	}
+	return p, true
+}
+
+func Preview(w http.ResponseWriter, r *http.Request) {
+	p, ok := insideUploads(r.URL.Query().Get("file"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = io.Copy(w, f)
+}
+
+// bench:end pathtraver-4
+
+// bench:begin ssrf-1
+func FetchAvatar(w http.ResponseWriter, r *http.Request) {
+	resp, err := http.Get(r.URL.Query().Get("url"))
+	if err != nil {
+		http.Error(w, "fetch failed", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "image/png")
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// bench:end ssrf-1
+
+// bench:begin ssrf-2
+var avatarHosts = map[string]bool{"avatars.example.com": true, "cdn.example.com": true}
+
+func FetchTrustedAvatar(w http.ResponseWriter, r *http.Request) {
+	u, err := url.Parse(r.URL.Query().Get("url"))
+	if err != nil || u.Scheme != "https" || !avatarHosts[u.Host] {
+		http.Error(w, "host not allowed", http.StatusBadRequest)
+		return
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(u.String())
+	if err != nil {
+		http.Error(w, "fetch failed", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "image/png")
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// bench:end ssrf-2
+
+// bench:begin ssrf-3
+func postJSON(endpoint, body string) (int, error) {
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+func TestWebhook(c *gin.Context) {
+	status, err := postJSON(c.PostForm("callback_url"), `{"event":"ping"}`)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "unreachable"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": status})
+}
+
+// bench:end ssrf-3
+
+// bench:begin ssrf-4
+func FetchOrder(w http.ResponseWriter, r *http.Request) {
+	resp, err := http.Get("https://orders.internal.example.com/v1/orders?id=" + url.QueryEscape(r.URL.Query().Get("id")))
+	if err != nil {
+		http.Error(w, "fetch failed", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// bench:end ssrf-4

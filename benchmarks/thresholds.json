@@ -1,0 +1,130 @@
+{
+  "owasp-java": {
+    "min_recall_pct": 88,
+    "max_fpr_pct": 26,
+    "classes": {
+      "cmdi": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 56
+      },
+      "crypto": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 5
+      },
+      "hash": {
+        "min_recall_pct": 67,
+        "max_fpr_pct": 5
+      },
+      "ldapi": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 49
+      },
+      "pathtraver": {
+        "min_recall_pct": 92,
+        "max_fpr_pct": 45
+      },
+      "securecookie": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 5
+      },
+      "sqli": {
+        "min_recall_pct": 92,
+        "max_fpr_pct": 57
+      },
+      "trustbound": {
+        "min_recall_pct": 42,
+        "max_fpr_pct": 33
+      },
+      "weakrand": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 5
+      },
+      "xss": {
+        "min_recall_pct": 84,
+        "max_fpr_pct": 24
+      }
+    }
+  },
+  "owasp-python": {
+    "min_recall_pct": 29,
+    "max_fpr_pct": 17,
+    "classes": {
+      "codeinj": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 100
+      },
+      "deserialization": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 39
+      },
+      "hash": {
+        "min_recall_pct": 71,
+        "max_fpr_pct": 5
+      },
+      "ldapi": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      },
+      "pathtraver": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 7
+      },
+      "redirect": {
+        "min_recall_pct": 2,
+        "max_fpr_pct": 10
+      },
+      "securecookie": {
+        "min_recall_pct": 95,
+        "max_fpr_pct": 100
+      },
+      "trustbound": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      },
+      "weakrand": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      },
+      "xpathi": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      },
+      "xss": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 33
+      }
+    }
+  },
+  "warden/csharp": {
+    "min_recall_pct": 24,
+    "max_fpr_pct": 3
+  },
+  "warden/go": {
+    "min_recall_pct": 49,
+    "max_fpr_pct": 37
+  },
+  "warden/java": {
+    "min_recall_pct": 43,
+    "max_fpr_pct": 3
+  },
+  "warden/javascript": {
+    "min_recall_pct": 66,
+    "max_fpr_pct": 30
+  },
+  "warden/kotlin": {
+    "min_recall_pct": 6,
+    "max_fpr_pct": 3
+  },
+  "warden/php": {
+    "min_recall_pct": 56,
+    "max_fpr_pct": 40
+  },
+  "warden/python": {
+    "min_recall_pct": 65,
+    "max_fpr_pct": 38
+  },
+  "warden/ruby": {
+    "min_recall_pct": 58,
+    "max_fpr_pct": 32
+  }
+}
