@@ -119,6 +119,9 @@ type Report struct {
 	Licenses []License
 	// Packages has one entry per (target, ecosystem, name, version).
 	Packages []Package
+
+	// graphs is each target's dependency graph, for Annotate.
+	graphs map[string]*graph
 }
 
 // The subset of Trivy's schema that is read. A field of the wrong type fails
@@ -134,12 +137,14 @@ type document struct {
 		Class    string `json:"Class"`
 		Type     string `json:"Type"`
 		Packages []struct {
+			ID         string `json:"ID"`
 			Name       string `json:"Name"`
 			Version    string `json:"Version"`
 			Identifier struct {
 				PURL string `json:"PURL"`
 			} `json:"Identifier"`
 			Relationship string   `json:"Relationship"`
+			DependsOn    []string `json:"DependsOn"`
 			Licenses     []string `json:"Licenses"`
 		} `json:"Packages"`
 		Licenses []struct {
@@ -184,9 +189,12 @@ func Parse(r io.Reader) (*Report, error) {
 
 	// Trivy classifies each license name once; the packages refer to names.
 	categories := map[string]licensepolicy.Category{}
-	packages := 0
+	packages, edges := 0, 0
 	for _, res := range doc.Results {
 		packages += len(res.Packages)
+		for _, p := range res.Packages {
+			edges += len(p.DependsOn)
+		}
 		for _, l := range res.Licenses {
 			if _, ok := categories[l.Name]; !ok && len(l.Name) <= MaxLicenseName {
 				categories[l.Name] = licensepolicy.ParseCategory(l.Category)
@@ -197,7 +205,7 @@ func Parse(r io.Reader) (*Report, error) {
 		return nil, reportErr("more than %d packages", MaxPackages)
 	}
 
-	out := &Report{}
+	out := &Report{graphs: map[string]*graph{}}
 	if m := doc.Metadata.OS; m != nil && osFamily.MatchString(m.Family) {
 		out.OSFamily = m.Family
 	}
@@ -210,6 +218,13 @@ func Parse(r io.Reader) (*Report, error) {
 			continue
 		}
 		target := clean(res.Target, MaxTarget)
+		// Dependency context only ranks issues, so an absurd graph costs the
+		// chains, never the report.
+		g := out.graphs[target]
+		if g == nil && res.Class == ClassLangPackages {
+			g = newGraph(edges <= maxEdges)
+			out.graphs[target] = g
+		}
 		for _, p := range res.Packages {
 			if len(p.Licenses) > MaxLicensesPerPackage {
 				return nil, reportErr("a package declares more than %d licenses", MaxLicensesPerPackage)
@@ -219,6 +234,9 @@ func Parse(r io.Reader) (*Report, error) {
 				continue
 			}
 			version := clean(p.Version, MaxPkgVersion)
+			if g != nil {
+				g.add(p.ID, name, version, p.Relationship, p.DependsOn)
+			}
 			pi := -1
 			if p.Relationship != "root" && p.Relationship != "workspace" {
 				pu := ""
