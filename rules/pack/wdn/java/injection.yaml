@@ -72,11 +72,14 @@ rules:
         to: $X
     pattern-sanitizers: &sanitizers
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
+      # the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: UUID.fromString(...)
       - pattern: $ENUM.valueOf(...).name()
       # An allow-list or a full-match test of the value
@@ -197,11 +200,12 @@ rules:
       - exact: true
         pattern: $PATH.toFile()
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: UUID.fromString(...)
       - pattern: FilenameUtils.getName(...)
       - pattern: FilenameUtils.getExtension(...)
@@ -297,11 +301,12 @@ rules:
     pattern-propagators: *propagators
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: UUID.fromString(...)
       - pattern: URLEncoder.encode(...)
       - pattern: UriUtils.encode(...)
@@ -393,11 +398,12 @@ rules:
     pattern-propagators: *propagators
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: UUID.fromString(...)
       - pattern: URLEncoder.encode(...)
       - pattern: UriUtils.encode(...)
@@ -461,11 +467,12 @@ rules:
     pattern-propagators: *propagators
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: UUID.fromString(...)
       - pattern: HtmlUtils.$ESC(...)
       - pattern: Encode.$ESC(...)
@@ -652,11 +659,12 @@ rules:
     pattern-propagators: *propagators
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: LdapEncoder.$M(...)
       - pattern: Rdn.escapeValue(...)
       - pattern: Filter.encodeValue(...)
@@ -733,11 +741,12 @@ rules:
     pattern-propagators: *propagators
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: UUID.fromString(...)
     pattern-sinks:
       - patterns:
@@ -918,11 +927,12 @@ rules:
       - exact: true
         pattern: $PATH.toFile()
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
       - pattern: FilenameUtils.getName(...)
       - pattern: $P.getFileName()
       - pattern: new File(...).getName()

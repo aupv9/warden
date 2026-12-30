@@ -95,11 +95,14 @@ rules:
         to: $X
     pattern-sanitizers: &sanitizers
       # What a service or repository returns for a request value isn't that value.
-      - patterns:
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
+      # the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
       - pattern: Guid.Parse(...)
       - pattern: new Guid(...)
       - pattern: int.Parse(...)
@@ -224,11 +227,12 @@ rules:
     pattern-sources: *sources
     pattern-propagators: *propagators
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|dao|cache)$
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|dao|cache|helper|processor)$
       - pattern: Path.GetFileName(...)
       - pattern: Path.GetFileNameWithoutExtension(...)
       - pattern: Path.GetExtension(...)
@@ -278,9 +282,9 @@ rules:
                   - pattern-either:
                       - pattern: new StreamReader($P, ...)
                       - pattern: new StreamWriter($P, ...)
-                  - pattern-not: new StreamReader($R.Body, ...)
-                  - pattern-not: new StreamReader($R.InputStream, ...)
-                  - pattern-not: new StreamWriter($R.Body, ...)
+                  - metavariable-regex:
+                      metavariable: $P
+                      regex: ^(?!(?i:.*(stream|\.body))$)
           - focus-metavariable: $P
           # The method checks the full path, usually after building it.
           - pattern-not-inside: |
@@ -309,11 +313,12 @@ rules:
     pattern-sources: *sources
     pattern-propagators: *propagators
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
       - pattern: Uri.EscapeDataString(...)
       - pattern: HttpUtility.UrlEncode(...)
       - pattern: WebUtility.UrlEncode(...)
@@ -383,11 +388,12 @@ rules:
     pattern-sources: *sources
     pattern-propagators: *propagators
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
       - pattern: Uri.EscapeDataString(...)
       - pattern: HttpUtility.UrlEncode(...)
       - pattern: WebUtility.UrlEncode(...)
@@ -458,11 +464,12 @@ rules:
     pattern-sources: *sources
     pattern-propagators: *propagators
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SERVICE.$CALL(...)
           - metavariable-regex:
               metavariable: $SERVICE
-              regex: (?i)^(this\.)?_?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache)$
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
       - patterns:
           - pattern: $E.$ENC(...)
           - metavariable-regex:

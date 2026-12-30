@@ -1,0 +1,944 @@
+# Taint rules: data from an HTTP request reaching a dangerous call. Sources and
+# common sanitizers are written once (YAML anchors in the first rule).
+rules:
+  - id: sql-injection
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into a SQL or DQL statement, so a caller can change the query and read or
+      modify any data the application can reach. Keep the statement constant and bind the value: PDO or mysqli
+      prepared statements, Laravel's bindings array, Doctrine's setParameter(). For names that can't be bound
+      (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources: &sources
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      # Laravel, Symfony, CodeIgniter
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      # A controller action's route parameters
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
+    pattern-sanitizers: &sanitizers
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern: filter_var($X, $FILTER, ...)
+          - metavariable-regex:
+              metavariable: $FILTER
+              regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOLEAN|BOOL|EMAIL|IP)|SANITIZE_NUMBER_INT)$
+      # What a query or a repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
+      # the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)$|request\(\)$|Request$|Input$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: (?i)^(quote|quoteIdentifier|escape|escape_string|real_escape_string|fetch(?!AllAssociative$|Associative$|One$)\w*|find\w*|first\w*|where|pluck|value|count|exists)$
+      - exact: true
+        patterns:
+          - pattern: $SERVICE->$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^\$(this->)?(?!entity|object|connection)\w*(service|repository|repo|mapper|dao|manager)$
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: isset($ALLOWED[$X])
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: preg_replace("$RE", $TO, $X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^.\[\^[A-Za-z0-9_\-\\\s]+\][+*]?.\w*$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: mysqli_query($C, $Q, ...)
+              - pattern: mysqli_multi_query($C, $Q)
+              - pattern: mysqli_real_query($C, $Q)
+              - pattern: mysqli_prepare($C, $Q)
+              - pattern: mysql_query($Q, ...)
+              - pattern: pg_query($Q)
+              - pattern: pg_query($C, $Q)
+              - pattern: pg_prepare($C, $N, $Q)
+              - pattern: sqlsrv_query($C, $Q, ...)
+              - pattern: sqlite_query($C, $Q, ...)
+              - pattern: oci_parse($C, $Q)
+              - pattern: odbc_exec($C, $Q, ...)
+              - pattern: $DB->multi_query($Q)
+              - pattern: $DB->real_query($Q)
+              - pattern: $DB->createQuery($Q, ...)
+              - pattern: $DB->createNativeQuery($Q, ...)
+              - pattern: $DB->executeStatement($Q, ...)
+              - pattern: $DB->executeQuery($Q, ...)
+              - pattern: $DB->fetchAllAssociative($Q, ...)
+              - pattern: $DB->fetchAssociative($Q, ...)
+              - pattern: $DB->fetchOne($Q, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB->query($Q, ...)
+                      - pattern: $DB->exec($Q, ...)
+                      - pattern: $DB->prepare($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)^(?!.*(xpath|dom|request|url|redis))
+              - patterns:
+                  - pattern: $WPDB->$M($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $WPDB
+                      regex: .*wpdb$
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(get_results|get_var|get_row|get_col)$
+              # Laravel
+              - patterns:
+                  - pattern: DB::$M($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $B->$M($Q, ...)
+                      - pattern: $B::$M($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(whereRaw|orWhereRaw|selectRaw|orderByRaw|havingRaw|orHavingRaw|groupByRaw|fromRaw|joinRaw)$
+          - focus-metavariable: $Q
+
+  - id: command-injection
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data becomes part of a shell command, so a caller can run their own commands on the server. Avoid
+      starting processes with request data; if one is needed, use Symfony Process or proc_open with an array of
+      arguments, or wrap every value in escapeshellarg().
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: escapeshellarg(...)
+      - pattern: escapeshellcmd(...)
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+              - pattern: filter_var($X, FILTER_VALIDATE_IP, ...)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($X, ...)
+              - pattern: shell_exec($X)
+              - pattern: system($X, ...)
+              - pattern: passthru($X, ...)
+              - pattern: popen($X, ...)
+              - pattern: proc_open($X, ...)
+              - pattern: pcntl_exec($X, ...)
+              - pattern: Process::fromShellCommandline($X, ...)
+              - pattern: Process::run($X, ...)
+          - focus-metavariable: $X
+      - pattern: "`...`"
+
+  - id: code-injection
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is evaluated as PHP code or chooses the function to call, which gives a caller code execution
+      on the server. Don't evaluate request data; map it to a fixed set of functions instead.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: assert($X, ...)
+              - pattern: create_function($ARGS, $X)
+              - pattern: call_user_func($X, ...)
+              - pattern: call_user_func_array($X, ...)
+              - pattern: (new ExpressionLanguage())->evaluate($X, ...)
+              - patterns:
+                  - pattern: preg_replace($RE, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $RE
+                      regex: (?s)^(['"])(.).*\2[a-zA-Z]*e[a-zA-Z]*\1$
+          - focus-metavariable: $X
+
+  - id: file-inclusion
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data chooses the file that include/require runs, so a caller can execute an uploaded file or read
+      local ones. Map the request value to a fixed list of files.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-98: Improper Control of Filename for Include/Require Statement in PHP Program ('PHP Remote File Inclusion')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.1"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/11.1-Testing_for_Local_File_Inclusion"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: basename(...)
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include $X;
+              - pattern: include_once $X;
+              - pattern: require $X;
+              - pattern: require_once $X;
+          - focus-metavariable: $X
+
+  - id: path-traversal
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path (or URL) without checking where it ends up, so "../" sequences, an
+      absolute path or a stream wrapper reach files outside the intended directory. Keep only basename(value), or
+      require that realpath(...) starts with the base directory.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: basename(...)
+      - pattern: pathinfo(...)
+      - pattern: $FILES[$NAME]['tmp_name']
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern: $F->$M(...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(getRealPath|getPathname|path|getClientOriginalExtension|extension|guessExtension|hashName|store|getSize|getMimeType|getClientMimeType|getBasename)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: ctype_alnum($X)
+              - pattern: str_contains($X, '..')
+              - pattern: strpos($X, '..')
+              - pattern: strstr($X, '..')
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $F($P, ...)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^\\?(fopen|file_get_contents|file_put_contents|readfile|file|unlink|rmdir|scandir|opendir|parse_ini_file|show_source|highlight_file)$
+              - pattern: copy($SRC, $P)
+              - pattern: copy($P, $DST)
+              - pattern: rename($P, $DST)
+              - pattern: rename($SRC, $P)
+              - pattern: new SplFileObject($P, ...)
+              - pattern: new BinaryFileResponse($P, ...)
+              - pattern: response()->download($P, ...)
+              - pattern: response()->file($P, ...)
+              - patterns:
+                  - pattern: File::$M($P, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(get|put|delete|append|copy|move|deleteDirectory|files|allFiles)$
+          - focus-metavariable: $P
+          # The function checks the resolved path.
+          - pattern-not-inside: |
+              function $FUNC(...) { ... $R = realpath(...); ... if (...) { ... } ... }
+
+  - id: unrestricted-upload
+    languages: [php]
+    severity: ERROR
+    message: >-
+      An uploaded file is stored under the name the client sent, extension included, so a caller can upload a .php
+      file and run it if the directory is served. Generate the name (and take the extension from an allow-list),
+      and keep uploads outside the web root.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type"]
+      owasp: ["A04:2021 - Insecure Design"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: $_FILES[...]['name']
+      - pattern: $_FILES[...]["name"]
+      - pattern: $F->getClientOriginalName()
+      - pattern: $F->getClientFilename()
+    pattern-sanitizers:
+      - pattern: pathinfo($X, PATHINFO_FILENAME)
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^\\?(md5|sha1|hash|uniqid|in_array|strlen)$
+      - by-side-effect: true
+        patterns:
+          - pattern: preg_match(..., $X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: move_uploaded_file($TMP, $X)
+              - pattern: copy($TMP, $X)
+              - pattern: $FILE->move($DIR, $X)
+              - pattern: $FILE->storeAs($DIR, $X, ...)
+              - pattern: $FILE->moveTo($X)
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              if (<... in_array(...) ...>) { ... }
+          - pattern-not-inside: |
+              if (<... in_array(...) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              function $FUNC(...) { ... if (<... in_array(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              function $FUNC(...) { ... $REQ->validate(...); ... }
+
+  - id: ssrf
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal services
+      or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against an
+      allow-list and refuse private addresses and redirects.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: urlencode(...)
+      - pattern: rawurlencode(...)
+      - pattern: http_build_query(...)
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      # What follows a fixed host can't change it. "https://" . x still can.
+      - patterns:
+          - pattern: $LEFT . $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!['"]([a-zA-Z]+:)?(//)?([^/"']*[.@])?['"]$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^"(https?://[^/{$"]+/|(https?://)?\{?\$(this->)?\w*([Bb]ase|[Cc]onfig|[Aa]pi|[Ee]ndpoint))
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: in_array(parse_url($X, ...), ...)
+              - pattern: str_starts_with($X, ...)
+              - pattern: preg_match("=~/^.\^/", $X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: curl_init($URL)
+              - pattern: curl_setopt($CH, CURLOPT_URL, $URL)
+              - pattern: get_headers($URL, ...)
+              - pattern: fsockopen($URL, ...)
+              - pattern: wp_remote_get($URL, ...)
+              - pattern: wp_remote_post($URL, ...)
+              - pattern: wp_remote_request($URL, ...)
+              - pattern: Http::$VERB($URL, ...)
+              - pattern: Http::$OPT(...)->$VERB($URL, ...)
+              - pattern: new SoapClient($URL, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CLIENT->request($VERB, $URL, ...)
+                      - pattern: $CLIENT->get($URL, ...)
+                      - pattern: $CLIENT->post($URL, ...)
+                      - pattern: (new Client(...))->request($VERB, $URL, ...)
+                      - pattern: (new Client(...))->get($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $CLIENT
+                      regex: (?i).*(client|http|guzzle)\w*(\(.*\)\)?)?$
+          - focus-metavariable: $URL
+
+  - id: open-redirect
+    languages: [php]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page.
+      Redirect to a fixed path or a named route, or accept only relative paths (one leading "/", not "//") and
+      hosts from an allow-list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: urlencode(...)
+      - pattern: rawurlencode(...)
+      - pattern: http_build_query(...)
+      - pattern: $_SERVER['REQUEST_URI']
+      - pattern: $_SERVER['PHP_SELF']
+      - pattern: $R->getRequestUri()
+      - pattern: $R->getPathInfo()
+      - pattern: route(...)
+      - pattern: action(...)
+      - pattern: $C->generateUrl(...)
+      - pattern: $C->generate(...)
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern: $LEFT . $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?si)^(?!['"](location:\s*)?([a-z]+:)?(//)?([^/"']*[.@])?['"]$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: (?i)^"(location:\s*)?(https?://[^/{$"]+/|/[^/{$"]|[\w.-]+[/?.]|(https?://)?\{?\$(this->)?\w*(base|config|site|home))
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: str_starts_with($X, ...)
+              - pattern: strpos($X, ...)
+              - pattern: preg_match("=~/^.\^/", $X)
+              - pattern: wp_validate_redirect($X, ...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: header($URL, ...)
+          - metavariable-regex:
+              metavariable: $URL
+              regex: '(?i)^[''"]\s*location:'
+          - focus-metavariable: $URL
+      - patterns:
+          - pattern-either:
+              - pattern: redirect($URL, ...)
+              - pattern: redirect()->to($URL, ...)
+              - pattern: redirect()->away($URL, ...)
+              - pattern: Redirect::to($URL, ...)
+              - pattern: Redirect::away($URL, ...)
+              - pattern: new RedirectResponse($URL, ...)
+              - pattern: $THIS->redirect($URL, ...)
+              - pattern: wp_redirect($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: reflected-xss
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is written into an HTML page without encoding, so a crafted link runs script in the victim's
+      browser. Encode it with htmlspecialchars(value, ENT_QUOTES) or render it through Twig or Blade's {{ }}.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(htmlspecialchars|htmlentities|esc_\w+|e|h|escape\w*|encode\w*|clean\w*|purify\w*|sanitize\w*|wp_kses\w*|json_encode|urlencode|rawurlencode|http_build_query|strip_tags|intdiv|__|trans|view|var_export|filter_var)$
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: (?i)^(escape\w*|encode\w*|purify\w*|clean\w*|sanitize\w*|render\w*|htmlspecialchars|esc|validate\w*|(query|prepare|execute|fetch|find|first|where|get_)\w*|trans|createView)$
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)$|request\(\)$|Request$|Input$)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE->$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^\$(this->)?(?!entity|object|connection)\w*(service|repository|repo|mapper|dao|manager)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: echo ..., $X, ...;
+              - pattern: print $X;
+              - pattern: print($X)
+              - pattern: printf(..., $X, ...)
+              - pattern: die($X)
+              - pattern: exit($X)
+              - pattern: new Response($X, ...)
+          - focus-metavariable: $X
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    header($CT, ...);
+                    ...
+                - metavariable-regex:
+                    metavariable: $CT
+                    regex: '(?i).*content-type:\s*(application|text/plain|text/csv|image)'
+
+  - id: unsafe-deserialization
+    languages: [php]
+    severity: ERROR
+    message: >-
+      unserialize() on request data lets a caller create objects of any loaded class, which leads to remote code
+      execution or file deletion through their magic methods. Use json_decode(), or pass
+      ['allowed_classes' => false].
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      # Signed or encrypted by the application first
+      - pattern: decrypt(...)
+      - pattern: Crypt::$M(...)
+      - pattern: openssl_decrypt(...)
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: unserialize($X, ...)
+              - pattern: maybe_unserialize($X)
+              - pattern: yaml_parse($X, ...)
+          - pattern-not: "unserialize($Y, ['allowed_classes' => false])"
+          - pattern-not: "unserialize($Y, ['allowed_classes' => [...]])"
+          - pattern-not: "unserialize($Y, array('allowed_classes' => false))"
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              if (<... hash_equals(...) ...>) { ... }
+          - pattern-not-inside: |
+              function $FUNC(...) { ... if (<... hash_equals(...) ...>) { ... } ... }
+
+  - id: template-injection
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is compiled as a server-side template. Twig, Blade and Smarty templates can run code, so this
+      usually ends in remote code execution. Keep templates constant and pass request data as variables.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "9.0"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $TWIG->createTemplate($X, ...)
+              - pattern: Blade::render($X, ...)
+              - pattern: Blade::compileString($X, ...)
+              - pattern: $SMARTY->fetch("string:" . $X)
+              - pattern: $SMARTY->display("string:" . $X)
+          - focus-metavariable: $X
+
+  - id: ldap-injection
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into an LDAP filter or name, so a caller can change which entries match, for
+      example to bypass a login. Escape the value with ldap_escape(value, '', LDAP_ESCAPE_FILTER).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: ldap_escape(...)
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: ctype_alnum($X)
+              - pattern: in_array($X, ...)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ldap_search($C, $B, $X, ...)
+              - pattern: ldap_list($C, $B, $X, ...)
+              - pattern: ldap_read($C, $B, $X, ...)
+          - focus-metavariable: [$X, $B]
+
+  - id: xpath-injection
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into an XPath expression, so a caller can select other parts of the document,
+      for example to bypass a login. Accept only expected characters, or compare the value in PHP after a constant
+      query.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-643: Improper Neutralization of Data within XPath Expressions ('XPath Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $XML->xpath($X)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $XP->query($X, ...)
+                      - pattern: $XP->evaluate($X, ...)
+                  - metavariable-regex:
+                      metavariable: $XP
+                      regex: (?i).*xpath$
+          - focus-metavariable: $X
+
+  - id: request-variables-extract
+    languages: [php]
+    severity: ERROR
+    message: >-
+      extract() (or parse_str() with one argument) turns request parameters into local variables, so a caller can
+      overwrite any variable of the script, such as an "is admin" flag. Read the parameters you need by name.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources: *sources
+    pattern-sanitizers:
+      - pattern: $ARR[$KEY]
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: extract($X)
+              - pattern: extract($X, EXTR_OVERWRITE)
+              - pattern: parse_str($X)
+          - focus-metavariable: $X
+
+  - id: cors-reflected-origin
+    languages: [php]
+    severity: WARNING
+    message: >-
+      The Access-Control-Allow-Origin header repeats whatever origin the request names, so any website can read
+      this site's answers (with the user's cookies if credentials are allowed). Compare the origin with a list of
+      trusted ones first.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: $_SERVER['HTTP_ORIGIN']
+      - pattern: $R->headers->get('Origin')
+      - pattern: $R->header('Origin')
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: preg_match($RE, $X, ...)
+              - pattern: isset($ALLOWED[$X])
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: header($X, ...)
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?i)^['"]\s*access-control-allow-origin
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $R->headers->set('Access-Control-Allow-Origin', $X)
+              - pattern: $R->header('Access-Control-Allow-Origin', $X)
+              - pattern: $R->withHeader('Access-Control-Allow-Origin', $X)
+          - focus-metavariable: $X
