@@ -69,6 +69,27 @@ the whitespace-normalized flagged lines, plus the finding's order within the fil
 Severities come from each scanner, except Checkov's: open-source Checkov reports none, so Warden
 ships a table for the checks of the pinned Checkov release
 (`backend/internal/domain/severity/checkov_severity.json`); a check missing from it is Medium.
+Opengrep findings take theirs from the rule's `security-severity`, in CVSS bands (≥ 9 Critical, ≥ 7
+High, ≥ 4 Medium, else Low), else from its level (`ERROR` High, `WARNING` Medium, `INFO` Low). A
+rule of low confidence is at most Medium, so it can't fail the default gate.
+
+**SAST rules.** `make mirror` builds them with `warden-rulepack`: the security rules of
+[opengrep-rules](https://github.com/opengrep/opengrep-rules) at the commit pinned in
+`scanners/images.lock.json`, for every language Opengrep has some for (Java, Kotlin, Scala, C#,
+PHP, Ruby, Go, Python, JavaScript, TypeScript, Rust, Swift, C, Solidity, Apex, …), plus Warden's
+own (`rules/pack`). Left out: rules that find secrets (Gitleaks' job), rules that Checkov has a check
+for, and two that only repeat or flood; `backend/internal/rulepack/policy.go` lists them with the
+reason. Each rule gets a `security-severity` from its impact, likelihood and confidence, unless it
+states one. Rule ids are upstream's paths (`java.lang.security.…`); Warden's start with `wdn.`.
+How much the rules find and what they flag wrongly is measured: [benchmarks/README.md](benchmarks/README.md).
+
+**What a scan covered.** A source scan records the files it scanned, the languages with the number
+of SAST rules that ran for each, what was left out and why, and rules that didn't load, so that "no
+findings" can be told from "not looked at". A scan in which a scanner didn't finish doesn't pass
+the gate.
+
+**Limits of the analysis.** Opengrep follows data through the functions of one file, not from file to
+file. Trivy runs offline and never runs your build: see "Maven and Gradle" below.
 
 ## Quick start
 
@@ -397,12 +418,14 @@ endpoints are `/healthz`, `/readyz` and `/info`. Every response is an envelope:
 | `/orgs/{org_id}/projects` | Projects, their members (`owner`, `developer`, `viewer`), scans, auto-assign rules, archiving |
 | `/orgs/{org_id}/projects/{id}/tokens` | API tokens for CI: list, create (the secret is shown once), revoke |
 | `/orgs/{org_id}/projects/{id}/components`, `/targets` | The project's current components (malicious ones first), and its source and image targets |
+| `/orgs/{org_id}/projects/{id}/upgrades` | Vulnerable packages, most severe first, each with one recommended version (API tokens: `issues:read`) |
 | `/orgs/{org_id}/targets` | Every visible project's targets (for the org-wide Image filter) |
 | `/orgs/{org_id}/scans/{id}` | Scan status, `start`, `cancel`, the CI `gate`, and the `sbom` download link |
 | `/orgs/{org_id}/components`, `/components/usage`, `/components/ecosystems` | Search the component inventory, where a component is used, and which ecosystems it holds |
 | `/orgs/{org_id}/license-policy` | The org's license policy (any member reads it, security leads change it) |
 | `/orgs/{org_id}/vuln-data` | How fresh the Trivy DB, CISA KEV, FIRST EPSS and OSV malicious-package data are |
 | `/orgs/{org_id}/issues` | Issues: filters, counts, transitions, bulk assignment (with a skipped count), comments, history, and `export.csv` |
+| `/orgs/{org_id}/compliance` | Active issues per category of OWASP Top 10 2021, CWE Top 25 or PCI DSS 4 |
 | `/orgs/{org_id}/exceptions` | False-positive and risk-acceptance requests and decisions |
 | `/orgs/{org_id}/webhooks` | Webhooks and Slack channels (org admins, security leads): create (a generic webhook's signing secret is shown once), change, `rotate-secret`, `test`, `deliveries` |
 | `/orgs/{org_id}/scan-rules` | The org's own Opengrep and Gitleaks rules: list, add, change, delete, versions, `validate`, and `tests` on a snippet (org admins, security leads; members see the rules for their projects) |
@@ -455,7 +478,29 @@ How it behaves:
   block; a scan that hasn't finished, failed or was cancelled never passes. With
   `fail_on_kev=true`, an active issue with a CVE in CISA KEV blocks whatever its severity.
   `blocking_new` lists the blocking issues this scan created or reopened (the rest were
-  already open).
+  already open). A scan that lost a scanner (failed, timed out or left no result) doesn't pass
+  either: `complete` is false and `incomplete_tools` names them. `fail_on_incomplete=false`
+  ignores that.
+- **Coverage.** A finished source scan has `coverage`: `files` kept for the scanners; `skipped` per
+  tool and reason, with a count and a few examples (left out by the upload check; too large for
+  Opengrep; only partly parsed; a rule gave up on the file; a dependency manifest Trivy can't
+  resolve offline); `languages` with their source files and the number of Opengrep rules that ran, where 0
+  means nothing analyzed that code (also when Opengrep wasn't selected or failed) and a name ending
+  in `(not scanned)` is code Opengrep doesn't pick up; and `rule_errors`. Image, history and import
+  scans have none (`null`). Coverage itself doesn't change the gate. Not reported: conda
+  `environment.yml`, and a `go.mod` for Go before 1.17 without `go.sum`.
+- **Finding context.** Issues of Opengrep rules carry the rule's `confidence` (high, medium, low), and
+  taint findings a `data_flow` from source to sink: files and lines only, never code, at most 50
+  steps. An issue's `owasp` lists its OWASP Top 10 2021 categories. The issue list, its counts and the
+  CSV export filter by `confidence` (repeatable), `owasp`, `dependency` and `reachability`.
+- **Compliance.** `GET …/compliance?standard=owasp-2021|cwe-top25|pci-dss-4&project_id=` counts
+  the active issues per category, with the issue list's visibility; a project you can't see is a
+  `404`. Issues are mapped by CWE when read. The OWASP Top 10 2021 and CWE Top 25 (2026) lists are the
+  publishers' own; those for PCI DSS 4.0.1 requirement 6.2.4 are Warden's, an aid for a review and
+  not an assessment. An issue counts once in every category it maps to, so categories can add up to
+  more than the issues there are; `unmapped` counts those in none. Tools that name no CWE imply one:
+  Gitleaks CWE-798, Trivy vulnerabilities and malicious packages CWE-1035, Checkov CWE-16. Sources:
+  `backend/internal/domain/compliance/standards.json`. Not for API tokens.
 - **SBOM download.** `GET …/scans/{id}/sbom?format=cyclonedx|spdx` (default `cyclonedx`)
   returns a presigned `GET` URL valid for 5 minutes, served as an attachment
   (`application/vnd.cyclonedx+json` or `application/spdx+json`), with its size and SHA-256. It
@@ -468,7 +513,7 @@ How it behaves:
   rejected; internal errors are logged and returned as a generic `500`.
 - **CSV export.** `GET …/issues/export.csv` takes the issue list's filters and visibility and
   returns fixed columns (key, project, title, severity, status, tool, rule, path, line, target,
-  CVE, KEV, EPSS, assignee, dates): never descriptions, snippets or comments. At most 50,000
+  CVE, KEV, EPSS, assignee, dates, confidence, OWASP categories): never descriptions, snippets or comments. At most 50,000
   rows (`X-Warden-Truncated: true` when cut), 30 exports per user per hour, audited as
   `issues.exported` with the filters and row count; not for API tokens. Text from scanned code
   is defused for spreadsheets: a cell whose first visible character is `=`, `+`, `-` or `@`
@@ -600,7 +645,8 @@ scanner sees it; everything that could silence or redirect a scan is refused:
   keys or tags, and no `security-severity` metadata. The `message` can't contain `$`: Opengrep
   would fill metavariables with the matched code, and only Gitleaks output is redacted. For the
   same reason an org Opengrep finding's title and description come from the rule's own text,
-  and no source snippet is kept for it (file and line only).
+  and no source snippet is kept for it (file and line only). `metadata.confidence` (`HIGH`,
+  `MEDIUM`, `LOW`) becomes the issue's confidence; it never changes the severity you gave the rule.
 - *Gitleaks*: TOML with one `[[rules]]`: `id`, `description`, `regex`, `secretGroup`, `entropy`,
   `keywords` (lower case: Gitleaks lowercases text before matching them), `path`, `tags`. No
   allowlists, `[extend]` or `useDefault`. Findings are High and go through the same in-sandbox
@@ -711,6 +757,39 @@ Kubernetes CronJob writing to the mirror volume); Org settings warns when a feed
 days old. Loading uses a temporary table, so the database must keep the default `TEMPORARY`
 privilege for `warden_app` (the component inventory uses one too).
 
+**What to upgrade first.** For a vulnerable package an issue says whether the project asks for it
+itself (`dependency`: `direct` or `indirect`), the shortest chain that brings it in
+(`dependency_path`, e.g. `express@4.16.0 → qs@6.5.1`), and whether the project's own code imports it
+(`reachability`). These only rank: they never change severity, status, SLA or the gate, and never
+hide an issue.
+
+| Lockfile | Direct or indirect | Chain | Imported |
+|---|---|---|---|
+| `package-lock.json`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock` | yes | yes | yes |
+| `yarn.lock` | yes | yes | yes, but never `not_imported` |
+| `go.mod` | yes | direct only | yes, but never `not_imported` |
+| `Gemfile.lock`, `composer.lock`, `Cargo.lock`, `packages.lock.json` | yes | yes | no |
+| `pom.xml` | direct only | direct only | no |
+| `Pipfile.lock`, `requirements.txt` | no | no | yes, but never `not_imported` |
+| `gradle.lockfile` | no | no | no |
+
+`imported` means that a file next to or below the lockfile imports the package, not that the
+vulnerable function is called. `not_imported` is said rarely: only for a direct package that no
+other package needs, when every source file was read, nothing computes what it imports, and nothing
+(scripts, configuration, Dockerfiles) names the package. Anything else is left empty: unknown. An
+indirect package that the code doesn't import is unknown, because its parent may use it.
+
+`GET …/projects/{id}/upgrades` groups a project's open vulnerabilities by package and recommends
+the lowest version that fixes all of those that have a fix, within the same major version when one
+exists. It is null when Warden isn't sure, and never a version that OSV lists as malicious. For an
+indirect package, `dependency_path[0]` is the dependency to upgrade.
+
+**Maven and Gradle.** The scan runs offline and never runs your build, so from a `pom.xml` Trivy sees
+only the packages it lists with a version it can resolve: no transitive packages, and none whose
+version comes from a parent POM (Spring Boot's). For one Spring Boot 2.5 project that was 10 of 149
+vulnerabilities; the scan's coverage names such manifests. Commit a `gradle.lockfile`
+(`gradle dependencies --write-locks`), which lists everything, or scan the built image as well.
+
 ## CI integration
 
 The `warden` CLI scans a git checkout from a pipeline and fails the build on blocking issues.
@@ -720,8 +799,8 @@ starts the scan, waits for it and applies the scan gate:
 ```bash
 export WARDEN_TOKEN=wdn_...   # a project API token with scope scan:write
 warden scan --url https://warden.example.com --org <org id> --project <project id> \
-  [--dir .] [--tools gitleaks,opengrep] [--fail-on high] [--fail-on-kev] [--timeout 30m] \
-  [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
+  [--dir .] [--tools gitleaks,opengrep] [--fail-on high] [--fail-on-kev] [--allow-incomplete] \
+  [--timeout 30m] [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
 
 # a container image instead of the checkout (Trivy only):
 warden scan --url … --org … --project … --image ghcr.io/acme/api:1.4.2
@@ -730,8 +809,8 @@ warden scan --url … --org … --project … --image-tar api.tar --target ghcr.
 # every commit of the repository, for secrets (Gitleaks only; needs the full history):
 warden scan --url … --org … --project … --history
 
-# also comment on the pull/merge request:
-warden scan --url … --org … --project … --comment auto
+# also comment on the pull/merge request, and on its changed lines:
+warden scan --url … --org … --project … --comment auto --comment-inline
 ```
 
 `--history` can't be combined with `--image`, `--image-tar` or `--sbom-out`, and fails early
@@ -749,15 +828,33 @@ Server); on GitLab, a merge request pipeline and a project access token with the
 `WARDEN_GITLAB_TOKEN` (`CI_JOB_TOKEN` can't write notes). The CLI only updates a comment its own
 token posted, sends the token only to the CI's own `https` API, never to Warden, and never prints
 it. A comment that can't be posted is a warning and never changes the exit code. A GitHub App
-installation token can't tell which comment is its own, so it posts a new one each run.
+installation token can't tell which comment is its own, so it posts a new one each run. The
+summary also says when a scanner didn't finish and which languages in the upload have no code
+analysis rules, so "passed" can't be mistaken for "everything was checked".
+
+`--comment-inline` (off by default, needs `--comment`, source scans only) also comments on the
+lines the pull or merge request adds, for new blocking issues: severity, key, title, rule and a
+link, never code, descriptions or secrets. At most 10 per run; issues on other lines stay in the
+summary. A comment is posted only when the issue's line is in the forge's diff and the scanned file
+has the same text there. On GitHub, `actions/checkout` checks out a merge with the target branch by
+default, so line numbers can differ when the target branch moved: use
+`ref: ${{ github.event.pull_request.head.sha }}` to scan the head itself. Rerunning never posts an
+issue twice. Once an issue no longer blocks (only a complete scan with the same tools, gate and
+directory can tell), its comment says so and, on GitLab, its thread is resolved. `--dir` may be a
+subdirectory of the repository (not a submodule). GitLab 15.7 or later. A finding is new only in
+the scan that first finds it: if branch pushes are scanned as well, the pull request's scan may no
+longer see it as new, and it is in the summary only.
 
 `--image` runs `docker save` and tracks issues under the repository without its tag
 (`alpine` becomes `docker.io/library/alpine`). `--sbom-out` writes the scan's SBOM (CycloneDX,
 or SPDX with `--sbom-format spdx`) after checking its SHA-256 (exit `2` if the scan has none).
 
-It prints the blocking issues (key, severity, title, file:line, link) and exits `0` when the
-gate passes, `1` when it fails and `2` on any error (authentication, network, a failed or
-timed-out scan). The token is read only from `$WARDEN_TOKEN` and never printed; only `https://`
+It prints how many files were scanned, what was left out and why, the languages without rules, the
+tools that didn't finish, and the blocking issues (key, severity, title, file:line, link). It exits
+`0` when the gate passes, `1` when it fails and `2` on any error (authentication, network, a failed
+or timed-out scan). A scan that a scanner didn't finish fails the gate even with no blocking issue;
+`--allow-incomplete` accepts it. With a server older than the CLI, which can't report this, the CLI
+applies the same rule to scans that ended `partial`. The token is read only from `$WARDEN_TOKEN` and never printed; only `https://`
 servers are accepted (plain `http://` only for `localhost`). Create the token under the
 project's settings in the web UI (or `POST /orgs/{org_id}/projects/{id}/tokens`) and store it
 as a secret CI variable. The `warden` binary ships in the release archives
@@ -831,11 +928,13 @@ Protected variables are only exposed on protected branches and tags, hence the r
 
 For the pull request comment on GitHub, give the job `permissions: { contents: read,
 pull-requests: write }`, add `GITHUB_TOKEN: ${{ github.token }}` to the Scan step's `env` and
-`--comment auto` to its command. Pull requests from forks get a read-only token (and no
+`--comment auto` to its command (and `--comment-inline` for comments on the changed lines; the same
+permission is enough). Pull requests from forks get a read-only token (and no
 secrets), so they aren't scanned. On GitLab, store a project access token with the `api` scope
 (Reporter or higher) as the masked variable `WARDEN_GITLAB_TOKEN`, add `--comment auto`, and
 run the job in merge request pipelines (`$CI_PIPELINE_SOURCE == "merge_request_event"`; with
-protected variables, only MRs targeting protected branches get them).
+protected variables, only MRs targeting protected branches get them). To resolve the threads of
+`--comment-inline`, the token needs the Developer role; with Reporter only their text is updated.
 
 For history scans, add a scheduled job on the default branch with the full history:
 `actions/checkout` with `fetch-depth: 0` and a `schedule:` trigger on GitHub, or a pipeline
@@ -849,7 +948,7 @@ exceptions, the audit log and the gate like Warden's own:
 
 ```bash
 warden import --url … --org … --project … --tool codeql [--category /language:python/] \
-  [--fail-on high] [--comment auto] python.sarif
+  [--fail-on high] [--allow-incomplete] [--comment auto] python.sarif
 warden import --url … --org … --project … --tool gitlab-sast --format gitlab-sast gl-sast-report.json
 ```
 
@@ -899,12 +998,21 @@ warden import --url … --org … --project … --tool gitlab-sast --format gitl
 | `make build-webui` | `warden-api` with the web UI bundled (`-tags webui`; `make web-dist` builds the UI) |
 | `make image` / `make image-smoke` | The container image `warden:dev`, and a smoke test of it: the UI and its CSP, `web-config`, the `docker` CLI |
 | `make fuzz` | Every fuzz target of the hostile-input parsers for `FUZZTIME` each (default `30s`); CI runs it on every pull request |
+| `make test-rules` | Warden's own SAST rules on their fixtures, with the pinned Opengrep |
+| `make bench` | Detection quality: recall and false positives on known answers, against `benchmarks/thresholds.json` (Docker) |
 | `make backup-drill` | Backup and restore rehearsal with throwaway Postgres containers (Docker only) |
 | `make e2e` | End-to-end smoke test against the running dev stack (`make up`, `migrate`, `api`, `worker`, `mirror`); creates a new org each run |
 
 Code that handles hostile input (`zipcheck`, `imagecheck`, `sarif`, `trivyjson`, `sbom`,
-`redact`, `intel`, `ecosystem`) has tests for the attacks, not just the happy path. Test fixtures never contain real-looking secrets; they are built
+`redact`, `intel`, `ecosystem`, `reach`, `rulepack`) has tests for the attacks, not just the happy path. Test fixtures never contain real-looking secrets; they are built
 at test time.
+
+### Detection quality
+
+`make bench` measures recall and false positives of the Opengrep rules on OWASP BenchmarkJava, OWASP
+BenchmarkPython and Warden's own corpus (C#, Go, Java, JavaScript/TypeScript, Kotlin, PHP, Python,
+Ruby), with the command and sandbox settings of a real scan. CI fails when a result is worse than
+`benchmarks/thresholds.json`. Results, method and limits: [benchmarks/README.md](benchmarks/README.md).
 
 ### Self-scan
 
@@ -916,6 +1024,9 @@ make selfscan           # fails on any Critical finding
 make selfscan-release   # fails on any Critical or un-baselined High
 ```
 
+The self-scan also runs the guardrails in `rules/guardrails`, and fails when any Opengrep rule
+doesn't load. It needs a mirror built by this version (`make mirror`).
+
 Accepted findings live in [`.warden/baseline.json`](.warden/baseline.json); each entry needs a
 reason of at least 20 characters and expires within 180 days. To push any archive through
 the pipeline locally: `go -C backend run ./cmd/selfscan -root .. -zip some.zip`, or a git bundle
@@ -926,15 +1037,19 @@ through the history pipeline: `… -bundle repo.bundle [-max-commits N]`.
 ```
 backend/                 Go module
   cmd/                   warden-api, warden-worker, warden-migrate, warden-admin,
-                         warden-redact, warden-sarif-gate, selfscan, warden (CI client)
+                         warden-redact, warden-sarif-gate, warden-rulepack, warden-bench, selfscan,
+                         warden (CI client)
   internal/api/          REST API (gin), OpenAPI document
   internal/service/      business rules: permissions, issue workflow, exceptions, scans
   internal/store/        Postgres repositories, hash-chained audit log
   internal/auth/         OIDC access-token and JWKS verification
   internal/domain/       fingerprints, severity mapping, issue state machine, permission matrix,
-                         license policy, ecosystem names
+                         license policy, ecosystem names and version order, compliance mappings,
+                         upgrade advice
   internal/scan/         zipcheck, imagecheck, bundlecheck, sandbox, SARIF and Trivy JSON parsers, SBOM,
-                         redactor, orchestrator, result processor (findings → issues), release gate
+                         redactor, orchestrator, result processor (findings → issues), release gate,
+                         reachability (which packages the code imports)
+  internal/rulepack/     builds the mirror's Opengrep rules and their manifest
   internal/intel/        CISA KEV, FIRST EPSS and OSV malicious-package parsers
   internal/storage/      S3-compatible client (presigned uploads and downloads, put, delete)
   internal/notify/       notification dispatch (outbox → notifications), email rendering, SMTP
@@ -951,7 +1066,9 @@ backend/                 Go module
   internal/app/          wiring shared by the binaries: logging, health, schema gate
 frontend/                React + TypeScript + Vite, OIDC (PKCE); design spec in DESIGN.md
 scanners/                sandbox images and pinned digests
-rules/opengrep/          Warden's own guardrail rules, run on every self-scan
+rules/                   pack/: Warden's own SAST rules, shipped in the mirror; guardrails/: rules about
+                         Warden's own code, self-scan only
+benchmarks/              detection benchmark: corpus, thresholds, results
 deploy/                  Keycloak realm, Postgres role bootstrap; compose/: production Compose, Caddy, mirror timer;
                          helm/: the Helm chart and its checks
 scripts/                 mirror sync, env and secret generators, image and compose smoke tests
@@ -1002,8 +1119,21 @@ Changes that weaken one of these need an explicit discussion in the pull request
 - Everything a scanner writes (SARIF, Trivy JSON, the SBOM) is hostile input: size-capped and
   parsed into typed values. SBOMs are only served as attachments through 5-minute links.
 - CISA KEV and EPSS only rank issues; they never change severity or status or hide an issue.
+  Confidence, dependency context and reachability only rank too: `not_imported` is never said when a
+  file was skipped, too big or unreadable, or the code imports dynamically.
   OSV malicious-package advisories may create or reopen Critical issues for scanned or
   inventoried packages; no feed ever closes, hides or downgrades an issue.
+- An upgrade recommendation is never a version that OSV lists as malicious.
+- `scan/reach` reads the upload in the worker through an `os.Root`: regular files only, no link
+  followed, nothing executed, with caps on files, bytes and time.
+- An issue is auto-fixed only by a scan that looked for it: its Opengrep rule was loaded, and Opengrep
+  didn't drop the file or give up on it. Removing a rule from the mirror never closes its issues
+  (except those of Warden's own retired guardrails).
+- A finding's data flow holds file and line only, and of Opengrep's notifications only the file, rule
+  id and kind are kept: both quote matched code, which nothing outside Gitleaks' sandbox redacts.
+- The rules about Warden's own code (`rules/guardrails`) run only in the self-scan; the mirror that
+  customers' scans use never holds them. No built-in Opengrep rule that matches a credential's value
+  ships.
 - Scanner containers run with `runsc`, `--network=none`, a read-only rootfs, a non-root
   user and `--cap-drop=ALL`, with no Docker socket. Images are pinned by digest. Only the
   worker (and the mirror job) holds the Docker socket; the API never does. `app.env=prod`
@@ -1038,7 +1168,10 @@ Changes that weaken one of these need an explicit discussion in the pull request
   ignores proxies and never follows redirects, and their bodies are built from the same
   allow-listed columns as emails.
 - The CLI sends a CI token only to the CI's own `https` API, never to Warden. Text from scanned
-  code is escaped in pull/merge request comments, with mentions and links broken.
+  code is escaped in pull/merge request comments, with mentions and links broken. Inline comments
+  follow the same rules. The forge's diff is parsed as hostile text, and a patch that doesn't add up
+  gives no comment; files are read only to compare a line, never outside the scanned directory, and
+  their text is never sent.
 - An imported report is parsed as hostile input, never executed or unpacked, and nothing from it
   is stored unless Gitleaks screened it in the sandbox; screening fails closed. Imported issues
   are always tool `external`: an import never creates, reopens or fixes an issue of a Warden

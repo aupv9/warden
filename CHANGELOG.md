@@ -6,6 +6,67 @@ All notable changes to Warden are listed here. The format follows
 
 ## [Unreleased]
 
+After upgrading, run `make mirror` (or the mirror job) once: the rules are built differently. The
+Compose and Helm mirror images must be rebuilt from this release.
+
+### Added
+
+- SAST rules for every language Opengrep has security rules for: 24 instead of 8 rule directories
+  (Java, C#, PHP, Ruby, Kotlin, Scala, Rust, Swift, C, … had none). `warden-rulepack` builds them,
+  with Warden's own pack (`rules/pack`), into the mirror and writes `opengrep/manifest.json`.
+- Source scans record what they covered: files, languages with their rule counts, what was left
+  out and why. The CLI, the pull request summary and the web UI show it.
+- Gate: `fail_on_incomplete`, `complete`, `incomplete_tools`; `--allow-incomplete` for `warden scan`
+  and `warden import`.
+- `warden scan --comment-inline`: comments on the pull or merge request's changed lines for new
+  blocking issues.
+- Issues have a `confidence` (Opengrep rules that state one) and, for taint findings, a `data_flow`
+  from source to sink: files and lines only.
+- Compliance report for OWASP Top 10 2021, CWE Top 25 (2026) and PCI DSS 4 requirement 6.2.4, in the
+  API and the web UI; `owasp` on issues.
+- Vulnerable packages say whether they are a direct dependency, which chain brings them in, and
+  whether the project's code imports them (Go, npm, PyPI). They only rank.
+- `GET …/projects/{id}/upgrades` and the project's Upgrades tab: open vulnerabilities grouped by
+  package, with the lowest version that fixes them all, never one that OSV lists as malicious.
+- Filters `confidence`, `owasp`, `dependency` and `reachability` for issues, their counts and the CSV
+  export, which has two new last columns: `confidence` and `owasp`.
+- Detection benchmark: `make bench` scores the Opengrep rules per language and bug class on the
+  OWASP Benchmark for Java and Python (fetched at a pinned commit, not redistributed) and on Warden's
+  own corpus in eight languages. The CI job `bench` fails when recall drops or false positives rise.
+- CI and `selfscan` fail when an Opengrep rule doesn't load. `scripts/sync-mirror.sh rules` syncs only
+  the Opengrep rules and the Gitleaks config.
+
+### Changed
+
+- **The gate fails a scan in which a scanner didn't finish**, even with no blocking issue, and
+  `warden scan` and `warden import` then exit 1 (also against older servers). Pass
+  `--allow-incomplete`, or `fail_on_incomplete=false` in the API, for the earlier behaviour.
+- **Opengrep severities**: `security-severity` counts in every CVSS band, not only from 9.0, the mirror
+  computes one from each rule's impact, likelihood and confidence, and a rule of low confidence is at
+  most Medium. Taint rules for injection that upstream rates `ERROR`, with high or medium confidence, stay at least
+  High. Existing issues take the new severity at their next scan (event `severity_changed`), which
+  can change what a gate reports.
+- The mirror's Opengrep rules are one file per language, not one per rule, so a scan starts minutes
+  sooner. Findings and ids are the same.
+- Opengrep rules that repeat a Checkov check (Kubernetes, Dockerfile) or find hardcoded secrets are
+  gone. Their open issues are **not** closed automatically, since nothing looks for them any more: close them
+  by hand.
+
+### Fixed
+
+- Issues were auto-fixed when their rule was removed from the rule mirror, or when Opengrep timed out
+  on or skipped their file.
+- Warden's internal guardrails ran on every customer's code: any Go project calling `gzip.NewReader`
+  got a Critical "Use zipcheck.Extract". Those issues (`warden.*`) are fixed by the next scan. Two of
+  the guardrails never loaded.
+- Web UI: on phones the severity chips on the issue list widened the page instead of scrolling.
+
+### Security
+
+- Dependencies: `golang.org/x/net` (CVE-2026-78661, CVE-2026-97044), `klauspost/compress`
+  (CVE-2026-116591), `react-router` (CVE-2026-139995, CVE-2026-139996) and, for development only,
+  `vite` (GHSA-p4f5-76q4-ffq7).
+
 ## [0.7.0-alpha.1] - 2026-11-04
 
 ### Added
