@@ -1,0 +1,314 @@
+rules:
+  - id: tls-trust-all-certificates
+    languages: [java]
+    severity: ERROR
+    message: >-
+      This trust manager accepts any server certificate, so anyone on the network path can read and change
+      the traffic. Remove it and use the platform's default trust store; for a private CA, load that CA into
+      a KeyStore and build a TrustManagerFactory from it.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: |
+          void checkServerTrusted(X509Certificate[] $CHAIN, String $TYPE, ...) { }
+      - pattern: |
+          void checkServerTrusted(X509Certificate[] $CHAIN, String $TYPE, ...) { return; }
+      - pattern: InsecureTrustManagerFactory.INSTANCE
+      - pattern: TrustAllStrategy.INSTANCE
+      - pattern: new TrustAllStrategy()
+      - pattern: $B.loadTrustMaterial(..., ($CHAIN, $TYPE) -> true)
+
+  - id: tls-hostname-verification-disabled
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Host name verification is switched off, so a valid certificate for any other site is accepted and the
+      connection can be intercepted. Remove the custom verifier; the default one checks the name.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-297: Improper Validation of Certificate with Host Mismatch"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: |
+          boolean verify(String $HOST, SSLSession $S) { return true; }
+      - patterns:
+          - pattern-either:
+              - pattern: $C.$SET(($HOST, $S) -> true)
+              - pattern: $C.$SET(($HOST, $S) -> { return true; })
+          - metavariable-regex:
+              metavariable: $SET
+              regex: (?i).*hostnameVerifier$
+      - pattern: HostnameVerifier $V = ($HOST, $S) -> true;
+      - pattern: NoopHostnameVerifier.INSTANCE
+      - pattern: new NoopHostnameVerifier()
+      - pattern: new AllowAllHostnameVerifier()
+      - pattern: SSLSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+      - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+
+  - id: jwt-signature-not-verified
+    languages: [java]
+    severity: ERROR
+    message: >-
+      The token is read without checking its signature, so anyone can forge its claims (user id, roles).
+      Verify it first: JWT.require(algorithm).build().verify(token) in java-jwt, or
+      parseSignedClaims / parseClaimsJws with a key in jjwt.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html"]
+    pattern-either:
+      # jjwt: these accept a token without a signature even when a key is set
+      - pattern: Jwts.parser(). ... .parseClaimsJwt(...)
+      - pattern: Jwts.parser(). ... .parsePlaintextJwt(...)
+      - pattern: Jwts.parser(). ... .parseUnsecuredClaims(...)
+      - pattern: Jwts.parserBuilder(). ... .parseClaimsJwt(...)
+      - pattern: Jwts.parser(). ... .unsecured()
+      - pattern: Jwts.parser(). ... .parse($TOKEN)
+      - pattern: (JwtConsumerBuilder $B). ... .setSkipSignatureVerification()
+      - pattern: new JwtConsumerBuilder(). ... .setSkipSignatureVerification()
+      # java-jwt: decode() in a class that never verifies
+      - patterns:
+          - pattern: JWT.decode(...)
+          - pattern-not-inside: |
+              class $C { ... $RET $METHOD(...) { ... $V.verify(...); ... } ... }
+          - pattern-not-inside: |
+              class $C { ... $RET $METHOD(...) { ... $X = $V.verify(...); ... } ... }
+          - pattern-not-inside: |
+              class $C { ... $RET $METHOD(...) { ... JWT.require(...); ... } ... }
+
+  - id: weak-password-hash
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use a password hash: Argon2id, bcrypt or scrypt
+      (for example Spring Security's Argon2PasswordEncoder or BCryptPasswordEncoder).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME()
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(get)?((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text|chars))?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (MessageDigest $MD).digest($X)
+              - pattern: (MessageDigest $MD).update($X, ...)
+              - pattern: MessageDigest.getInstance(...).digest($X)
+              - pattern: DigestUtils.md5($X)
+              - pattern: DigestUtils.md5Hex($X)
+              - pattern: DigestUtils.md5DigestAsHex($X)
+              - pattern: DigestUtils.sha1Hex($X)
+              - pattern: DigestUtils.sha256Hex($X)
+              - pattern: DigestUtils.sha512Hex($X)
+              - pattern: DigestUtil.md5Hex($X)
+              - pattern: DigestUtil.sha1Hex($X)
+              - pattern: DigestUtil.sha256Hex($X)
+              - pattern: SecureUtil.md5($X)
+              - pattern: Hashing.md5(). ... .hashString($X, ...)
+              - pattern: Hashing.sha1(). ... .hashString($X, ...)
+              - pattern: Hashing.sha256(). ... .hashString($X, ...)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: $X.length()
+      - pattern: $E.encode(...)
+
+  - id: insecure-random-token
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built from a predictable random generator, so
+      an attacker can guess it from a few observed outputs. Use java.security.SecureRandom.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: new Random(...)
+      - pattern: new java.util.Random(...)
+      - pattern: Math.random()
+      - pattern: ThreadLocalRandom.current()
+      - pattern: RandomUtils.nextInt(...)
+      - pattern: RandomUtils.nextLong(...)
+      - pattern: RandomUtils.nextBytes(...)
+      - patterns:
+          - pattern: RandomStringUtils.$GEN(...)
+          - metavariable-regex:
+              metavariable: $GEN
+              regex: ^random
+    pattern-propagators:
+      - pattern: $SB.append($X)
+        from: $X
+        to: $SB
+      - pattern: (Random $R).nextBytes($BUF)
+        from: $R
+        to: $BUF
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $T $NAME = $X;
+              - pattern: this.$NAME = $X;
+              - pattern: $O.$NAME($X);
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(set|with)?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|captcha|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              $RET $NAME(...) { ... }
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          - pattern: return $X;
+          - focus-metavariable: $X
+
+  - id: jackson-polymorphic-typing
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Jackson default typing lets the JSON name the class to instantiate, which leads to remote code
+      execution through gadget classes. Remove it and use @JsonTypeInfo(use = NAME) with explicit subtypes,
+      or a BasicPolymorphicTypeValidator that allows only your own packages.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cowtowncoder.medium.com/jackson-2-10-safe-default-typing-2d018f0ce2ba"]
+    pattern-either:
+      - pattern: (ObjectMapper $M).enableDefaultTyping(...)
+      - pattern: (ObjectMapper $M).activateDefaultTyping(LaissezFaireSubTypeValidator.instance, ...)
+      - pattern: (ObjectMapper $M).activateDefaultTyping(new LaissezFaireSubTypeValidator(), ...)
+      - pattern: (ObjectMapper $M).activateDefaultTyping((ObjectMapper $N).getPolymorphicTypeValidator(), ...)
+      - pattern: ParserConfig.getGlobalInstance().setAutoTypeSupport(true)
+      - pattern: JSON.parseObject(..., JSONReader.Feature.SupportAutoType, ...)
+
+  - id: cors-any-origin-with-credentials
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Any website may send credentialed cross-origin requests and read the answers, so a page the user visits
+      can act as that user. List the trusted origins instead of "*" when credentials are allowed.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: $R. ... .allowedOriginPatterns("*"). ... .allowCredentials(true)
+          - pattern: $R. ... .allowCredentials(true). ... .allowedOriginPatterns("*")
+          - patterns:
+              - pattern-either:
+                  - pattern: $C.addAllowedOriginPattern("*")
+                  - pattern: $C.setAllowedOriginPatterns(List.of("*"))
+                  - pattern: $C.setAllowedOriginPatterns(Arrays.asList("*"))
+                  - pattern: $C.setAllowedOriginPatterns(Collections.singletonList("*"))
+              - pattern-inside: |
+                  $RET $METHOD(...) { ... $C.setAllowCredentials(true); ... }
+
+  - id: mybatis-annotation-sql-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      MyBatis pastes a ${...} placeholder into the SQL text without escaping, so its value can change the
+      statement. Use #{...}, which binds it as a parameter.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.6"
+      license: MIT
+      references: ["https://mybatis.org/mybatis-3/sqlmap-xml.html#string-substitution"]
+    # Only where a value stands (after an operator): there #{} always works. A table or
+    # column name, or ORDER BY, can't be bound and is often a constant.
+    patterns:
+      - pattern: |
+          @$KIND(...)
+          $RET $METHOD(...);
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: ^(Select|Update|Insert|Delete)$
+      - pattern-regex: (?i)(=|<>|!=|<|>|\blike\b|\bin\b|\bvalues\b)\s*(concat\s*\()?['"(%\s]*\$\{(?!ew\.)[^}]+\}
+
+  - id: mybatis-xml-sql-injection
+    languages: [xml]
+    severity: ERROR
+    message: >-
+      MyBatis pastes a ${...} placeholder into the SQL text without escaping, so its value can change the
+      statement. Use #{...}, which binds it as a parameter.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.6"
+      license: MIT
+      references: ["https://mybatis.org/mybatis-3/sqlmap-xml.html#string-substitution"]
+    patterns:
+      - pattern-inside: <mapper>...</mapper>
+      - pattern-regex: (?i)(=|<>|!=|&lt;|&gt;|\blike\b|\bin\b|\bvalues\b)\s*(concat\s*\()?['"(%\s]*\$\{(?!ew\.)[^}]+\}

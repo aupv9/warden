@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.example.UserMapper">
+  <select id="find" resultType="User">
+    SELECT * FROM users
+    <where>
+      <!-- ruleid: mybatis-xml-sql-injection -->
+      name LIKE '%${name}%'
+      <!-- ok: mybatis-xml-sql-injection -->
+      AND email = #{email}
+    </where>
+    <!-- ok: mybatis-xml-sql-injection -->
+    ORDER BY ${column}
+  </select>
+</mapper>

@@ -8,7 +8,7 @@ LDFLAGS := -s -w -X $(HEALTH).Version=$(VERSION) -X $(HEALTH).Commit=$(shell git
 # Colima: testcontainers needs the VM-side socket path for its reaper container.
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ?= /var/run/docker.sock
 
-.PHONY: help setup env up idp down migrate api worker web test test-int lint vulncheck build web-dist build-webui image image-smoke mirror selfscan selfscan-release e2e backup-drill fuzz clean
+.PHONY: help setup env up idp down migrate api worker web test test-int test-rules lint vulncheck build web-dist build-webui image image-smoke mirror selfscan selfscan-release e2e backup-drill fuzz clean
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -47,6 +47,9 @@ test:  ## Unit tests (race detector) + coverage
 
 test-int:  ## Integration tests (Docker: real Postgres, RLS, River)
 	DOCKER_HOST=$${DOCKER_HOST:-$$(docker context inspect -f '{{.Endpoints.docker.Host}}')} $(GO) test -tags integration -count=1 ./...
+
+test-rules:  ## Warden's own Opengrep rules on their fixtures, with the pinned Opengrep (scripts/test-rules.sh)
+	./scripts/test-rules.sh
 
 lint:  ## gofmt + go vet + staticcheck + tsc
 	@test -z "$$(gofmt -l backend)" || { gofmt -l backend; echo "run gofmt -w backend"; exit 1; }

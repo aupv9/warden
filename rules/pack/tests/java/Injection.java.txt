@@ -1,0 +1,328 @@
+package com.example.web;
+
+@Controller
+class Injection {
+  private Statement statement;
+  private JdbcTemplate jdbc;
+  private EntityManager em;
+  private Session session;
+  private UserService userService;
+  private RestTemplate rest;
+  private Path base;
+  private DirContext ldap;
+  private ExpressionParser parser;
+  private static final Set<String> COLUMNS = Set.of("name", "age");
+
+  // --- SQL ---
+  protected void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    String id = req.getParameter("id");
+    // ruleid: sql-injection
+    statement.executeQuery("SELECT * FROM users WHERE id = '" + id + "'");
+    // ruleid: sql-injection
+    statement.executeUpdate(String.format("DELETE FROM users WHERE id = '%s'", id));
+    StringBuilder sql = new StringBuilder("SELECT * FROM users");
+    sql.append(" WHERE id = '").append(id).append("'");
+    // ruleid: sql-injection
+    statement.execute(sql.toString());
+    find(id);
+    int n = Integer.parseInt(id);
+    // ok: sql-injection
+    statement.executeQuery("SELECT * FROM users WHERE id = " + n);
+    PreparedStatement ps = connection.prepareStatement("SELECT * FROM users WHERE id = ?");
+    ps.setString(1, id);
+    // ok: sql-injection
+    ps.executeQuery();
+    // ok: sql-injection
+    statement.executeQuery("SELECT * FROM users WHERE id = " + userService.lookup(id));
+    for (Cookie cookie : req.getCookies()) {
+      // ruleid: sql-injection
+      statement.executeQuery("SELECT * FROM s WHERE k = '" + cookie.getValue() + "'");
+    }
+  }
+
+  private void find(String key) {
+    // ruleid: sql-injection
+    jdbc.query("SELECT * FROM users WHERE k = '" + key + "'", mapper);
+  }
+
+  private void findSafe(String key) {
+    // ok: sql-injection
+    jdbc.query("SELECT * FROM users WHERE k = ?", mapper, key);
+  }
+
+  @GetMapping("/users/{id}")
+  public String spring(@PathVariable("id") String id, @RequestParam Integer page, String sort, @RequestBody UserForm form) {
+    findSafe(id);
+    // ruleid: sql-injection
+    em.createNativeQuery("SELECT * FROM users WHERE id = " + id);
+    // ruleid: sql-injection
+    session.createQuery("FROM User u WHERE u.name = '" + form.getName() + "'");
+    // ok: sql-injection
+    jdbc.queryForList("SELECT * FROM users OFFSET " + page);
+    // ruleid: sql-injection
+    jdbc.queryForList("SELECT * FROM users ORDER BY " + sort);
+    if (!COLUMNS.contains(sort)) {
+      throw new IllegalArgumentException();
+    }
+    // ok: sql-injection
+    jdbc.queryForList("SELECT * FROM users ORDER BY " + sort);
+    // ok: sql-injection
+    em.createNativeQuery("SELECT * FROM users WHERE id = " + UUID.fromString(id));
+    return "users";
+  }
+
+  @GET
+  @Path("/items")
+  public Response jaxrs(@QueryParam("q") String q, @Context SecurityContext ctx) {
+    // ruleid: sql-injection
+    em.createQuery("FROM Item i WHERE i.name LIKE '%" + q + "%'");
+    // ok: sql-injection
+    em.createQuery("FROM Item i WHERE i.name LIKE :q").setParameter("q", q);
+    return Response.ok().build();
+  }
+
+  // --- commands ---
+  @PostMapping("/ping")
+  public String ping(@RequestParam String host, @RequestParam int count) throws Exception {
+    // ruleid: command-injection
+    Runtime.getRuntime().exec("ping -c 1 " + host);
+    // ruleid: command-injection
+    new ProcessBuilder("sh", "-c", "ping " + host).start();
+    // ruleid: command-injection
+    new ProcessBuilder(command(host)).start();
+    // ok: command-injection
+    new ProcessBuilder("ping", "-c", String.valueOf(count), "localhost").start();
+    if (host.matches("[a-z0-9.]+")) {
+      // ok: command-injection
+      new ProcessBuilder("ping", host).start();
+    }
+    return "ping";
+  }
+
+  private String[] command(String host) {
+    return new String[] {"ping", host};
+  }
+
+  // --- files ---
+  @GetMapping("/files")
+  public Object files(@RequestParam String name, @RequestParam("file") MultipartFile file) throws Exception {
+    // ruleid: path-traversal
+    new FileInputStream("/srv/files/" + name);
+    // ruleid: path-traversal
+    file.transferTo(new File("/srv/files", file.getOriginalFilename()));
+    // ruleid: path-traversal
+    Files.readString(base.resolve(name));
+    // ok: path-traversal
+    new FileInputStream("/srv/files/" + FilenameUtils.getName(name));
+    String ext = name.substring(name.lastIndexOf(".") + 1);
+    // ok: path-traversal
+    return new File("/srv/files", UUID.randomUUID() + "." + ext);
+  }
+
+  @GetMapping("/checked")
+  public Object checked(@RequestParam String name) throws Exception {
+    // ok: path-traversal
+    Path path = base.resolve(name).normalize();
+    if (!path.startsWith(base)) {
+      throw new SecurityException();
+    }
+    return Files.readAllBytes(path);
+  }
+
+  @GetMapping("/checked2")
+  public Object checked2(@RequestParam String name) throws Exception {
+    if (name.contains("..")) {
+      throw new SecurityException();
+    }
+    // ok: path-traversal
+    return new File("/srv/files", name);
+  }
+
+  void unzip(ZipInputStream in, File dir) throws Exception {
+    ZipEntry entry;
+    while ((entry = in.getNextEntry()) != null) {
+      // ruleid: zip-slip
+      File out = new File(dir, entry.getName());
+      in.transferTo(new FileOutputStream(out));
+    }
+  }
+
+  void unzipChecked(ZipInputStream in, File dir) throws Exception {
+    ZipEntry entry = in.getNextEntry();
+    // ok: zip-slip
+    File out = new File(dir, entry.getName());
+    if (!out.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) {
+      throw new IOException("bad entry");
+    }
+    in.transferTo(new FileOutputStream(out));
+  }
+
+  // --- URLs ---
+  @GetMapping("/fetch")
+  public String fetch(@RequestParam String url, @RequestParam String id) throws Exception {
+    // ruleid: ssrf
+    new URL(url).openStream();
+    // ruleid: ssrf
+    rest.getForObject(url, String.class);
+    // ruleid: ssrf
+    rest.getForObject("https://" + id + ".internal.example/x", String.class);
+    // ruleid: ssrf
+    HttpClient.newHttpClient().send(HttpRequest.newBuilder().uri(URI.create(url)).build(), handler);
+    // ok: ssrf
+    rest.getForObject("https://api.example.com/items/" + id, String.class);
+    // ok: ssrf
+    rest.getForObject(baseUrl + "/items/" + id, String.class);
+    // ok: ssrf
+    rest.getForObject("https://api.example.com/items/{id}", String.class, id);
+    // ruleid: open-redirect
+    return "redirect:" + url;
+  }
+
+  @GetMapping("/go")
+  public void go(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    // ruleid: open-redirect
+    res.sendRedirect(req.getParameter("next"));
+    // ok: open-redirect
+    res.sendRedirect("/login?next=" + req.getParameter("next"));
+    // ok: open-redirect
+    res.sendRedirect(req.getContextPath() + "/home");
+    String next = req.getParameter("to");
+    if (!next.startsWith("/app/")) {
+      next = "/";
+    }
+    // ok: open-redirect
+    res.sendRedirect(next);
+  }
+
+  // --- HTML ---
+  protected void doPost(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    String name = req.getParameter("name");
+    // ruleid: reflected-xss
+    res.getWriter().println("<h1>Hello " + name + "</h1>");
+    PrintWriter out = res.getWriter();
+    // ruleid: reflected-xss
+    out.write(name);
+    // ok: reflected-xss
+    out.write(HtmlUtils.htmlEscape(name));
+    // ok: reflected-xss
+    out.write(StringEscapeUtils.escapeHtml4(name));
+    // ok: reflected-xss
+    out.write("<h1>Hello</h1>");
+  }
+
+  protected void json(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    res.setContentType("application/json");
+    // ok: reflected-xss
+    res.getWriter().print(req.getParameter("name"));
+  }
+
+  @GetMapping("/hello")
+  @ResponseBody
+  public String hello(@RequestParam String name, @RequestParam String view) {
+    if (view == null) {
+      // ok: reflected-xss
+      return "<p>Hello " + Encode.forHtml(name) + "</p>";
+    }
+    // ruleid: reflected-xss
+    return "<p>Hello " + name + "</p>";
+  }
+
+  // --- code ---
+  @GetMapping("/eval")
+  public String eval(@RequestParam String expr, @RequestParam String lang) throws Exception {
+    ScriptEngine engine = new ScriptEngineManager().getEngineByName("js");
+    // ruleid: code-injection
+    engine.eval(expr);
+    // ruleid: code-injection
+    parser.parseExpression(expr).getValue();
+    // ok: code-injection
+    parser.parseExpression("#root.name").getValue(expr);
+    StringWriter w = new StringWriter();
+    // ruleid: template-injection
+    Velocity.evaluate(context, w, "t", "Hello " + expr);
+    // ok: template-injection
+    Velocity.evaluate(context, w, "t", "Hello $name");
+    // ruleid: template-injection
+    return "pages/" + lang + "/home";
+  }
+
+  @GetMapping("/view")
+  public String view(@RequestParam String lang) {
+    // ok: template-injection
+    return "pages/" + (lang.equals("de") ? "de" : "en") + "/home";
+  }
+
+  // --- LDAP, XPath, NoSQL ---
+  @PostMapping("/login")
+  public String login(@RequestParam String user, @RequestParam String type) throws Exception {
+    // ruleid: ldap-injection
+    ldap.search("ou=people", "(uid=" + user + ")", controls);
+    // ok: ldap-injection
+    ldap.search("ou=people", "(uid={0})", new Object[] {user}, controls);
+    // ok: ldap-injection
+    ldap.search("ou=people", "(uid=" + LdapEncoder.filterEncode(user) + ")", controls);
+    XPath xpath = XPathFactory.newInstance().newXPath();
+    // ruleid: xpath-injection
+    xpath.evaluate("//user[@name='" + user + "']", doc);
+    // ok: xpath-injection
+    xpath.evaluate("//user[@name=$name]", doc);
+    // ruleid: nosql-injection
+    new BasicQuery("{ name: '" + user + "' }");
+    // ok: nosql-injection
+    new Query(Criteria.where("name").is(user));
+    // ruleid: unsafe-reflection
+    Class.forName(type).getDeclaredConstructor().newInstance();
+    // ok: unsafe-reflection
+    Class.forName("com.example.Handler");
+    return "ok";
+  }
+
+  // --- deserialization, XML ---
+  protected void doPut(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    // ruleid: unsafe-deserialization
+    Object o = new ObjectInputStream(req.getInputStream()).readObject();
+    byte[] raw = Base64.getDecoder().decode(req.getHeader("X-State"));
+    // ruleid: unsafe-deserialization
+    ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(raw));
+    Yaml yaml = new Yaml();
+    // ruleid: unsafe-deserialization
+    yaml.load(req.getInputStream());
+    // ok: unsafe-deserialization
+    new ObjectInputStream(new FileInputStream("/var/lib/app/cache.bin"));
+    Yaml safe = new Yaml(new SafeConstructor(new LoaderOptions()));
+    // ok: unsafe-deserialization
+    safe.load(req.getInputStream());
+    // ok: unsafe-deserialization
+    objectMapper.readValue(req.getInputStream(), UserForm.class);
+  }
+
+  protected void filtered(HttpServletRequest req) throws Exception {
+    // ok: unsafe-deserialization
+    ObjectInputStream in = new ObjectInputStream(req.getInputStream());
+    in.setObjectInputFilter(ObjectInputFilter.Config.createFilter("com.example.*;!*"));
+    in.readObject();
+  }
+}
+
+class DefaultXml {
+  void parse(HttpServletRequest req) throws Exception {
+    DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
+    // ruleid: xxe-request-body
+    builder.parse(req.getInputStream());
+    SAXReader reader = new SAXReader();
+    // ruleid: xxe-request-body
+    reader.read(req.getInputStream());
+    // ok: xxe-request-body
+    builder.parse(new File("/etc/app/config.xml"));
+  }
+}
+
+class HardenedXml {
+  void parse(HttpServletRequest req) throws Exception {
+    DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+    DocumentBuilder builder = factory.newDocumentBuilder();
+    // ok: xxe-request-body
+    builder.parse(req.getInputStream());
+  }
+}
