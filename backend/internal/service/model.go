@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 )
 
@@ -221,6 +222,9 @@ type Scan struct {
 	Pulled bool `json:"pulled"`
 	// Import is set on import scans (POST …/scans/import), nil otherwise.
 	Import *ScanImport `json:"import"`
+	// Coverage: what the scan looked at and what it left out; nil for scans
+	// that recorded none.
+	Coverage *coverage.Report `json:"coverage"`
 
 	OrgID     uuid.UUID `json:"-"`
 	ObjectKey string    `json:"-"`
@@ -308,7 +312,21 @@ type IssueSummary struct {
 	// nil for every other issue. Lists carry it too: "external" alone doesn't
 	// say which tool found an issue.
 	ExternalTool *string `json:"external_tool"`
+	// Confidence is the rule's (high, medium, low), nil when it states none.
+	Confidence *string `json:"confidence"`
+	// Dependency (direct, indirect) and Reachability (imported, not_imported)
+	// describe a vulnerable package. Like KEV and EPSS they only rank issues.
+	Dependency   *string `json:"dependency"`
+	Reachability *string `json:"reachability"`
 }
+
+// FlowStep is one step of an issue's data flow (sarif.FlowStep).
+type FlowStep struct {
+	Kind     string `json:"kind"`
+	FilePath string `json:"file_path"`
+	Line     int    `json:"line"`
+}
+
 type ScanRef struct {
 	ID        uuid.UUID `json:"id"`
 	CreatedAt Time      `json:"created_at"`
@@ -345,6 +363,10 @@ type Issue struct {
 	// ImageLayer: for a secret Gitleaks found in an image's layers, the lowest
 	// layer that holds it, even when a later layer deletes the file.
 	ImageLayer *IssueImageLayer `json:"image_layer"`
+	// DataFlow is a taint issue's path from source to sink, locations only.
+	DataFlow []FlowStep `json:"data_flow"`
+	// DependencyPath is the chain of packages that brings PackageName in.
+	DependencyPath []string `json:"dependency_path"`
 }
 
 type IssueImageLayer struct {

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 	"github.com/aupv9/warden/backend/internal/registry"
@@ -123,6 +124,8 @@ type Outcome struct {
 	// in its SARIF (sarif.LoadedOrgRules): the ones that ran. Opengrep runs
 	// the rest of a config when one rule fails to load.
 	OrgRulesLoaded map[string]map[string]bool
+	// Coverage: what was scanned and what wasn't; nil when unknown.
+	Coverage *coverage.Report
 	// Import: what an import scan read, dropped and screened (kind import).
 	Import *ImportStats
 }

@@ -29,7 +29,8 @@ func issueSummaryCols(now string) string {
 		i.file_path, i.start_line, i.package_name, i.package_version, i.fixed_version,
 		au.id, au.email::text, au.display_name, i.due_at,
 		(i.due_at IS NOT NULL AND i.due_at < ` + now + ` AND i.status IN ` + activeStatuses + `), i.updated_at,
-		i.target, coalesce(vi.kev, false), vi.epss, i.license_category, i.external_tool`
+		i.target, coalesce(vi.kev, false), vi.epss, i.license_category, i.external_tool,
+		i.confidence, i.dependency, i.reachability`
 }
 
 // issueBase is the issue/project join every issue query filters on.
@@ -61,7 +62,8 @@ func summaryDest(s *service.IssueSummary, aID **uuid.UUID, aEmail, aName **strin
 	return []any{&s.ID, &s.Key, &s.ProjectID, &s.Title, &s.Severity, &s.Status, &s.Tool, &s.RuleID,
 		&s.FilePath, &s.StartLine, &s.PackageName, &s.PackageVersion, &s.FixedVersion,
 		aID, aEmail, aName, &s.DueAt, &s.PastSLA, &s.UpdatedAt,
-		&s.Target, &s.KEV, &s.EPSS, &s.LicenseCategory, &s.ExternalTool}
+		&s.Target, &s.KEV, &s.EPSS, &s.LicenseCategory, &s.ExternalTool,
+		&s.Confidence, &s.Dependency, &s.Reachability}
 }
 
 func scanSummary(row pgx.CollectableRow) (service.IssueSummary, error) {
@@ -275,7 +277,8 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 			(SELECT count(*) FROM occurrence o WHERE o.issue_id = i.id), i.version, i.assignee_id, i.number, p.key,
 			vi.epss_percentile, to_char(vi.kev_added, 'YYYY-MM-DD'), coalesce(vi.kev_ransomware, false),
 			i.commit_sha, i.committed_at, i.commit_count, orl.id, orl.name,
-			i.image_layer_digest, i.image_layer_index, i.image_layer_count` +
+			i.image_layer_digest, i.image_layer_index, i.image_layer_count,
+			coalesce(i.data_flow, '[]'), coalesce(i.dependency_path, '{}')` +
 		issueFrom + ` JOIN scan fs ON fs.id = i.first_seen_scan_id JOIN scan ls ON ls.id = i.last_seen_scan_id` +
 		orgRuleJoin + ` WHERE i.id = $1`
 	if forUpdate {
@@ -299,7 +302,8 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 		&iss.FirstSeenScan.ID, &iss.FirstSeenScan.CreatedAt, &iss.LastSeenScan.ID, &iss.LastSeenScan.CreatedAt,
 		&iss.Occurrences, &iss.Version, &iss.AssigneeID, &iss.Number, &iss.ProjectKey,
 		&iss.EPSSPercentile, &iss.KEVAdded, &iss.KEVRansomware, &commitSHA, &committedAt, &commitCount,
-		&orgRuleID, &orgRuleName, &layerDigest, &layerIndex, &layerCount)
+		&orgRuleID, &orgRuleName, &layerDigest, &layerIndex, &layerCount,
+		&iss.DataFlow, &iss.DependencyPath)
 	err := r.tx.QueryRow(ctx, q, issueID, now).Scan(dest...)
 	if isOrgRule(iss.Tool, iss.RuleID) {
 		iss.OrgRule = &service.IssueOrgRule{RuleID: iss.RuleID, Name: orgRuleName, ScanRuleID: orgRuleID}

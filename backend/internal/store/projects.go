@@ -182,7 +182,8 @@ const scanSelect = `SELECT s.id, s.org_id, s.project_id, s.status::text, s.file_
 	vt.id, vt.name, vt.prefix::text, s.kind, s.target, s.image_ref,
 	CASE WHEN s.sbom_expires_at > now() THEN s.sbom_key END, s.sbom_size, s.sbom_sha256, s.sbom_components,
 	s.sbom_spdx_key, s.sbom_spdx_size, s.sbom_spdx_sha256, s.history_commits, s.history_truncated, s.org_rules, s.pulled,
-	s.import_tool, s.import_category, s.import_format, s.import_tool_version, s.import_results, s.import_dropped, s.import_screened
+	s.import_tool, s.import_category, s.import_format, s.import_tool_version, s.import_results, s.import_dropped, s.import_screened,
+	s.coverage
 	FROM scan s JOIN app_user u ON u.id = s.created_by LEFT JOIN api_token vt ON vt.id = s.via_token`
 
 func scanScan(row pgx.CollectableRow) (service.Scan, error) {
@@ -207,7 +208,8 @@ func scanScan(row pgx.CollectableRow) (service.Scan, error) {
 		&s.ObjectKey, &s.SHA256, &s.CreatedBy.ID, &s.CreatedBy.Email, &s.CreatedBy.DisplayName, &vtID, &vtName, &vtPrefix,
 		&s.Kind, &s.Target, &s.ImageRef, &sbomKey, &sbomSize, &sbomSum, &sbomComponents, &spdxKey, &spdxSize, &spdxSum,
 		&historyCommits, &historyTruncated, &s.OrgRules, &s.Pulled,
-		&importTool, &importCategory, &importFormat, &im.ToolVersion, &im.Results, &im.Dropped, &im.Screened)
+		&importTool, &importCategory, &importFormat, &im.ToolVersion, &im.Results, &im.Dropped, &im.Screened,
+		&s.Coverage)
 	// Set together on import scans only (scan_import_fields).
 	if importTool != nil && importCategory != nil && importFormat != nil {
 		im.Tool, im.Category, im.Format = *importTool, *importCategory, *importFormat

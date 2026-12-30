@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/aupv9/warden/backend/internal/domain/autoassign"
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
 	"github.com/aupv9/warden/backend/internal/domain/licensepolicy"
@@ -86,6 +87,8 @@ type Input struct {
 	// findings then can't be external and which never touches an external
 	// issue.
 	Import *Import
+	// Coverage is recorded on the scan (scan.coverage); nil when unknown.
+	Coverage *coverage.Report
 }
 
 // Import is an import scan's tool (issue.external_tool of every issue it
@@ -433,6 +436,15 @@ func (a applier) apply(ctx context.Context, p Plan) error {
 		org_rules = $6 WHERE id = $1`, a.in.ScanID, a.in.Status, stats, p.NeedsConfirmation, now, refs); err != nil {
 		return fmt.Errorf("finish scan: %w", err)
 	}
+	if c := a.in.Coverage; c != nil {
+		raw, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		if _, err := a.db.Exec(ctx, `UPDATE scan SET coverage = $2 WHERE id = $1`, a.in.ScanID, raw); err != nil {
+			return fmt.Errorf("record coverage: %w", err)
+		}
+	}
 	if s := a.in.SBOM; s != nil {
 		var spdxSize *int64
 		if s.SPDXKey != "" {
@@ -483,6 +495,14 @@ func imageLayer(f sarif.Finding) (digest *string, index, count *int) {
 	return nil, nil, nil
 }
 
+// dataFlow is a finding's issue.data_flow (nil when it has none).
+func dataFlow(f sarif.Finding) ([]byte, error) {
+	if len(f.DataFlow) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(f.DataFlow)
+}
+
 // autoAssign returns the first matching rule (1-based) whose assignee is
 // still eligible, or 0.
 func (a applier) autoAssign(f sarif.Finding) (int, uuid.UUID) {
@@ -514,17 +534,23 @@ func (a applier) create(ctx context.Context, number int, n NewIssue, now time.Ti
 		}
 		external = &a.in.Import.Tool
 	}
-	_, err := a.db.Exec(ctx, `INSERT INTO issue (id, org_id, project_id, number, fingerprint, tool, rule_id, title,
+	flow, err := dataFlow(f)
+	if err != nil {
+		return err
+	}
+	_, err = a.db.Exec(ctx, `INSERT INTO issue (id, org_id, project_id, number, fingerprint, tool, rule_id, title,
 		description, remediation, severity, status, file_path, start_line, end_line, snippet, cwe, cve,
 		package_name, package_version, fixed_version, first_seen_scan_id, last_seen_scan_id, due_at, created_at, updated_at, assignee_id, target,
-		license_category, commit_sha, committed_at, commit_count, image_layer_digest, image_layer_index, image_layer_count, external_tool)
+		license_category, commit_sha, committed_at, commit_count, image_layer_digest, image_layer_index, image_layer_count, external_tool,
+		confidence, data_flow, dependency, dependency_path, reachability)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $24, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21, $22, $23, $23, $25, $26,
-		$27, $28, $29, $30, $31, $32, $33, $34)`,
+		$27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39)`,
 		id, a.in.OrgID, a.in.ProjectID, number, n.Fingerprint, f.Tool, f.RuleID, f.Title,
 		nullable(f.Description), nullable(f.Remediation), string(f.Severity), nullable(f.FilePath), f.StartLine, f.EndLine,
 		nullable(f.Snippet), f.CWE, f.CVE, nullable(f.PackageName), nullable(f.PackageVersion), nullable(f.FixedVersion),
 		a.in.ScanID, a.sla.DueAt(f.Severity, now), now, string(status), assignee, a.in.Target, nullable(f.LicenseCategory),
-		sha, committed, commits, layer, layerIndex, layers, external)
+		sha, committed, commits, layer, layerIndex, layers, external,
+		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability))
 	if err != nil {
 		return fmt.Errorf("create issue: %w", err)
 	}
@@ -555,11 +581,17 @@ func (a applier) sighting(ctx context.Context, s Sighting, now time.Time) error 
 	// user-visible edit, so version and updated_at stay put.
 	sha, committed, commits := commit(f)
 	layer, layerIndex, layers := imageLayer(f)
+	flow, err := dataFlow(f)
+	if err != nil {
+		return err
+	}
 	if _, err := a.db.Exec(ctx, `UPDATE issue SET last_seen_scan_id = $2, file_path = $3, start_line = $4, end_line = $5,
 		snippet = $6, license_category = $7, commit_sha = $8, committed_at = $9, commit_count = $10,
-		image_layer_digest = $11, image_layer_index = $12, image_layer_count = $13 WHERE id = $1`,
+		image_layer_digest = $11, image_layer_index = $12, image_layer_count = $13,
+		confidence = $14, data_flow = $15, dependency = $16, dependency_path = $17, reachability = $18 WHERE id = $1`,
 		id, a.in.ScanID, nullable(f.FilePath), f.StartLine, f.EndLine,
-		nullable(f.Snippet), nullable(f.LicenseCategory), sha, committed, commits, layer, layerIndex, layers); err != nil {
+		nullable(f.Snippet), nullable(f.LicenseCategory), sha, committed, commits, layer, layerIndex, layers,
+		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability)); err != nil {
 		return fmt.Errorf("update issue: %w", err)
 	}
 	sev := s.Issue.Severity

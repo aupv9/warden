@@ -139,12 +139,36 @@ type Finding struct {
 	// its key's path is "<target>::<path>", so imports of another tool or
 	// category never share an issue. Set by internal/scan/importer only.
 	ImportTarget string `json:"-"`
+	// Confidence is the rule's: high, medium, low, or "" when it states none.
+	Confidence string `json:"confidence,omitempty"`
+	// DataFlow is a taint finding's path from source to sink, at most
+	// MaxFlowSteps. Locations only, never code.
+	DataFlow []FlowStep `json:"data_flow,omitempty"`
+	// Dependency is direct or indirect ("" when unknown), DependencyPath the
+	// packages that bring PackageName in, from the project's own dependency to
+	// it, at most MaxDependencyPath; Reachability is imported or not_imported
+	// ("" when unknown). Trivy vulnerabilities only.
+	Dependency     string   `json:"dependency,omitempty"`
+	DependencyPath []string `json:"dependency_path,omitempty"`
+	Reachability   string   `json:"reachability,omitempty"`
 	// RuleDescription is the rule's own text from the SARIF rule metadata
 	// (full description, else a non-generic short one), never the result's
 	// message, which Opengrep fills with matched code ($X). Rule tests show it.
 	RuleDescription string         `json:"-"`
 	Raw             map[string]any `json:"-"`
 }
+
+// FlowStep is one step of a finding's data flow. Kind is source, step or sink.
+type FlowStep struct {
+	Kind     string `json:"kind"`
+	FilePath string `json:"file_path"`
+	Line     int    `json:"line"`
+}
+
+const (
+	MaxFlowSteps      = 50
+	MaxDependencyPath = 32 // issue.dependency_path's CHECK
+)
 
 // Commit is the commit a secret was found in. After CollapseHistory it is the
 // oldest commit that added the secret, and Count how many commits did.

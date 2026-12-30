@@ -748,6 +748,17 @@
               }
             ],
             "description": "Set on import scans (kind import), whose target is '(import) <tool>[ <category>]' and tools ['external']."
+          },
+          "coverage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null until the scan finishes, and for scans that recorded none."
           }
         },
         "required": [
@@ -772,7 +783,8 @@
           "history",
           "org_rules",
           "pulled",
-          "import"
+          "import",
+          "coverage"
         ],
         "additionalProperties": false
       },
@@ -950,6 +962,43 @@
               }
             ],
             "description": "The tool an imported issue (tool external) came from; null otherwise."
+          },
+          "confidence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "high",
+              "medium",
+              "low",
+              null
+            ],
+            "description": "The rule's confidence; null when it states none."
+          },
+          "dependency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "direct",
+              "indirect",
+              null
+            ],
+            "description": "Whether the project asks for the vulnerable package itself."
+          },
+          "reachability": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "imported",
+              "not_imported",
+              null
+            ],
+            "description": "Whether the project's code imports the vulnerable package; null when unknown. Only ranks: never changes severity, status or SLA."
           }
         },
         "required": [
@@ -974,7 +1023,10 @@
           "kev",
           "epss",
           "license_category",
-          "external_tool"
+          "external_tool",
+          "confidence",
+          "dependency",
+          "reachability"
         ],
         "additionalProperties": false
       },
@@ -1328,6 +1380,82 @@
               }
             ],
             "description": "The tool an imported issue (tool external) came from; null otherwise."
+          },
+          "confidence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "high",
+              "medium",
+              "low",
+              null
+            ],
+            "description": "The rule's confidence; null when it states none."
+          },
+          "dependency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "direct",
+              "indirect",
+              null
+            ],
+            "description": "Whether the project asks for the vulnerable package itself."
+          },
+          "reachability": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "imported",
+              "not_imported",
+              null
+            ],
+            "description": "Whether the project's code imports the vulnerable package; null when unknown. Only ranks: never changes severity, status or SLA."
+          },
+          "data_flow": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "source",
+                    "step",
+                    "sink"
+                  ]
+                },
+                "file_path": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "kind",
+                "file_path",
+                "line"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Path of a taint finding from source to sink: locations only, never code."
+          },
+          "dependency_path": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "The packages that bring the vulnerable one in, from the direct dependency to it."
           }
         },
         "required": [
@@ -1372,7 +1500,12 @@
           "commit",
           "org_rule",
           "image_layer",
-          "external_tool"
+          "external_tool",
+          "confidence",
+          "dependency",
+          "reachability",
+          "data_flow",
+          "dependency_path"
         ],
         "additionalProperties": false
       },
@@ -4695,6 +4828,105 @@
           "results",
           "dropped",
           "screened"
+        ],
+        "additionalProperties": false
+      },
+      "CoverageSkip": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "The scanner; empty for the upload check, before any scanner ran."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "excluded_dir",
+              "not_regular",
+              "nested_archive",
+              "duplicate",
+              "large_binary",
+              "too_large",
+              "parse_error",
+              "timeout",
+              "tool_error",
+              "unresolved_dependencies"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "examples": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string"
+            },
+            "description": "A few of the paths; count is complete."
+          }
+        },
+        "required": [
+          "tool",
+          "reason",
+          "count",
+          "examples"
+        ],
+        "additionalProperties": false
+      },
+      "ScanCoverage": {
+        "type": "object",
+        "description": "What a scan looked at and what it left out.",
+        "properties": {
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Files that were scanned."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoverageSkip"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "rules": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Opengrep rules for the language; 0 means its code got no SAST."
+                }
+              },
+              "required": [
+                "name",
+                "files",
+                "rules"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "rule_errors": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Rules a scanner couldn't load."
+          }
+        },
+        "required": [
+          "files",
+          "skipped",
+          "languages",
+          "rule_errors"
         ],
         "additionalProperties": false
       }

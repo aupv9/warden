@@ -1697,6 +1697,8 @@ export interface components {
             pulled: boolean;
             /** @description Set on import scans (kind import), whose target is '(import) <tool>[ <category>]' and tools ['external']. */
             import: components["schemas"]["ScanImport"] | null;
+            /** @description null until the scan finishes, and for scans that recorded none. */
+            coverage: components["schemas"]["ScanCoverage"] | null;
         };
         Upload: {
             /** @enum {string} */
@@ -1747,6 +1749,21 @@ export interface components {
             license_category: "forbidden" | "restricted" | "reciprocal" | "notice" | "permissive" | "unencumbered" | "unknown" | null;
             /** @description The tool an imported issue (tool external) came from; null otherwise. */
             external_tool: components["schemas"]["ImportTool"] | null;
+            /**
+             * @description The rule's confidence; null when it states none.
+             * @enum {string|null}
+             */
+            confidence: "high" | "medium" | "low" | null;
+            /**
+             * @description Whether the project asks for the vulnerable package itself.
+             * @enum {string|null}
+             */
+            dependency: "direct" | "indirect" | null;
+            /**
+             * @description Whether the project's code imports the vulnerable package; null when unknown. Only ranks: never changes severity, status or SLA.
+             * @enum {string|null}
+             */
+            reachability: "imported" | "not_imported" | null;
         };
         Issue: {
             /** Format: uuid */
@@ -1844,6 +1861,30 @@ export interface components {
             } | null;
             /** @description The tool an imported issue (tool external) came from; null otherwise. */
             external_tool: components["schemas"]["ImportTool"] | null;
+            /**
+             * @description The rule's confidence; null when it states none.
+             * @enum {string|null}
+             */
+            confidence: "high" | "medium" | "low" | null;
+            /**
+             * @description Whether the project asks for the vulnerable package itself.
+             * @enum {string|null}
+             */
+            dependency: "direct" | "indirect" | null;
+            /**
+             * @description Whether the project's code imports the vulnerable package; null when unknown. Only ranks: never changes severity, status or SLA.
+             * @enum {string|null}
+             */
+            reachability: "imported" | "not_imported" | null;
+            /** @description Path of a taint finding from source to sink: locations only, never code. */
+            data_flow: {
+                /** @enum {string} */
+                kind: "source" | "step" | "sink";
+                file_path: string;
+                line: number;
+            }[];
+            /** @description The packages that bring the vulnerable one in, from the direct dependency to it. */
+            dependency_path: string[];
         };
         IssueEvent: {
             /** @description Numeric event id, as a string. */
@@ -2726,6 +2767,29 @@ export interface components {
             dropped: number | null;
             /** @description Strings dropped because Gitleaks matched them, once processed. */
             screened: number | null;
+        };
+        CoverageSkip: {
+            /** @description The scanner; empty for the upload check, before any scanner ran. */
+            tool: string;
+            /** @enum {string} */
+            reason: "excluded_dir" | "not_regular" | "nested_archive" | "duplicate" | "large_binary" | "too_large" | "parse_error" | "timeout" | "tool_error" | "unresolved_dependencies";
+            count: number;
+            /** @description A few of the paths; count is complete. */
+            examples: string[];
+        };
+        /** @description What a scan looked at and what it left out. */
+        ScanCoverage: {
+            /** @description Files that were scanned. */
+            files: number;
+            skipped: components["schemas"]["CoverageSkip"][];
+            languages: {
+                name: string;
+                files: number;
+                /** @description Opengrep rules for the language; 0 means its code got no SAST. */
+                rules: number;
+            }[];
+            /** @description Rules a scanner couldn't load. */
+            rule_errors: number;
         };
     };
     responses: never;
