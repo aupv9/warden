@@ -1,0 +1,263 @@
+rules:
+  - id: tls-certificate-validation-disabled
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Certificate checks are switched off for this client, so anyone on the network path can read and change the
+      traffic. Leave them on; for a private CA, pass its certificate file (verify="/path/ca.pem" or
+      ssl.create_default_context(cafile=...)).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      # requests.get(..., verify=False) has an upstream rule
+      - pattern: httpx.$ANY(..., verify=False, ...)
+      - pattern: aiohttp.TCPConnector(..., ssl=False, ...)
+      - pattern: aiohttp.TCPConnector(..., verify_ssl=False, ...)
+      - patterns:
+          - pattern: $S.verify = False
+          - pattern-inside: |
+              $S = requests.Session()
+              ...
+      - patterns:
+          - pattern: $S.verify = False
+          - pattern-inside: |
+              with requests.Session() as $S: ...
+      - patterns:
+          - pattern: $CTX.verify_mode = ssl.CERT_NONE
+          - pattern-inside: |
+              $CTX = $ANY
+              ...
+      - pattern: smtplib.SMTP_SSL(..., context=ssl._create_unverified_context(...), ...)
+      - pattern: ssl._create_default_https_context = ssl._create_unverified_context
+
+  - id: weak-password-hash
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use a password hash: argon2-cffi, bcrypt,
+      hashlib.scrypt or werkzeug's generate_password_hash.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text))?$
+      - patterns:
+          - pattern-either:
+              - pattern: $OBJ["$KEY"]
+              - pattern: $OBJ.get("$KEY", ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^\w*(password|passwd|pwd|passphrase)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: hashlib.$ALG($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(md5|sha1|sha224|sha256|sha384|sha512|sha3_\d+)$
+              - pattern: hashlib.new($ALG, $X, ...)
+          - focus-metavariable: $X
+          # Have I Been Pwned's range API takes a SHA-1 prefix
+          - pattern-not-inside: |
+              def $FUNC(...):
+                ...
+                <... "=~/pwnedpasswords/" ...>
+                ...
+
+  - id: insecure-random-token
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built with the random module, which is
+      predictable, so an attacker can guess it. Use the secrets module (token_urlsafe, choice, randbelow).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: random.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(random|randint|randrange|choice|choices|sample|getrandbits|uniform|randbytes)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = $X
+              - pattern: $O.$NAME = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|captcha|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              def $NAME(...): ...
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^_*(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          - pattern: return $X
+          - focus-metavariable: $X
+
+  - id: xxe-entities-enabled
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This lxml parser resolves external entities, so a document from outside can read local files or make the
+      server send requests. Set resolve_entities=False and no_network=True, or parse with defusedxml.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: lxml.etree.XMLParser(..., resolve_entities=True, ...)
+      - pattern: lxml.etree.XMLParser(..., no_network=False, ...)
+      - pattern: $P.setFeature(xml.sax.handler.feature_external_ges, True)
+
+  - id: jwt-signature-not-verified
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The token is read without checking its signature, so anyone can forge its claims (user id, roles). Pass the
+      key and algorithms=[...] and leave verify_signature on.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.5"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$PROP
+              - pattern: request.$PROP
+              - pattern: self.request.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(args|form|values|json|data|files|cookies|headers|query_string|full_path|url|GET|POST|COOKIES|FILES|META|body|query_params|path_params|match_info|query|query_arguments|body_arguments|rel_url|stream)$
+      - patterns:
+          - pattern-either:
+              - pattern: request.$CALL(...)
+              - pattern: self.request.$CALL(...)
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(get_json|get_data|json|form|body|post|text|read|get_full_path|build_absolute_uri)$
+      - pattern: self.get_argument(...)
+      - pattern: self.get_query_argument(...)
+      - pattern: self.get_body_argument(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  def $FUNC(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  def $FUNC(..., $P: $T, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  def $FUNC(..., $P = $DEFAULT, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  async def $FUNC(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  async def $FUNC(..., $P: $T, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  async def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+              - pattern-inside: |
+                  @$APP.$VERB("$ROUTE", ...)
+                  async def $FUNC(..., $P = $DEFAULT, ...): ...
+          - metavariable-regex:
+              metavariable: $VERB
+              regex: ^(get|post|put|delete|patch|route|api_route)$
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
+          - pattern-not-inside: |
+              def $FUNC(..., $P: int, ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: int = $DEFAULT, ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: $T = Depends(...), ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P = Depends(...), ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: UUID, ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: bool, ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: bool = $DEFAULT, ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: float, ...): ...
+          - pattern-not-inside: |
+              def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
+          - pattern-not-inside: |
+              @$APP.$VERB("=~/<int:/", ...)
+              def $FUNC(...): ...
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'jwt.decode($X, ..., options={..., "verify_signature": False, ...}, ...)'
+              - pattern: jwt.decode($X, ..., verify=False, ...)
+              - pattern: jwt.get_unverified_claims($X)
+              - pattern: jose.jwt.get_unverified_claims($X)
+              - pattern: 'jose.jwt.decode($X, ..., options={..., "verify_signature": False, ...}, ...)'
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              def $FUNC(...):
+                ...
+                jwt.decode($Y, $KEY, ..., algorithms=$ALGS, ...)
+                ...

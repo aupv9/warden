@@ -576,6 +576,26 @@ rules:
               - pattern: $X.StartsWith("...", ...)
               - pattern: Regex.IsMatch($X, "...")
           - focus-metavariable: $X
+      # var u = new Uri(target), and a test of u.Host further down
+      - by-side-effect: true
+        patterns:
+          - pattern: new Uri($X, ...)
+          - pattern-either:
+              - pattern-inside: |
+                  var $U = $ANY;
+                  ...
+                  if (<... $U.Host ...>) $THEN
+              - pattern-inside: |
+                  Uri $U = $ANY;
+                  ...
+                  if (<... $U.Host ...>) $THEN
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: Uri.TryCreate($X, ...)
+          - pattern-inside: |
+              if (<... $U.Host ...>) $THEN
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -718,6 +738,26 @@ rules:
               - pattern: $X.StartsWith("...", ...)
               - pattern: $INTERACTION.IsValidReturnUrl($X)
               - pattern: $INTERACTION.GetAuthorizationContextAsync($X, ...)
+          - focus-metavariable: $X
+      # var u = new Uri(target), and a test of u.Host further down
+      - by-side-effect: true
+        patterns:
+          - pattern: new Uri($X, ...)
+          - pattern-either:
+              - pattern-inside: |
+                  var $U = $ANY;
+                  ...
+                  if (<... $U.Host ...>) $THEN
+              - pattern-inside: |
+                  Uri $U = $ANY;
+                  ...
+                  if (<... $U.Host ...>) $THEN
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: Uri.TryCreate($X, ...)
+          - pattern-inside: |
+              if (<... $U.Host ...>) $THEN
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:

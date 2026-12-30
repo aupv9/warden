@@ -645,6 +645,18 @@ rules:
           - metavariable-regex:
               metavariable: $X
               regex: ^(?!['"])
+      # $host = parse_url($url, PHP_URL_HOST), and a test of it further down
+      - by-side-effect: true
+        patterns:
+          - pattern: parse_url($X, ...)
+          - pattern-either:
+              - pattern-inside: |
+                  $H = $ANY;
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  if (<... parse_url(...) ...>) { ... }
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -830,6 +842,18 @@ rules:
               - pattern: str_starts_with($X, ...)
               - pattern: preg_match("=~/^.\^/", $X)
           - focus-metavariable: $X
+      # $host = parse_url($url, PHP_URL_HOST), and a test of it further down
+      - by-side-effect: true
+        patterns:
+          - pattern: parse_url($X, ...)
+          - pattern-either:
+              - pattern-inside: |
+                  $H = $ANY;
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  if (<... parse_url(...) ...>) { ... }
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -966,6 +990,18 @@ rules:
               - pattern: strpos($X, ...)
               - pattern: preg_match("=~/^.\^/", $X)
               - pattern: wp_validate_redirect($X, ...)
+          - focus-metavariable: $X
+      # $host = parse_url($url, PHP_URL_HOST), and a test of it further down
+      - by-side-effect: true
+        patterns:
+          - pattern: parse_url($X, ...)
+          - pattern-either:
+              - pattern-inside: |
+                  $H = $ANY;
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  if (<... parse_url(...) ...>) { ... }
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:

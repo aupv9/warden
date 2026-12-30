@@ -1,0 +1,31 @@
+@RestController
+class HostCheck {
+  private RestTemplate restTemplate;
+
+  @GetMapping("/unchecked")
+  String unchecked(@RequestParam String target) throws Exception {
+    URI u = URI.create(target);
+    // ruleid: ssrf
+    return restTemplate.getForObject(target, String.class);
+  }
+
+  @GetMapping("/checked")
+  String checked(@RequestParam String target) throws Exception {
+    URI u = URI.create(target);
+    if (!ALLOWED.contains(u.getHost())) {
+      throw new IllegalArgumentException();
+    }
+    // ok: ssrf
+    return restTemplate.getForObject(target, String.class);
+  }
+
+  @GetMapping("/go")
+  String go(@RequestParam String target) throws Exception {
+    String host = new URL(target).getHost();
+    if (!"example.com".equals(host)) {
+      return "error";
+    }
+    // ok: open-redirect
+    return "redirect:" + target;
+  }
+}

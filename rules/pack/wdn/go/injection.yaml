@@ -119,6 +119,11 @@ rules:
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(Query|QueryRow|Exec|Prepare|Queryx|QueryRowx|NamedExec|NamedQuery|MustExec|Raw)$
+                  # The arguments of a prepared statement are bound.
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)^(?!.*(stmt|statement|prepared)$)
+                  - pattern-not: "($S : *sql.Stmt).$M(...)"
                   - pattern-not: "($C : *gin.Context).Query(...)"
                   - pattern-not: "($C : *fiber.Ctx).Query(...)"
               - patterns:
@@ -581,10 +586,36 @@ rules:
       - by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: slices.Contains($ALLOWED, $X)
+              - patterns:
+                  - pattern: slices.Contains($ALLOWED, $X)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
               - pattern: slices.Contains($ALLOWED, $X.Host)
               - pattern: slices.Contains($ALLOWED, $X.Hostname())
+              - pattern: $ALLOWED[$X.Host]
+              - pattern: $ALLOWED[$X.Hostname()]
+              # u, err := url.Parse(target), and a test of the host further down
+              - patterns:
+                  - pattern: url.Parse($X)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Host ...> { ... }
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Hostname() ...> { ... }
               - pattern: strings.HasPrefix($X, "...")
+              # isSameSite(ctx, target)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK(..., $X, ...)
+                      - pattern: $M.$CHECK(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
     pattern-sinks:
@@ -728,10 +759,36 @@ rules:
       - by-side-effect: true
         patterns:
           - pattern-either:
-              - pattern: slices.Contains($ALLOWED, $X)
+              - patterns:
+                  - pattern: slices.Contains($ALLOWED, $X)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
               - pattern: slices.Contains($ALLOWED, $X.Host)
               - pattern: slices.Contains($ALLOWED, $X.Hostname())
+              - pattern: $ALLOWED[$X.Host]
+              - pattern: $ALLOWED[$X.Hostname()]
+              # u, err := url.Parse(target), and a test of the host further down
+              - patterns:
+                  - pattern: url.Parse($X)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Host ...> { ... }
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Hostname() ...> { ... }
               - pattern: strings.HasPrefix($X, "...")
+              # isSameSite(ctx, target)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK(..., $X, ...)
+                      - pattern: $M.$CHECK(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
 
@@ -855,6 +912,7 @@ rules:
       - pattern: url.QueryEscape(...)
       - pattern: url.PathEscape(...)
       - pattern: json.Marshal(...)
+      - pattern: os.ReadFile(...)
       - pattern: strconv.Quote(...)
       - pattern: $POLICY.Sanitize(...)
       - pattern: $POLICY.SanitizeBytes(...)

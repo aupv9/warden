@@ -1,0 +1,191 @@
+import os
+import pickle
+import subprocess
+import tarfile
+from urllib.parse import quote, urlparse
+
+import flask
+import requests
+import yaml
+from flask import Flask, redirect, render_template_string, request, send_file, url_for
+from lxml import etree
+from markupsafe import Markup, escape
+
+app = Flask(__name__)
+
+COLUMNS = {"name": "u.name", "age": "u.age"}
+API = "https://api.example.com"
+
+
+@app.route("/user")
+def user():
+    name = request.args.get("name")
+    # ruleid: sql-injection
+    cursor.execute("SELECT * FROM users WHERE name = '" + name + "'")
+    # ruleid: sql-injection
+    cursor.execute(f"SELECT * FROM users WHERE name = '{name}'")
+    # ruleid: sql-injection
+    cursor.execute("SELECT * FROM users WHERE name = '%s'" % name)
+    # ok: sql-injection
+    cursor.execute("SELECT * FROM users WHERE name = %s", (name,))
+    # ok: sql-injection
+    cursor.execute("SELECT * FROM users WHERE id = %d" % int(name))
+    # ok: sql-injection
+    cursor.execute("SELECT * FROM users u ORDER BY " + COLUMNS[request.args["sort"]])
+    find(request.form["name"])
+
+
+def find(name):
+    # ruleid: sql-injection
+    cursor.execute("DELETE FROM users WHERE name = '" + name + "'")
+
+
+@app.route("/sorted")
+def sorted_users():
+    sort = request.args.get("sort")
+    if sort not in ("name", "age"):
+        flask.abort(400)
+    # ok: sql-injection
+    cursor.execute("SELECT * FROM users ORDER BY " + sort)
+
+
+@app.route("/ping")
+def ping():
+    host = request.args.get("host")
+    # ruleid: command-injection
+    os.system("ping -c 1 " + host)
+    # ruleid: command-injection
+    subprocess.check_output(f"ping -c 1 {host}", shell=True)
+    # ruleid: command-injection
+    subprocess.run(["sh", "-c", "ping -c 1 " + host])
+    # ok: command-injection
+    subprocess.run(["ping", "-c", "1", host])
+    # ok: command-injection
+    os.system("ping -c 1 " + shlex.quote(host))
+
+
+@app.route("/calc")
+def calc():
+    # ruleid: code-injection
+    result = eval(request.args.get("expr"))
+    # ok: code-injection
+    result = ast.literal_eval(request.args.get("expr"))
+    # ruleid: template-injection
+    render_template_string("Hello " + request.args["name"])
+    # ok: template-injection
+    render_template_string("Hello {{ name }}", name=request.args["name"])
+
+
+@app.route("/file")
+def file():
+    name = request.args.get("name")
+    # ruleid: path-traversal
+    open(os.path.join("/srv/files", name))
+    # ruleid: path-traversal
+    send_file("/srv/files/" + name)
+    # ok: path-traversal
+    open(os.path.join("/srv/files", os.path.basename(name)))
+    upload = request.files["file"]
+    # ruleid: path-traversal
+    upload.save(os.path.join("/srv/files", upload.filename))
+    # ok: path-traversal
+    upload.save(os.path.join("/srv/files", secure_filename(upload.filename)))
+
+
+@app.route("/checked")
+def checked_file():
+    path = os.path.realpath(os.path.join("/srv/files", request.args["name"]))
+    if not path.startswith("/srv/files/"):
+        flask.abort(404)
+    # ok: path-traversal
+    return send_file(path)
+
+
+@app.route("/fetch")
+def fetch():
+    url = request.args.get("url")
+    # ruleid: ssrf
+    requests.get(url, timeout=5)
+    # ruleid: ssrf
+    requests.get("http://" + url + "/status", timeout=5)
+    # ok: ssrf
+    requests.get("https://api.example.com/items/" + url, timeout=5)
+    # ok: ssrf
+    requests.get(f"https://api.example.com/items/{url}", timeout=5)
+    # ok: ssrf
+    requests.get(f"{API}/items/{url}", timeout=5)
+    # ruleid: open-redirect
+    redirect(url)
+    # ok: open-redirect
+    redirect(url_for("login", next=url))
+    # ok: open-redirect
+    redirect("/login?next=" + quote(url))
+    if urlparse(url).hostname not in HOSTS:
+        flask.abort(400)
+    # ok: ssrf
+    requests.get(url, timeout=5)
+
+
+@app.route("/fetch-checked")
+def fetch_checked():
+    url = request.args.get("url")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in HOSTS:
+        flask.abort(400)
+    # ok: ssrf
+    requests.get(url, timeout=5)
+
+
+@app.route("/hello")
+def hello():
+    name = request.args.get("name", "")
+    # ruleid: reflected-xss
+    Markup("<b>" + name + "</b>")
+    if name == "x":
+        # ok: reflected-xss
+        return "<h1>Hello " + str(escape(name)) + "</h1>"
+    # ruleid: reflected-xss
+    return "<h1>Hello " + name + "</h1>"
+
+
+@app.route("/greet/<name>")
+def greet(name):
+    # ruleid: reflected-xss
+    return f"<h1>Hello {name}</h1>"
+
+
+@app.route("/state", methods=["POST"])
+def state():
+    # ruleid: unsafe-deserialization
+    pickle.loads(base64.b64decode(request.cookies["state"]))
+    # ruleid: unsafe-deserialization
+    yaml.load(request.data, Loader=yaml.Loader)
+    # ok: unsafe-deserialization
+    yaml.safe_load(request.data)
+    # ok: unsafe-deserialization
+    json.loads(request.data)
+
+
+@app.route("/login")
+def login():
+    user = request.form["user"]
+    # ruleid: ldap-injection
+    conn.search_s("ou=people", 2, "(uid=%s)" % user)
+    # ok: ldap-injection
+    conn.search_s("ou=people", 2, "(uid=%s)" % escape_filter_chars(user))
+    # ruleid: xpath-injection
+    tree.xpath("//user[@name='" + user + "']")
+    # ok: xpath-injection
+    tree.xpath("//user[@name=$name]", name=user)
+
+
+def unpack(path, target):
+    with tarfile.open(path) as tar:
+        # ruleid: zip-slip
+        tar.extractall(target)
+
+
+def unpack_checked(path, target):
+    with tarfile.open(path) as tar:
+        # ok: zip-slip
+        tar.extractall(target, filter="data")

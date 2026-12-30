@@ -1,0 +1,72 @@
+import hashlib
+import random
+import secrets
+import ssl
+
+import aiohttp
+import httpx
+import jwt
+import requests
+from flask import request
+from lxml import etree
+
+
+def clients():
+    # ruleid: tls-certificate-validation-disabled
+    httpx.Client(verify=False)
+    # ok: tls-certificate-validation-disabled
+    httpx.Client(verify="/etc/ssl/internal-ca.pem")
+    # ruleid: tls-certificate-validation-disabled
+    aiohttp.TCPConnector(ssl=False)
+    session = requests.Session()
+    # ruleid: tls-certificate-validation-disabled
+    session.verify = False
+    ctx = ssl.create_default_context()
+    # ruleid: tls-certificate-validation-disabled
+    ctx.verify_mode = ssl.CERT_NONE
+
+
+def store(password, content):
+    # ruleid: weak-password-hash
+    digest = hashlib.sha256(password.encode()).hexdigest()
+    # ruleid: weak-password-hash
+    digest = hashlib.md5((salt + password).encode()).hexdigest()
+    # ok: weak-password-hash
+    digest = hashlib.sha256(content).hexdigest()
+    # ok: weak-password-hash
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def codes():
+    # ruleid: insecure-random-token
+    reset_token = "".join(random.choice(LETTERS) for _ in range(32))
+    # ruleid: insecure-random-token
+    otp = random.randint(100000, 999999)
+    # ok: insecure-random-token
+    session_token = secrets.token_urlsafe(32)
+    # ok: insecure-random-token
+    delay = random.uniform(0, 1)
+
+
+def generate_password():
+    # ruleid: insecure-random-token
+    return "".join(random.choices(LETTERS, k=12))
+
+
+def parsers():
+    # ruleid: xxe-entities-enabled
+    etree.XMLParser(resolve_entities=True)
+    # ok: xxe-entities-enabled
+    etree.XMLParser(resolve_entities=False, no_network=True)
+
+
+def claims():
+    token = request.headers["Authorization"]
+    # ruleid: jwt-signature-not-verified
+    return jwt.decode(token, options={"verify_signature": False})
+
+
+def verified_claims():
+    token = request.headers["Authorization"]
+    # ok: jwt-signature-not-verified
+    return jwt.decode(token, KEY, algorithms=["HS256"])

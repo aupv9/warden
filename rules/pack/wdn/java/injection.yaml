@@ -483,6 +483,30 @@ rules:
               - pattern: $X.matches("...")
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # URI u = new URI(target), and a test of u.getHost() further down
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: new URL($X)
+              - pattern: new URI($X)
+              - pattern: URI.create($X)
+              - pattern: UriComponentsBuilder.fromUriString($X)
+          - pattern-either:
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  if (<... $U.getHost() ...>) { ... }
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  $S $H = $U.getHost();
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  $S $H = <... $ANY.getHost() ...>;
+                  ...
+                  if (<... $H ...>) { ... }
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -616,6 +640,30 @@ rules:
               - pattern: $X.startsWith("...")
               - pattern: $X.matches("...")
               - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # URI u = new URI(target), and a test of u.getHost() further down
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: new URL($X)
+              - pattern: new URI($X)
+              - pattern: URI.create($X)
+              - pattern: UriComponentsBuilder.fromUriString($X)
+          - pattern-either:
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  if (<... $U.getHost() ...>) { ... }
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  $S $H = $U.getHost();
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  $S $H = <... $ANY.getHost() ...>;
+                  ...
+                  if (<... $H ...>) { ... }
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:

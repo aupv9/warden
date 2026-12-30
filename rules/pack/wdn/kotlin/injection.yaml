@@ -521,6 +521,28 @@ rules:
               - pattern: $X.startsWith(...)
               - pattern: $X.matches(...)
           - focus-metavariable: $X
+      # val u = URI(target), and a test of u.host further down
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: URL($X)
+              - pattern: URI($X)
+              - pattern: URI.create($X)
+              - pattern: Uri.parse($X)
+          - pattern-either:
+              - pattern-inside: |
+                  val $U = $ANY
+                  ...
+                  if (<... $U.host ...>) { ... }
+              - pattern-inside: |
+                  val $U = $ANY
+                  ...
+                  if (<... $U.host ...>) $THEN
+              - pattern-inside: |
+                  val $H = $ANY.host
+                  ...
+                  if (<... $H ...>) $THEN
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -668,6 +690,28 @@ rules:
               - pattern: $X !in $ALLOWED
               - pattern: $X.startsWith(...)
               - pattern: $X.matches(...)
+          - focus-metavariable: $X
+      # val u = URI(target), and a test of u.host further down
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: URL($X)
+              - pattern: URI($X)
+              - pattern: URI.create($X)
+              - pattern: Uri.parse($X)
+          - pattern-either:
+              - pattern-inside: |
+                  val $U = $ANY
+                  ...
+                  if (<... $U.host ...>) { ... }
+              - pattern-inside: |
+                  val $U = $ANY
+                  ...
+                  if (<... $U.host ...>) $THEN
+              - pattern-inside: |
+                  val $H = $ANY.host
+                  ...
+                  if (<... $H ...>) $THEN
           - focus-metavariable: $X
     pattern-sinks:
       - patterns:

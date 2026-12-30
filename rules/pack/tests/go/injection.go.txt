@@ -103,6 +103,18 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/items/"+target, http.StatusFound)
 }
 
+func fetchChecked(w http.ResponseWriter, r *http.Request) {
+	target := r.FormValue("url")
+	u, err := url.Parse(target)
+	if err != nil || !slices.Contains(hosts, u.Hostname()) {
+		return
+	}
+	// ok: ssrf
+	http.Get(target)
+	// ok: ssrf
+	http.Get(u.String())
+}
+
 func hello(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
 	// ruleid: reflected-xss
