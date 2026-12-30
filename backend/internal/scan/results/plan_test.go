@@ -328,7 +328,7 @@ func TestAutoFixNeedsTheRuleToHaveLooked(t *testing.T) {
 	for name, c := range map[string]struct {
 		issue     sarif.Finding
 		loaded    map[string]map[string]bool
-		unscanned map[string]map[string]bool
+		unscanned map[string]map[string][]string
 		runs      map[string]sandbox.ToolStatus
 		fixed     bool
 	}{
@@ -337,9 +337,11 @@ func TestAutoFixNeedsTheRuleToHaveLooked(t *testing.T) {
 		"no rule loaded":                   {issue: fA, loaded: loaded()},
 		"tool that doesn't list its rules": {issue: fTrivy, loaded: loaded("sqli"), fixed: true},
 		"another tool's rule of that id":   {issue: finding("checkov", "sqli", "a.tf", 1), loaded: loaded("sqli"), runs: map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded}},
-		"file given up on":                 {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string]bool{"opengrep": {"a.py": true}}},
-		"another file given up on":         {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string]bool{"opengrep": {"b.py": true}}, fixed: true},
-		"file another tool gave up on":     {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string]bool{"trivy": {"a.py": true}}, fixed: true},
+		"file given up on":                 {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"a.py": nil}}},
+		"rule gave up on the file":         {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"a.py": {"x", "sqli"}}}},
+		"another rule gave up on it":       {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"a.py": {"xss"}}}, fixed: true},
+		"another file given up on":         {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"opengrep": {"b.py": nil}}, fixed: true},
+		"file another tool gave up on":     {issue: fA, loaded: loaded("sqli"), unscanned: map[string]map[string][]string{"trivy": {"a.py": nil}}, fixed: true},
 		"retired guardrail":                {issue: retired, loaded: loaded("sqli"), fixed: true},
 		"retired guardrail, tool failed":   {issue: retired, runs: map[string]sandbox.ToolStatus{"opengrep": sandbox.Failed, "trivy": sandbox.Succeeded}},
 		"retired id of another tool":       {issue: finding("checkov", "warden.exec-via-shell", "x", 1), loaded: loaded(), runs: map[string]sandbox.ToolStatus{"checkov": sandbox.Succeeded}, fixed: true},

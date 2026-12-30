@@ -48,9 +48,10 @@ type PlanInput struct {
 	// nothing looked for it. A tool that isn't here doesn't list its rules, and
 	// succeeding is all that is known about it.
 	RulesLoaded map[string]map[string]bool
-	// Unscanned: by tool, the files its run left out or gave up on (too large,
-	// timed out). Their issues stay open for the same reason.
-	Unscanned map[string]map[string]bool
+	// Unscanned: by tool, the files its run left out (too large), or the rules
+	// that gave up on them (none listed: all). Their issues there stay open for
+	// the same reason.
+	Unscanned map[string]map[string][]string
 	// Import: the scan imports another tool's results (kind import). It
 	// matches, reopens and fixes only issues of tool external; any other
 	// scan only issues of other tools. Targets keep them apart already
@@ -82,7 +83,8 @@ func (in PlanInput) looked(e ExistingIssue) bool {
 	if loaded, known := in.RulesLoaded[e.Tool]; known && !loaded[e.RuleID] {
 		return false
 	}
-	return !in.Unscanned[e.Tool][e.FilePath]
+	gaveUp, ok := in.Unscanned[e.Tool][e.FilePath]
+	return !ok || len(gaveUp) > 0 && !slices.Contains(gaveUp, e.RuleID)
 }
 
 // RuleRun names a rule of a tool (keys are unique per tool, not across tools).

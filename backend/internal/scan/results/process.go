@@ -89,7 +89,8 @@ type Input struct {
 	Import *Import
 	// RulesLoaded and Unscanned: which rules ran and which files they didn't
 	// reach, by tool (PlanInput).
-	RulesLoaded, Unscanned map[string]map[string]bool
+	RulesLoaded map[string]map[string]bool
+	Unscanned   map[string]map[string][]string
 	// Coverage is recorded on the scan (scan.coverage); nil when unknown.
 	Coverage *coverage.Report
 }

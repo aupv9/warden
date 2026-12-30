@@ -1,6 +1,7 @@
 package sarif
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/aupv9/warden/backend/internal/domain/coverage"
@@ -28,12 +29,20 @@ const (
 	// maxNameEnds: a hostile file name may itself hold ":\n", so that many
 	// places where it could end are tried.
 	maxNameEnds = 16
+	// maxNoteRules: more rules than this on one file say no more than that the
+	// file wasn't scanned.
+	maxNoteRules = 64
 )
 
 // FileNote is one file a scanner reported it didn't, or only partly, analyze.
 type FileNote struct {
 	Path   string // relative to /src
 	Reason coverage.Reason
+	// Rules that didn't finish on the file, by the id findings carry; none when
+	// the report is about the file itself.
+	Rules []string
+	// Partial: the rules ran on what could be parsed of the file.
+	Partial bool
 }
 
 // Notifications is what a scanner reported besides its results.
@@ -54,6 +63,20 @@ var notificationReasons = map[string]coverage.Reason{
 	"AST builder error":  coverage.ParseError,
 }
 
+// Of the syntax errors, "Syntax error" is nearly always partial: Opengrep
+// scans the file around the text it quotes (some parsers give up on the file
+// with the same message, which can't be told apart). After any other, no
+// rule saw the file; measured over 25 languages with files broken four ways.
+//
+// The SARIF is the source to trust here. Opengrep's stderr summary names no
+// files, and its "N files only partially analyzed" also counts a rule that
+// failed to load as a file, on a tree without a single broken one.
+const partialError = "Syntax error"
+
+// parserLimit in an "Other syntax error" means that parsing the file hit
+// --timeout, not that it is malformed.
+const parserLimit = ":\n Memprof_limits."
+
 var ruleErrorKinds = map[string]bool{
 	"Rule parse error": true, "Pattern parse error": true, "Invalid YAML": true, "Incompatible rule": true,
 	"InvalidRuleSchemaError": true, "UnknownLanguageError": true,
@@ -65,7 +88,11 @@ var ruleErrorKinds = map[string]bool{
 // believed.
 func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifications {
 	out := Notifications{Unlocated: map[coverage.Reason]int{}}
-	files := map[FileNote]bool{}
+	type key struct {
+		path   string
+		reason coverage.Reason
+	}
+	files := map[key]int{} // index in out.Files
 	rules := map[string]bool{}
 	n := 0
 	for _, r := range arr(doc["runs"]) {
@@ -96,14 +123,25 @@ func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifi
 				if !ok {
 					reason = coverage.ToolError
 				}
-				p := notedFile(kind, text, exists)
+				if reason == coverage.ParseError && strings.Contains(text, parserLimit) {
+					reason = coverage.Timeout
+				}
+				p, rule := notedFile(kind, text, exists)
 				if p == "" {
 					out.Unlocated[reason]++
 					continue
 				}
-				if f := (FileNote{Path: p, Reason: reason}); !files[f] {
-					files[f] = true
-					out.Files = append(out.Files, f)
+				i, ok := files[key{p, reason}]
+				if !ok {
+					i = len(out.Files)
+					files[key{p, reason}] = i
+					out.Files = append(out.Files, FileNote{Path: p, Reason: reason, Partial: true})
+				}
+				if kind != partialError {
+					out.Files[i].Partial = false
+				}
+				if f := &out.Files[i]; rule != "" && len(f.Rules) < maxNoteRules && !slices.Contains(f.Rules, rule) {
+					f.Rules = append(f.Rules, rule)
 				}
 			}
 		}
@@ -111,22 +149,24 @@ func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifi
 	return out
 }
 
-// notedFile finds the file a message is about, relative to /src; "" if none.
-func notedFile(kind, text string, exists func(string) bool) string {
+// notedFile finds the file a message is about, relative to /src ("" if none),
+// and the rule that was running on it.
+func notedFile(kind, text string, exists func(string) bool) (file, rule string) {
 	line := false
 	rest, ok := strings.CutPrefix(text, kind+" when running ")
 	if ok {
 		// A rule id holds no space, so the first " on " ends it.
-		if _, rest, ok = strings.Cut(rest, " on "); !ok {
-			return ""
+		if rule, rest, ok = strings.Cut(rest, " on "); !ok {
+			return "", ""
 		}
+		rule = normalizeRuleID("opengrep", truncRunes(rule, 256))
 	} else if rest, line = strings.CutPrefix(text, kind+" at line "); !line {
-		return ""
+		return "", ""
 	}
 	for from, i := 0, 0; i < maxNameEnds; i++ {
 		j := strings.Index(rest[from:], ":\n")
 		if j < 0 {
-			return ""
+			return "", ""
 		}
 		p := rest[:from+j]
 		from += j + 1
@@ -139,10 +179,10 @@ func notedFile(kind, text string, exists func(string) bool) string {
 		}
 		p, ok := strings.CutPrefix(strings.TrimPrefix(p, "/"), "src/")
 		if ok && p != "" && exists(p) {
-			return p
+			return p, rule
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // LoadedRules returns every rule id (as findings carry it) that tool lists

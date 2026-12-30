@@ -1,6 +1,7 @@
 package sarif_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -30,7 +31,7 @@ func TestParseRealNotifications(t *testing.T) {
 	if len(got.Unlocated) != 0 || got.RuleErrors != 1 { // the rule for go, yaml and generic
 		t.Fatalf("%+v", got)
 	}
-	want := map[sarif.FileNote]bool{}
+	want := map[string]bool{}
 	for reason, ps := range map[coverage.Reason][]string{
 		coverage.Timeout: {"proj/slow.py"},
 		coverage.ParseError: {"proj/a:1:\n `x.java", "proj/bad.json", "proj/bad.yaml", "proj/c.yaml",
@@ -38,12 +39,20 @@ func TestParseRealNotifications(t *testing.T) {
 		coverage.ToolError: {"proj/many.py", "proj/slow.py", "proj/a on b.py", "proj/x:3:\n q.py"}, // too many matches, out of memory
 	} {
 		for _, p := range ps {
-			want[sarif.FileNote{Path: p, Reason: reason}] = true
+			want[string(reason)+" "+p] = true
 		}
 	}
-	have := map[sarif.FileNote]bool{}
+	have := map[string]bool{}
 	for _, f := range got.Files {
-		have[f] = true
+		have[string(f.Reason)+" "+f.Path] = true
+		switch wantRule := map[string]string{"proj/many.py": "x.os-system"}[f.Path]; {
+		case f.Reason == coverage.ParseError && f.Rules != nil,
+			f.Reason != coverage.ParseError && !slices.Equal(f.Rules, []string{cmp.Or(wantRule, "x.slow")}):
+			t.Errorf("%+v", f)
+		}
+		if f.Partial != slices.Contains([]string{"proj/a:1:\n `x.java", "proj/bad.json", "proj/ünï on /src/proj/bad.java"}, f.Path) {
+			t.Errorf("%+v", f)
+		}
 	}
 	if len(have) != len(got.Files) || !maps.Equal(have, want) {
 		t.Fatalf("got  %+v\nwant %+v", have, want)
@@ -105,7 +114,14 @@ func TestNotificationsAreHostile(t *testing.T) {
 		note("Other syntax error", "warning", "Other syntax error at line /src/a.py:1:\n "),
 		note("Rule parse error", "error", "Rule parse error in rule x:\n 1"), note("Rule parse error", "error", "Rule parse error in rule x:\n 2"),
 	), tree)
-	if fmt.Sprint(got.Files) != "[{a.py timeout} {a.py parse_error}]" || got.RuleErrors != 1 {
+	if fmt.Sprint(got.Files) != "[{a.py timeout [r1 r2] false} {a.py parse_error [] false}]" || got.RuleErrors != 1 {
+		t.Fatalf("%+v", got)
+	}
+	// Parsing itself ran out of time (a real message): the whole file is lost.
+	got = sarif.ParseNotifications(notesDoc(
+		note("Syntax error", "warning", "Syntax error at line /src/b.py:1:\n `x` was unexpected"),
+		note("Other syntax error", "warning", "Other syntax error at line /src/a.py:1:\n Memprof_limits.Limit_reached: token set")), tree)
+	if fmt.Sprint(got.Files) != "[{b.py parse_error [] true} {a.py timeout [] false}]" {
 		t.Fatalf("%+v", got)
 	}
 	// Endless candidates for where the name ends are given up on.
@@ -150,4 +166,18 @@ func FuzzParseNotifications(f *testing.F) {
 			}
 		}
 	})
+}
+
+// One broken function among good ones, as the scanner image reports it: the
+// file is partly parsed (its other functions had findings). A rule that failed
+// to load is no file, though Opengrep's stderr counts it as one.
+func TestPartlyParsedFilesAreCounted(t *testing.T) {
+	got := sarif.ParseNotifications(notesDoc(
+		note("Syntax error", "warning", "Syntax error at line /src/One.java:3:\n `]` was unexpected"),
+		note("Syntax error", "warning", "Syntax error at line /src/one.py:5:\n `foo(2) ))` was unexpected"),
+		note("Rule parse error", "error", "Rule parse error in rule data.rules.badpat:\n Invalid pattern for Python: Stdlib.Parsing.Parse_error\n")),
+		func(p string) bool { return p == "One.java" || p == "one.py" })
+	if fmt.Sprint(got.Files) != "[{One.java parse_error [] true} {one.py parse_error [] true}]" || got.RuleErrors != 1 || len(got.Unlocated) != 0 {
+		t.Fatalf("%+v", got)
+	}
 }

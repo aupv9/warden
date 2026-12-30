@@ -27,7 +27,7 @@ func zipOf(t *testing.T, files map[string]string) ([]byte, string) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		w, err := zw.Create(name)
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store}) // a large file of one byte would be a zip bomb
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +121,7 @@ func TestSourceCoverage(t *testing.T) {
 	if got := skipsOf(c); !maps.Equal(got, want) {
 		t.Fatalf("%v", got)
 	}
-	if !maps.Equal(out.Unscanned["opengrep"], map[string]bool{"slow.py": true, "big.py": true}) {
+	if u := out.Unscanned["opengrep"]; len(u) != 2 || !slices.Equal(u["slow.py"], []string{"python.a"}) || u["big.py"] != nil {
 		t.Fatalf("%v", out.Unscanned)
 	}
 	if l := out.RulesLoaded["opengrep"]; len(l) != 5 || !l["python.a"] || l["python.b"] || !l["org.mine"] {
@@ -200,6 +200,29 @@ func TestLanguageReportIsBounded(t *testing.T) {
 	got := languageReport(files, map[string]int{"go": 3})
 	if len(got) != coverage.MaxLanguages || got[0] != (coverage.Language{Name: "go", Files: 5, Rules: 3}) || got[1] != (coverage.Language{Name: "go" + NotScannedSuffix, Files: 5}) {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A file on which several rules gave up may have lost the others too.
+func TestManyTimeoutsLoseTheFile(t *testing.T) {
+	data, sha := zipOf(t, map[string]string{"a.py": "x", "b.py": "x"})
+	d := newDeps(t, data, map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded})
+	var notes [][2]string
+	for _, on := range []string{"r1 on /src/a.py", "r2 on /src/a.py", "r1 on /src/b.py", "r2 on /src/b.py", "r3 on /src/b.py"} {
+		notes = append(notes, [2]string{"Timeout", "Timeout when running " + on + ":\n "})
+	}
+	notes = append(notes, [2]string{"Out of memory", "Out of memory when running r4 on /src/b.py:\n "})
+	d.opengrepDoc = opengrepSarif([]string{"r1"}, notes...)
+	out, err := Execute(context.Background(), newJob(sha, "opengrep"), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := out.Unscanned["opengrep"]
+	if b, ok := u["b.py"]; len(u) != 2 || !slices.Equal(u["a.py"], []string{"r1", "r2"}) || !ok || b != nil {
+		t.Fatalf("%v", u)
+	}
+	if got := skipsOf(out.Coverage); got["opengrep/timeout"] != "2 a.py b.py" || got["opengrep/tool_error"] != "1 b.py" {
+		t.Fatalf("%v", got)
 	}
 }
 

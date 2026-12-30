@@ -46,17 +46,18 @@ func TestRemovedRulesKeepTheirIssues(t *testing.T) {
 	scan([]any{hit("data.rules.kept")}, rule("data.rules.kept"))
 	want("rules removed", map[string]string{"kept": "open", "dropped": "open", "warden.unsafe-archive-extract": "fixed"})
 
-	// The rule timed out on the file: not finding anything there means nothing.
+	// kept timed out on the file: not finding anything there means nothing.
+	// dropped is back, and did finish.
 	timedOut := st.Doc([]any{}, rule("data.rules.kept"), rule("data.rules.dropped"))
 	timedOut["runs"].([]any)[0].(st.M)["invocations"] = []any{st.M{"toolExecutionNotifications": []any{
 		st.M{"descriptor": st.M{"id": "Timeout"}, "level": "warning", "message": st.M{"text": "Timeout when running data.rules.kept on /src/app/a.py:\n "}}}}}
 	it.sb.docs = map[string]st.M{"opengrep": timedOut}
 	it.sourceScan("opengrep")
-	want("timeout", map[string]string{"kept": "open", "dropped": "open"})
+	want("timeout", map[string]string{"kept": "open", "dropped": "fixed"})
 
-	// Both ran, and found nothing.
+	// Both finished, and found nothing.
 	scan([]any{}, rule("data.rules.kept"), rule("data.rules.dropped"))
-	want("rule back", map[string]string{"kept": "fixed", "dropped": "fixed"})
+	want("both finished", map[string]string{"kept": "fixed", "dropped": "fixed"})
 }
 
 func TestScanCoverageIsStored(t *testing.T) {

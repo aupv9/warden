@@ -33,12 +33,13 @@ var (
 )
 
 // Files that are clearly code, but that Opengrep doesn't pick up, so no rule
-// reads them whatever the pack holds.
+// reads them whatever the pack holds. (Dependency manifests that happen to be
+// code, such as a Gemfile, aren't here: see manifests.go.)
 var (
 	notScannedExt = map[string]string{
 		".cts": "typescript", ".mts": "typescript", ".pyw": "python", ".pyx": "python", ".php5": "php", ".inc": "php",
-		".csx": "csharp", ".cshtml": "csharp", ".razor": "csharp", ".rake": "ruby", ".gemspec": "ruby", ".ru": "ruby",
-		".erb": "ruby", ".ksh": "bash", ".zsh": "bash", ".sc": "scala", ".sbt": "scala", ".ino": "cpp", ".bas": "vb", ".vbs": "vb",
+		".csx": "csharp", ".cshtml": "csharp", ".razor": "csharp", ".rake": "ruby", ".ru": "ruby",
+		".erb": "ruby", ".ksh": "bash", ".zsh": "bash", ".sc": "scala", ".ino": "cpp", ".bas": "vb", ".vbs": "vb",
 		// Languages Opengrep doesn't scan, under names of our own (and vue,
 		// which it knows in rules but finds no files for).
 		".vue": "vue", ".svelte": "svelte", ".jsp": "jsp", ".jspx": "jsp", ".aspx": "aspnet", ".ascx": "aspnet", ".asp": "asp",
@@ -47,8 +48,7 @@ var (
 		".pas": "delphi", ".dpr": "delphi", ".cob": "cobol", ".cbl": "cobol", ".abap": "abap", ".pls": "plsql", ".pkb": "plsql",
 		".f90": "fortran", ".zig": "zig", ".nim": "nim", ".cfm": "coldfusion", ".cfc": "coldfusion",
 	}
-	notScannedName = map[string]string{"Containerfile": "dockerfile", "Gemfile": "ruby", "Rakefile": "ruby", "Vagrantfile": "ruby",
-		"Podfile": "ruby", "Jenkinsfile": "groovy"}
+	notScannedName   = map[string]string{"Containerfile": "dockerfile", "Rakefile": "ruby", "Vagrantfile": "ruby", "Jenkinsfile": "groovy"}
 	notScannedInterp = map[string]string{"perl": "perl", "groovy": "groovy", "deno": "typescript", "bun": "typescript"}
 )
 

@@ -136,8 +136,9 @@ type Outcome struct {
 	// whose SARIF lists them (Opengrep). A tool that isn't here doesn't say.
 	RulesLoaded map[string]map[string]bool
 	// Unscanned: by tool, the files (as findings name them) a succeeded tool
-	// left out or gave up on. Not finding an issue there again means nothing.
-	Unscanned map[string]map[string]bool
+	// left out, or the rules that gave up on them (none listed: all of them).
+	// Not finding their issues there again means nothing.
+	Unscanned map[string]map[string][]string
 	// Import: what an import scan read, dropped and screened (kind import).
 	Import *ImportStats
 }
@@ -351,10 +352,10 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 		}
 	}
 	if kind == KindSource {
-		var unscanned map[string]bool
+		var unscanned map[string][]string
 		out.Coverage, unscanned = sourceCoverage(job, src, srcDir, og, trivyOK)
 		if og != nil {
-			out.Unscanned = map[string]map[string]bool{"opengrep": unscanned}
+			out.Unscanned = map[string]map[string][]string{"opengrep": unscanned}
 		}
 	}
 	out.Status = FinalStatus(runs)

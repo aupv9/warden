@@ -16,6 +16,11 @@ import (
 // maxManifestTotal bounds the bytes of dependency manifests read per scan.
 const maxManifestTotal = 256 << 20
 
+// maxRuleTimeouts: once so many rules gave up on a file, none is assumed to
+// have looked at it. Past --timeout-threshold (3 by default) Opengrep skips
+// the file's remaining rules, and doesn't say which.
+const maxRuleTimeouts = 3
+
 // opengrepRun is what a succeeded Opengrep run says about itself; nil when
 // Opengrep wasn't selected or didn't succeed.
 type opengrepRun struct {
@@ -74,9 +79,10 @@ func readNotifications(doc map[string]any, srcDir string) *opengrepRun {
 // empty when the mirror has no usable rule manifest (job.RulePack nil), since
 // nobody can tell then which code the rules cover.
 //
-// unscanned are the files (by finding path) that Opengrep dropped or gave up
-// on, so an issue in one that wasn't found again isn't fixed.
-func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, trivyOK bool) (rep *coverage.Report, unscanned map[string]bool) {
+// unscanned are the files (by finding path) that Opengrep dropped (nil), or on
+// which these rules didn't finish: an issue of theirs there that wasn't found
+// again isn't fixed.
+func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, trivyOK bool) (rep *coverage.Report, unscanned map[string][]string) {
 	var skips coverage.Collector
 	for _, s := range src.skipped {
 		for i, e := range s.Examples {
@@ -85,7 +91,14 @@ func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, triv
 		skips.Merge([]coverage.Skip{s})
 	}
 	rep = &coverage.Report{Files: src.files, Languages: []coverage.Language{}}
-	unscanned = map[string]bool{}
+	unscanned = map[string][]string{}
+	giveUp := func(file string, rules []string) {
+		got, seen := unscanned[file]
+		if rules = append(got, rules...); len(rules) >= maxRuleTimeouts || seen && len(got) == 0 {
+			rules = nil
+		}
+		unscanned[file] = rules
+	}
 
 	langs := map[langKey]int{}
 	var rules map[string]int
@@ -94,11 +107,8 @@ func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, triv
 		rep.RuleErrors = og.notes.RuleErrors
 		for _, f := range og.notes.Files {
 			skips.Add("opengrep", f.Reason, displayPath(f.Path, src.rootDir))
-			// A partly parsed file was scanned around the error; any other
-			// report means rules didn't finish on the file (after three
-			// timeouts Opengrep skips the rest of its rules there too).
-			if f.Reason != coverage.ParseError {
-				unscanned[findingPath(f.Path, src.rootDir)] = true
+			if !f.Partial {
+				giveUp(findingPath(f.Path, src.rootDir), f.Rules)
 			}
 		}
 		for reason, n := range og.notes.Unlocated {
@@ -140,7 +150,7 @@ func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, triv
 		if og != nil && scanned && st.Size() > sandbox.OpengrepMaxTargetBytes && lang != "json" &&
 			(job.RulePack == nil || rules[lang] > 0) {
 			skips.Add("opengrep", coverage.TooLarge, displayPath(rel, src.rootDir))
-			unscanned[findingPath(rel, src.rootDir)] = true
+			giveUp(findingPath(rel, src.rootDir), nil)
 		}
 		if trivyOK && deps.unresolved(rel) {
 			skips.Add("trivy", coverage.UnresolvedDependencies, displayPath(rel, src.rootDir))
