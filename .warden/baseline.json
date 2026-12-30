@@ -1,1 +1,18 @@
-{}
+{
+  "0ff2a30e64a2a4c9b6113a8a39ad8da8254eab620ad7ae6daf9611075f877f03": {
+    "expires": "2027-06-25",
+    "reason": "The in-memory S3 server of a unit test returns the object the test stored. Test code only, never served to a browser."
+  },
+  "328f72377fa076cb959f34c748d7a45b80dca63235b55bc1253fbe0074e9f0ff": {
+    "expires": "2027-06-25",
+    "reason": "The test signs a token with alg=none on purpose, to prove that Warden refuses it. Test code only."
+  },
+  "a714fca3b7405a9b3b535248b1b6b160acb6be00bb78d216474fa43ea4bdc68f": {
+    "expires": "2027-06-25",
+    "reason": "The test signs a token with alg=none on purpose, to prove that Warden refuses it. Test code only."
+  },
+  "fd130ffb0c244ad458644382c86b6f8d9c6628470aaf2b678e4a2c6770b241ca": {
+    "expires": "2027-06-25",
+    "reason": "The in-memory S3 server of a unit test returns the object the test stored. Test code only, never served to a browser."
+  }
+}

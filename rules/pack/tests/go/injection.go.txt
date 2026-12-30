@@ -190,3 +190,43 @@ func unzipChecked(r *zip.Reader, dir string) error {
 	}
 	return nil
 }
+
+func unzipInHelper(r *zip.Reader, dir string) error {
+	for _, f := range r.File {
+		if err := createEntry(filepath.Join(dir, f.Name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func createEntry(path string) error {
+	// ruleid: zip-slip
+	out, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	return out.Close()
+}
+
+func unzipCheckedThenHelper(r *zip.Reader, dir string) error {
+	for _, f := range r.File {
+		target := filepath.Join(dir, f.Name)
+		if !strings.HasPrefix(target, dir+string(os.PathSeparator)) {
+			return errBadEntry
+		}
+		if err := createCheckedEntry(target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func createCheckedEntry(target string) error {
+	// ok: zip-slip
+	out, err := os.Create(target)
+	if err != nil {
+		return err
+	}
+	return out.Close()
+}

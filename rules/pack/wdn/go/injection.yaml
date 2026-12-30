@@ -2355,6 +2355,7 @@ rules:
               - pattern: filepath.IsLocal($X)
               - pattern: strings.Contains($X, "..")
               - pattern: fs.ValidPath($X)
+              - pattern: strings.HasPrefix($X, ...)
           - focus-metavariable: $X
       # The same check as a part of a condition: x != null && check(x)
       - by-side-effect: true
@@ -2384,6 +2385,15 @@ rules:
                       ...
                   - pattern-inside: |
                       if <... fs.ValidPath($X) ...> { ... } else { ... }
+              # The check on the joined path, when a helper does the writing.
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, ...) ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, ...) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, ...) ...> { ... } else { ... }
           - pattern: $X
     pattern-sinks:
       - patterns:
