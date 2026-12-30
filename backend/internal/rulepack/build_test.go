@@ -88,6 +88,9 @@ func TestBuildSelects(t *testing.T) {
 	if got := p.Dropped; !reflect.DeepEqual(got, map[string]int{notSecurity: 1, secretRule: 3, checkovRule: 1, repeatedRule: 1}) {
 		t.Errorf("dropped %v", got)
 	}
+	if p.SharedIDs != 1 {
+		t.Errorf("%d shared ids, want 1", p.SharedIDs)
+	}
 	if n := strings.Count(string(p.Files["csharp/rules.yaml"]), "id: lang.security.ssrf.ssrf\n"); n != 2 {
 		t.Errorf("%d ssrf rules, want both variants", n)
 	}

@@ -272,11 +272,20 @@ jobs:
           sudo /usr/local/bin/runsc install
           sudo systemctl restart docker
           docker info -f '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Offline mirror (Trivy DB, pinned Opengrep rules)
+      - name: Offline mirror (Trivy DB, Opengrep rules built by warden-rulepack)
         run: ./scripts/sync-mirror.sh
       - name: Self-scan
         run: |
           go -C backend run ./cmd/selfscan -root "$GITHUB_WORKSPACE" -runtime runsc -fail-on high
+      # With the Opengrep of the image the self-scan just built. Prints the
+      # rules per language.
+      - name: Every Opengrep rule of the mirror loads, every guardrail fires
+        run: |
+          id="$(docker create warden/opengrep:selfscan true)"
+          docker cp "$id:/usr/local/bin/opengrep" "$RUNNER_TEMP/opengrep"
+          docker rm "$id" >/dev/null
+          WARDEN_OPENGREP="$RUNNER_TEMP/opengrep" WARDEN_TEST_MIRROR="$GITHUB_WORKSPACE/.cache/mirror" \
+            go -C backend test -count=1 -v -run '^(TestMirrorLoads|TestBrokenRuleIsSeen|TestGuardrailsFire)$' ./internal/rulepack
       - name: Kernel OOM log (on failure)
         if: failure()
         run: sudo dmesg -T | grep -iE 'out of memory|oom|killed process' | tail -20 || echo "no OOM entries"
@@ -316,7 +325,7 @@ jobs:
           sudo /usr/local/bin/runsc install
           sudo systemctl restart docker
           docker info -f '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Offline mirror (Trivy DB, pinned Opengrep rules)
+      - name: Offline mirror (Trivy DB, Opengrep rules built by warden-rulepack)
         run: ./scripts/sync-mirror.sh
       - name: kind cluster with gVisor, registry and images
         run: ./scripts/kind-gvisor.sh

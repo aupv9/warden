@@ -53,6 +53,8 @@ type Pack struct {
 	Files map[string][]byte
 	// Dropped upstream rules: count by reason.
 	Dropped map[string]int
+	// SharedIDs: rules kept under the id of another, different one (see add).
+	SharedIDs int
 	// Notes for the operator: what was left out for a reason worth a look.
 	Notes []string
 }
@@ -252,7 +254,7 @@ func (b *builder) add(file, id string, r *rule) error {
 		if t == text {
 			return errRepeated
 		}
-		b.note("%s: another rule with id %s; both run", file, id)
+		b.pack.SharedIDs++
 	}
 	b.texts[id] = text
 	b.items[dir] = append(b.items[dir], item{id, text, want})
