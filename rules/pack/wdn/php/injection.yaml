@@ -1,5 +1,6 @@
-# Taint rules: data from an HTTP request reaching a dangerous call. Sources and
-# common sanitizers are written once (YAML anchors in the first rule).
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
 rules:
   - id: sql-injection
     languages: [php]
@@ -21,8 +22,8 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
-    pattern-sources: &sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
       - patterns:
           - pattern: $GLOBAL
           - metavariable-regex:
@@ -67,7 +68,7 @@ rules:
               - pattern-inside: |
                   public function $METHOD(..., ?string $P, ...) { ... }
           - focus-metavariable: $P
-    pattern-sanitizers: &sanitizers
+    pattern-sanitizers:
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -195,8 +196,50 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -269,14 +312,109 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern: filter_var($X, $FILTER, ...)
+          - metavariable-regex:
+              metavariable: $FILTER
+              regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOLEAN|BOOL|EMAIL|IP)|SANITIZE_NUMBER_INT)$
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: isset($ALLOWED[$X])
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: preg_replace("$RE", $TO, $X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^.\[\^[A-Za-z0-9_\-\\\s]+\][+*]?.\w*$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
     pattern-sinks:
       - patterns:
           - pattern-either:
               - pattern: eval($X)
-              - pattern: assert($X, ...)
+              # A string: assert($a instanceof B) is an ordinary check
+              - patterns:
+                  - pattern: assert($X, ...)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^(\$\w+(\[[^\]]*\])?$|["'])
               - pattern: create_function($ARGS, $X)
               - pattern: call_user_func($X, ...)
               - pattern: call_user_func_array($X, ...)
@@ -306,8 +444,50 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/11.1-Testing_for_Local_File_Inclusion"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -373,8 +553,50 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -523,8 +745,50 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -610,8 +874,50 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -698,8 +1004,50 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -790,8 +1138,50 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -847,9 +1237,99 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern: filter_var($X, $FILTER, ...)
+          - metavariable-regex:
+              metavariable: $FILTER
+              regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOLEAN|BOOL|EMAIL|IP)|SANITIZE_NUMBER_INT)$
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: isset($ALLOWED[$X])
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: preg_replace("$RE", $TO, $X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^.\[\^[A-Za-z0-9_\-\\\s]+\][+*]?.\w*$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -878,8 +1358,50 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -933,9 +1455,99 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
+      - patterns:
+          - pattern: filter_var($X, $FILTER, ...)
+          - metavariable-regex:
+              metavariable: $FILTER
+              regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOLEAN|BOOL|EMAIL|IP)|SANITIZE_NUMBER_INT)$
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: isset($ALLOWED[$X])
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+              - pattern: preg_match("=~/^.\^.*\$.\w*$/", $X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: preg_replace("$RE", $TO, $X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^.\[\^[A-Za-z0-9_\-\\\s]+\][+*]?.\w*$
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$X]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^(?!\$_[A-Z])
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!['"])
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -967,7 +1579,49 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
     mode: taint
-    pattern-sources: *sources
+    pattern-sources:
+      - patterns:
+          - pattern: $GLOBAL
+          - metavariable-regex:
+              metavariable: $GLOBAL
+              regex: ^\$_(GET|POST|REQUEST|COOKIE|FILES)$
+      - patterns:
+          - pattern: $_SERVER[$KEY]
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
+      - exact: true
+        pattern: file_get_contents('php://input')
+      - pattern: getallheaders()
+      - pattern: filter_input($TYPE, $NAME)
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ->$GET(...)
+              - pattern: request()->$GET(...)
+              - pattern: Request::$GET(...)
+              - pattern: Input::$GET(...)
+              - pattern: $REQ->$BAG->get(...)
+              - pattern: $REQ->$BAG->all(...)
+              - pattern: $REQ->$BAG->getString(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^\$(this->)?(request|req|input)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|post|query|all|cookie|header|getContent|only|except|json|str|string|route|getPost|getGet|getVar|getGetPost|getQueryParams|getParsedBody|getCookie|getQuery|getHeader|getHeaderLine|getUri|getRequestUri|getPathInfo|getQueryString|file|getUploadedFiles)$
+      - pattern: request($KEY, ...)
+      - patterns:
+          - pattern-inside: |
+              class $C extends $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^\\?([\w\\]*Controller|CI_Controller)$
+          - pattern-either:
+              - pattern-inside: |
+                  public function $METHOD(..., string $P, ...) { ... }
+              - pattern-inside: |
+                  public function $METHOD(..., ?string $P, ...) { ... }
+          - focus-metavariable: $P
     pattern-sanitizers:
       - pattern: $ARR[$KEY]
         exact: true

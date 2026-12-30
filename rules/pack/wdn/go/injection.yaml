@@ -1,6 +1,6 @@
-# Taint rules: data from an HTTP request (net/http, gorilla, chi, gin, echo, fiber)
-# reaching a dangerous call. Sources and common sanitizers are written once (YAML
-# anchors in the first rule).
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
 rules:
   - id: sql-injection
     languages: [go]
@@ -21,8 +21,8 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
-    pattern-sources: &sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
       - patterns:
           - pattern-either:
               - pattern: "($R : *http.Request).$GET(...)"
@@ -69,7 +69,7 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
-    pattern-propagators: &propagators
+    pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
         to: $SB
@@ -83,7 +83,7 @@ rules:
       - pattern: json.Unmarshal($X, &$V)
         from: $X
         to: $V
-    pattern-sanitizers: &sanitizers
+    pattern-sanitizers:
       # What a store or service returns for a request value isn't that value. (Never list
       # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
       # call that a sanitizer matches.)
@@ -168,10 +168,90 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: regexp.MatchString("...", $X)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -207,9 +287,66 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       # What a store or service returns for a request value isn't that value. (Never list
       # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
@@ -337,9 +474,66 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       # What a store or service returns for a request value isn't that value. (Never list
       # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
@@ -427,9 +621,66 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       # What a store or service returns for a request value isn't that value. (Never list
       # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
@@ -517,9 +768,66 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       # What a store or service returns for a request value isn't that value. (Never list
       # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
@@ -602,10 +910,90 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: regexp.MatchString("...", $X)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -636,9 +1024,66 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       - pattern: ldap.EscapeFilter(...)
       - pattern: ldap.EscapeDN(...)
@@ -675,12 +1120,25 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
       - pattern: $R.Header.Get("Origin")
       - pattern: $C.GetHeader("Origin")
       - pattern: $C.Request().Header.Get("Origin")
-    pattern-propagators: *propagators
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       - by-side-effect: true
         patterns:
@@ -752,7 +1210,7 @@ rules:
       license: MIT
       references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
     mode: taint
-    options: *opts
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
       - pattern: "($H : *tar.Header).Name"
       - pattern: "($F : *zip.File).Name"
@@ -764,7 +1222,20 @@ rules:
               - pattern-inside: |
                   $F, $ERR := $TR.Next()
                   ...
-    pattern-propagators: *propagators
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
     pattern-sanitizers:
       - pattern: filepath.Base(...)
       - pattern: path.Base(...)

@@ -1,6 +1,7 @@
-# Taint rules: data from an HTTP request (Spring, Ktor, servlets) or from another
-# Android app's intent reaching a dangerous call. Sources and common sanitizers
-# are written once (YAML anchors in the first rule).
+# Taint rules: data from an HTTP request (or, on Android, from another app's
+# intent) reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
 rules:
   - id: sql-injection
     languages: [kotlin]
@@ -22,8 +23,8 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
-    pattern-sources: &sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
           - metavariable-regex:
@@ -77,7 +78,7 @@ rules:
       - pattern: intent.dataString
       - pattern: intent.extras
       - pattern: intent?.extras
-    pattern-propagators: &propagators
+    pattern-propagators:
       - pattern: $SB. ... .append(..., $X, ...)
         from: $X
         to: $SB
@@ -85,7 +86,7 @@ rules:
           for ($X in $COLL) { ... }
         from: $COLL
         to: $X
-    pattern-sanitizers: &sanitizers
+    pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
       # the arguments of a call that a sanitizer matches.)
@@ -163,10 +164,90 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      - pattern: $X.toIntOrNull()
+      - pattern: $X.toLongOrNull()
+      - pattern: $X.toDouble()
+      - pattern: $X.toBoolean()
+      - pattern: $ENUM.valueOf(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.matches(...)
+              - pattern: $RE.matches($X)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -194,10 +275,67 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: 
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)
@@ -285,10 +423,67 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: 
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)
@@ -376,10 +571,67 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: 
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)
@@ -450,10 +702,67 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: 
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)
@@ -514,10 +823,90 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      - pattern: $X.toIntOrNull()
+      - pattern: $X.toLongOrNull()
+      - pattern: $X.toDouble()
+      - pattern: $X.toBoolean()
+      - pattern: $ENUM.valueOf(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.matches(...)
+              - pattern: $RE.matches($X)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -549,10 +938,90 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      - pattern: $X.toIntOrNull()
+      - pattern: $X.toLongOrNull()
+      - pattern: $X.toDouble()
+      - pattern: $X.toBoolean()
+      - pattern: $ENUM.valueOf(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.matches(...)
+              - pattern: $RE.matches($X)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -585,8 +1054,8 @@ rules:
       license: MIT
       references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
     mode: taint
-    options: *opts
-    pattern-sources: 
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
       - pattern: "($E: ZipEntry).name"
       - pattern: "($E: ZipArchiveEntry).name"
       - patterns:
@@ -605,8 +1074,15 @@ rules:
               - pattern-inside: |
                   var $E: ZipEntry? = $ZIN.nextEntry
                   ...
-    pattern-propagators: *propagators
-    pattern-sanitizers: 
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
       - pattern: File(...).name
       - pattern: $X.substringAfterLast(...)
       - by-side-effect: true

@@ -1,5 +1,6 @@
-# Taint rules: data from an HTTP request reaching a dangerous call. Sources and
-# common sanitizers are written once (YAML anchors in the first rule).
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
 rules:
   - id: sql-injection
     languages: [csharp]
@@ -21,8 +22,8 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
-    pattern-sources: &sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
       # ASP.NET Core and System.Web
       - patterns:
           - pattern-either:
@@ -79,7 +80,7 @@ rules:
           - metavariable-regex:
               metavariable: $BOX
               regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
-    pattern-propagators: &propagators
+    pattern-propagators:
       - pattern: $SB. ... .Append(..., $X, ...)
         from: $X
         to: $SB
@@ -93,7 +94,7 @@ rules:
           foreach ($T $X in $COLL) { ... }
         from: $COLL
         to: $X
-    pattern-sanitizers: &sanitizers
+    pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
       # the arguments of a call that a sanitizer matches.)
@@ -185,10 +186,106 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
+      - pattern: Guid.Parse(...)
+      - pattern: new Guid(...)
+      - pattern: int.Parse(...)
+      - pattern: long.Parse(...)
+      - pattern: decimal.Parse(...)
+      - pattern: DateTime.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: Convert.ToInt64(...)
+      - pattern: Convert.ToInt16(...)
+      - pattern: Convert.ToBoolean(...)
+      - pattern: Convert.ToDateTime(...)
+      - pattern: Convert.ToDecimal(...)
+      - pattern: Enum.Parse(...)
+      - pattern: $X.Length
+      - pattern: $X.Count
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.ContainsKey($X)
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+              - pattern: $X.All(char.IsLetterOrDigit)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -223,9 +320,75 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -309,9 +472,75 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -384,9 +613,75 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -460,9 +755,75 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       - exact: true
         patterns:
@@ -524,10 +885,106 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
+      - pattern: Guid.Parse(...)
+      - pattern: new Guid(...)
+      - pattern: int.Parse(...)
+      - pattern: long.Parse(...)
+      - pattern: decimal.Parse(...)
+      - pattern: DateTime.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: Convert.ToInt64(...)
+      - pattern: Convert.ToInt16(...)
+      - pattern: Convert.ToBoolean(...)
+      - pattern: Convert.ToDateTime(...)
+      - pattern: Convert.ToDecimal(...)
+      - pattern: Enum.Parse(...)
+      - pattern: $X.Length
+      - pattern: $X.Count
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.ContainsKey($X)
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+              - pattern: $X.All(char.IsLetterOrDigit)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -564,10 +1021,106 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/vulnerabilities/Unsafe_use_of_Reflection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
+      - pattern: Guid.Parse(...)
+      - pattern: new Guid(...)
+      - pattern: int.Parse(...)
+      - pattern: long.Parse(...)
+      - pattern: decimal.Parse(...)
+      - pattern: DateTime.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: Convert.ToInt64(...)
+      - pattern: Convert.ToInt16(...)
+      - pattern: Convert.ToBoolean(...)
+      - pattern: Convert.ToDateTime(...)
+      - pattern: Convert.ToDecimal(...)
+      - pattern: Enum.Parse(...)
+      - pattern: $X.Length
+      - pattern: $X.Count
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.ContainsKey($X)
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+              - pattern: $X.All(char.IsLetterOrDigit)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -595,9 +1148,75 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       - pattern: Encoder.LdapFilterEncode(...)
       - pattern: Encoder.LdapDistinguishedNameEncode(...)
@@ -638,10 +1257,106 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendLine(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB. ... .AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          foreach ($T $X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
+      - pattern: Guid.Parse(...)
+      - pattern: new Guid(...)
+      - pattern: int.Parse(...)
+      - pattern: long.Parse(...)
+      - pattern: decimal.Parse(...)
+      - pattern: DateTime.Parse(...)
+      - pattern: Convert.ToInt32(...)
+      - pattern: Convert.ToInt64(...)
+      - pattern: Convert.ToInt16(...)
+      - pattern: Convert.ToBoolean(...)
+      - pattern: Convert.ToDateTime(...)
+      - pattern: Convert.ToDecimal(...)
+      - pattern: Enum.Parse(...)
+      - pattern: $X.Length
+      - pattern: $X.Count
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.Contains($X)
+              - pattern: $ALLOWED.ContainsKey($X)
+              - pattern: Regex.IsMatch($X, "...")
+              - pattern: $RE.IsMatch($X)
+              - pattern: $X.All(char.IsLetterOrDigit)
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -673,8 +1388,61 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: Request.$PROP
+              - pattern: HttpContext.Request.$PROP
+              - pattern: $CTX.Request.$PROP
+              - pattern: HttpContext.Current.Request.$PROP
+              - pattern: (HttpRequest $R).$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|RouteValues|Params|RawUrl|UserAgent|UrlReferrer|Body|InputStream|Files|PathInfo)$
+      - pattern: Request[...]
+      - pattern: HttpContext.Current.Request[...]
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $BASE { ... }
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+                  - pattern-inside: |
+                      public $RET $METHOD(..., $T $P, ...) { ... }
+              - patterns:
+                  - pattern-inside: |
+                      [$ATTR(...)]
+                      $RET $METHOD(..., $T $P, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route|WebMethod)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+                      - pattern-inside: |
+                          $APP.$MAP($ROUTE, (..., $T $P, ...) => { ... })
+                  - metavariable-regex:
+                      metavariable: $MAP
+                      regex: ^Map(Get|Post|Put|Delete|Patch)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^((s?byte|u?short|u?int|u?long|float|double|decimal|bool|char|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|Int32|Int64|Boolean)(\?|\[\])?|CancellationToken|HttpContext|HttpRequest|HttpResponse|ClaimsPrincipal|ILogger.*|(List|IEnumerable|IList|ICollection)<(int|long|Guid)>|I(?!FormFile|FormCollection|Enumerable|List|Collection|Dictionary)[A-Z]\w*(<.*>)?|\w*(Service|Repository|DbContext|Context|Manager|Factory|Options))$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern: $BOX.Text
+          - pattern-inside: |
+              class $C : $BASE { ... }
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^([\w.]*Page|[\w.]*UserControl)$
+          - metavariable-regex:
+              metavariable: $BOX
+              regex: ^(txt|tb|textbox|input)\w*$|(?i)^\w*(textbox|_?txt)$
     pattern-propagators:
       - pattern: $X.CopyTo($S)
         from: $X

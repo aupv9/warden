@@ -1,7 +1,6 @@
-# Taint rules: data from an HTTP request reaching a dangerous call. The source
-# list is written once (YAML anchor in the first rule) and shared by the others.
-# "opengrep scan" (what Warden runs) resolves the aliases; "opengrep validate" and
-# "opengrep test" do not, so check the pack with "make test-rules".
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
 rules:
   - id: sql-injection
     languages: [java]
@@ -23,8 +22,8 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
-    pattern-sources: &sources
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
       # Servlet API
       - patterns:
           - pattern-either:
@@ -58,7 +57,7 @@ rules:
               metavariable: $T
               regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
           - focus-metavariable: $P
-    pattern-propagators: &propagators
+    pattern-propagators:
       # sb.append("...").append(x): the chain returns the builder it started from
       - pattern: $SB. ... .append(..., $X, ...)
         from: $X
@@ -70,7 +69,7 @@ rules:
           for ($T $X : $COLL) { ... }
         from: $COLL
         to: $X
-    pattern-sanitizers: &sanitizers
+    pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
       # the arguments of a call that a sanitizer matches.)
@@ -151,10 +150,72 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -186,9 +247,49 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       - exact: true
         pattern: $PATH.toFile()
@@ -303,9 +404,49 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       - exact: true
@@ -400,9 +541,49 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       - exact: true
@@ -469,9 +650,49 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       - exact: true
@@ -559,10 +780,72 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -607,10 +890,72 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -661,9 +1006,49 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       - exact: true
@@ -709,10 +1094,72 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -743,9 +1190,49 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
     pattern-sanitizers:
       # What a service or repository returns for a request value isn't that value.
       - exact: true
@@ -800,10 +1287,72 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/vulnerabilities/Unsafe_use_of_Reflection"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -831,10 +1380,72 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -869,10 +1480,72 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: *opts
-    pattern-sources: *sources
-    pattern-propagators: *propagators
-    pattern-sanitizers: *sanitizers
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
     pattern-sinks:
       - patterns:
           - pattern-either:

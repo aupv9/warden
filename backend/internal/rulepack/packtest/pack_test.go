@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,7 +29,7 @@ type rule struct {
 	Languages []string `yaml:"languages"`
 	Severity  string   `yaml:"severity"`
 	Message   string   `yaml:"message"`
-	Mode      string   `yaml:"mode"`
+	Sources   []any    `yaml:"pattern-sources"`
 	Metadata  struct {
 		Category         string   `yaml:"category"`
 		CWE              []string `yaml:"cwe"`
@@ -138,6 +139,29 @@ func TestPackMetadata(t *testing.T) {
 		// scanned code into the report. "${...}" and "$_GET" stay as they are.
 		if s := regexp.MustCompile(`\$(\.\.\.)?[A-Z][A-Z0-9_]*`).FindString(r.Message); s != "" {
 			t.Errorf("%s: message interpolates %s", key, s)
+		}
+	}
+}
+
+// A rule can't share its list of request sources with the next one, as YAML
+// aliases are refused (internal/rulepack). Copies that drift apart would make one
+// bug class blind to a framework, so rules of a language that share a source
+// share them all.
+func TestSharedSources(t *testing.T) {
+	pack := loadPack(t)
+	keys := slices.Sorted(maps.Keys(pack))
+	for i, a := range keys {
+		for _, b := range keys[i+1:] {
+			if langA, _, _ := strings.Cut(a, "."); !strings.HasPrefix(b, langA+".") {
+				continue
+			}
+			sa, sb := pack[a].Sources, pack[b].Sources
+			shared := slices.ContainsFunc(sa, func(x any) bool {
+				return slices.ContainsFunc(sb, func(y any) bool { return reflect.DeepEqual(x, y) })
+			})
+			if len(sa) > 3 && len(sb) > 3 && shared && !reflect.DeepEqual(sa, sb) {
+				t.Errorf("%s and %s share some of their pattern-sources but not all", a, b)
+			}
 		}
 	}
 }
