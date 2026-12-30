@@ -1,0 +1,161 @@
+const child_process = require('child_process');
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const axios = require('axios');
+const ejs = require('ejs');
+const _ = require('lodash');
+
+const app = express();
+const COLUMNS = { name: 'u.name', age: 'u.age' };
+
+app.get('/user', async (req, res) => {
+  const { name } = req.query;
+  // ruleid: sql-injection
+  db.query("SELECT * FROM users WHERE name = '" + name + "'");
+  // ruleid: sql-injection
+  await pool.query(`SELECT * FROM users WHERE name = '${name}'`);
+  // ruleid: sql-injection
+  await sequelize.query(`SELECT * FROM users WHERE name = '${req.body.name}'`, { type: 'SELECT' });
+  // ruleid: sql-injection
+  knex('users').whereRaw(`name = '${name}'`);
+  // ruleid: sql-injection
+  await prisma.$queryRawUnsafe('SELECT * FROM users WHERE name = ' + name);
+  // ok: sql-injection
+  db.query('SELECT * FROM users WHERE name = ?', [name]);
+  // ok: sql-injection
+  await prisma.$queryRaw`SELECT * FROM users WHERE name = ${name}`;
+  // ok: sql-injection
+  db.query(`SELECT * FROM users LIMIT ${parseInt(req.query.limit, 10)}`);
+  // ok: sql-injection
+  db.query(`SELECT * FROM users u ORDER BY ${COLUMNS[req.query.sort]}`);
+  find(req.params.name);
+});
+
+function find(name) {
+  // ruleid: sql-injection
+  db.query("DELETE FROM users WHERE name = '" + name + "'");
+}
+
+app.get('/sorted', (req, res) => {
+  const sort = req.query.sort;
+  if (!['name', 'age'].includes(sort)) return res.sendStatus(400);
+  // ok: sql-injection
+  db.query('SELECT * FROM users ORDER BY ' + sort);
+});
+
+app.post('/login', async (req, res) => {
+  // ruleid: nosql-injection
+  await User.findOne(req.body);
+  // ruleid: nosql-injection
+  await User.findOne({ username: req.body.username, active: true });
+  // ok: nosql-injection
+  await User.findOne({ username: String(req.body.username) });
+  // ok: nosql-injection
+  await User.findOne({ where: { username: req.body.username } });
+  // ruleid: mass-assignment
+  await User.create(req.body);
+  // ok: mass-assignment
+  await User.create({ name: req.body.name });
+});
+
+app.get('/ping', (req, res) => {
+  const host = req.query.host;
+  // ruleid: command-injection
+  child_process.exec('ping -c 1 ' + host, done);
+  // ruleid: command-injection
+  child_process.execSync(`ping -c 1 ${host}`);
+  // ruleid: command-injection
+  child_process.spawn('sh', ['-c', 'ping -c 1 ' + host]);
+  // ok: command-injection
+  child_process.execFile('ping', ['-c', '1', host], done);
+});
+
+app.get('/calc', (req, res) => {
+  // ruleid: code-injection
+  const result = eval(req.query.expr);
+  // ruleid: code-injection
+  new Function('x', 'return ' + req.query.expr);
+  // ok: code-injection
+  JSON.parse(req.query.expr);
+  // ruleid: template-injection
+  ejs.render('Hello ' + req.query.name);
+  // ok: template-injection
+  ejs.render('Hello <%= name %>', { name: req.query.name });
+});
+
+app.get('/file', (req, res) => {
+  const name = req.query.name;
+  // ruleid: path-traversal
+  fs.readFileSync(path.join(__dirname, 'files', name));
+  // ruleid: path-traversal
+  res.sendFile(path.join(__dirname, 'files', name));
+  // ok: path-traversal
+  res.sendFile(name, { root: path.join(__dirname, 'files') });
+  // ok: path-traversal
+  fs.readFileSync(path.join(__dirname, 'files', path.basename(name)));
+});
+
+app.get('/checked', (req, res) => {
+  const file = path.resolve(BASE, req.query.name);
+  if (!file.startsWith(BASE + path.sep)) return res.sendStatus(404);
+  // ok: path-traversal
+  fs.createReadStream(file).pipe(res);
+});
+
+app.get('/fetch', async (req, res) => {
+  const url = req.query.url;
+  // ruleid: ssrf
+  await axios.get(url);
+  // ruleid: ssrf
+  await fetch('http://' + url + '/status');
+  // ruleid: ssrf
+  await axios({ method: 'get', url });
+  // ok: ssrf
+  await axios.get('https://api.example.com/items/' + url);
+  // ok: ssrf
+  await fetch(`https://api.example.com/items/${url}`);
+  // ok: ssrf
+  await fetch(`${process.env.API_URL}/items/${url}`);
+  // ruleid: open-redirect
+  res.redirect(url);
+  // ok: open-redirect
+  res.redirect('/items/' + url);
+  // ok: open-redirect
+  res.redirect(`/login?next=${encodeURIComponent(url)}`);
+});
+
+app.get('/fetch-checked', async (req, res) => {
+  const target = req.query.url;
+  const parsed = new URL(target);
+  if (!HOSTS.has(parsed.hostname)) {
+    return res.sendStatus(400);
+  }
+  // ok: ssrf
+  await fetch(target);
+  // ok: open-redirect
+  res.redirect(target);
+});
+
+app.get('/hello', (req, res) => {
+  const name = req.query.name;
+  // ruleid: reflected-xss
+  res.send('<h1>Hello ' + name + '</h1>');
+  // ruleid: reflected-xss
+  res.status(404).send(`Not found: ${name}`);
+  // ok: reflected-xss
+  res.send('<h1>Hello ' + escapeHtml(name) + '</h1>');
+  // ok: reflected-xss
+  res.json({ name });
+  // ok: reflected-xss
+  res.send({ name });
+});
+
+app.post('/settings', (req, res) => {
+  // ruleid: prototype-pollution
+  settings[req.body.section][req.body.key] = req.body.value;
+  // ruleid: prototype-pollution
+  _.set(settings, req.body.path, req.body.value);
+  // ok: prototype-pollution
+  settings[req.body.key] = req.body.value;
+});

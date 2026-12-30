@@ -1,0 +1,144 @@
+class UsersController < ApplicationController
+  SORTS = { "name" => "users.name" }.freeze
+
+  def index
+    name = params[:name]
+    # ruleid: sql-injection
+    User.where("name = '#{name}'")
+    # ruleid: sql-injection
+    User.where("name = '" + params[:name] + "'")
+    # ruleid: sql-injection
+    User.order(Arel.sql(params[:sort]))
+    # ok: sql-injection
+    User.order(params[:sort])
+    # ruleid: sql-injection
+    ActiveRecord::Base.connection.execute("DELETE FROM users WHERE name = '#{name}'")
+    # ok: sql-injection
+    User.where(name: name)
+    # ok: sql-injection
+    User.where("name = ?", name)
+    # ok: sql-injection
+    User.where("id = #{params[:id].to_i}")
+    # ok: sql-injection
+    User.order(SORTS.fetch(params[:sort], "users.id"))
+    by_name(params[:name])
+  end
+
+  def by_name(name)
+    # ruleid: sql-injection
+    User.find_by_sql("SELECT * FROM users WHERE name = '#{name}'")
+  end
+
+  def sorted
+    sort = params[:sort]
+    return head(:bad_request) unless %w[name age].include?(sort)
+    # ok: sql-injection
+    User.order(sort)
+  end
+
+  def ping
+    host = params[:host]
+    # ruleid: command-injection
+    system("ping -c 1 #{host}")
+    # ruleid: command-injection
+    `ping -c 1 #{host}`
+    # ruleid: command-injection
+    Open3.capture2e("ping -c 1 " + host)
+    # ok: command-injection
+    system("ping", "-c", "1", host)
+    # ok: command-injection
+    system("ping -c 1 #{Shellwords.escape(host)}")
+  end
+
+  def calc
+    # ruleid: code-injection
+    eval(params[:expr])
+    # ruleid: code-injection
+    current_user.send(params[:field])
+    # ok: code-injection
+    current_user.public_send("export_#{params[:format]}")
+    # ruleid: template-injection
+    ERB.new("Hello #{params[:name]}").result
+    # ruleid: template-injection
+    render inline: "Hello #{params[:name]}"
+    # ok: template-injection
+    ERB.new("Hello <%= name %>").result(binding)
+  end
+
+  def file
+    # ruleid: path-traversal
+    File.read(File.join("/srv/files", params[:name]))
+    # ruleid: path-traversal
+    send_file Rails.root.join("files", params[:name])
+    # ok: path-traversal
+    File.read(File.join("/srv/files", File.basename(params[:name])))
+  end
+
+  def checked
+    path = File.expand_path(params[:name], "/srv/files")
+    if !path.start_with?("/srv/files/")
+      raise ActiveRecord::RecordNotFound
+    end
+    # ok: path-traversal
+    send_file path
+  end
+
+  def fetch
+    url = params[:url]
+    # ruleid: ssrf
+    HTTParty.get(url)
+    # ruleid: ssrf
+    Faraday.get("http://#{url}/status")
+    # ruleid: ssrf
+    Net::HTTP.get(URI.parse(url))
+    # ok: ssrf
+    HTTParty.get("https://api.example.com/items/#{url}")
+    # ruleid: open-redirect
+    redirect_to params[:next]
+    # ok: open-redirect
+    redirect_to user_path(params[:id])
+    # ok: open-redirect
+    redirect_to action: "show", id: params[:id]
+    # ok: open-redirect
+    redirect_to User.find(params[:id])
+  end
+
+  def fetch_checked
+    url = params[:url]
+    uri = URI.parse(url)
+    if !HOSTS.include?(uri.host)
+      raise ActionController::BadRequest
+    end
+    # ok: ssrf
+    HTTParty.get(url)
+  end
+
+  def hello
+    # ruleid: reflected-xss
+    @greeting = "<b>#{params[:name]}</b>".html_safe
+    # ok: reflected-xss
+    @greeting = "<b>#{ERB::Util.html_escape(params[:name])}</b>".html_safe
+    # ruleid: unsafe-deserialization
+    Marshal.load(Base64.decode64(cookies[:state]))
+    # ruleid: unsafe-deserialization
+    YAML.unsafe_load(request.body.read)
+    # ok: unsafe-deserialization
+    YAML.safe_load(request.body.read)
+    # ok: unsafe-deserialization
+    JSON.parse(request.body.read)
+  end
+
+  def login
+    # ruleid: ldap-injection
+    Net::LDAP::Filter.construct("(uid=#{params[:user]})")
+    # ok: ldap-injection
+    Net::LDAP::Filter.eq("uid", params[:user])
+  end
+
+  def create
+    # ruleid: mass-assignment
+    User.create(params[:user].permit!)
+    # ok: mass-assignment
+    User.create(params.require(:user).permit(:name, :email))
+  end
+end

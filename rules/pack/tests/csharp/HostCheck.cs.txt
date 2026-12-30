@@ -1,0 +1,32 @@
+public class HostCheckController : Controller
+{
+    private readonly HttpClient _httpClient;
+
+    [HttpGet]
+    public async Task<IActionResult> Unchecked(string target)
+    {
+        // ruleid: ssrf
+        var r = await _httpClient.GetAsync(target);
+        // ruleid: open-redirect
+        return Redirect(target);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Checked(string target)
+    {
+        var u = new Uri(target);
+        if (!Allowed.Contains(u.Host)) return BadRequest();
+        // ok: ssrf
+        var r = await _httpClient.GetAsync(target);
+        // ok: open-redirect
+        return Redirect(target);
+    }
+
+    [HttpGet]
+    public IActionResult TryChecked(string target)
+    {
+        if (!Uri.TryCreate(target, UriKind.Absolute, out var u) || u.Host != "example.com") return BadRequest();
+        // ok: open-redirect
+        return Redirect(target);
+    }
+}

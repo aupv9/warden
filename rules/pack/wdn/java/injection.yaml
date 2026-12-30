@@ -1,0 +1,2650 @@
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
+rules:
+  - id: sql-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into a SQL, JPQL or HQL statement, so a caller can change the query
+      and read or modify any data the application can reach. Keep the statement constant and bind the
+      value: a PreparedStatement with ? placeholders, JdbcTemplate arguments, or setParameter() in JPA.
+      For names that can't be bound (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      # Servlet API
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      # Spring MVC/WebFlux and JAX-RS: a bound parameter
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      # The same, bound implicitly: every other parameter of a handler method
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      # sb.append("...").append(x): the chain returns the builder it started from
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
+      # the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $S.executeQuery($Q, ...)
+              - pattern: $S.executeUpdate($Q, ...)
+              - pattern: $S.executeLargeUpdate($Q, ...)
+              - pattern: $S.prepareStatement($Q, ...)
+              - pattern: $S.prepareCall($Q, ...)
+              - pattern: $S.addBatch($Q)
+              - pattern: (Statement $S).execute($Q, ...)
+              - pattern: $C.createStatement(...).execute($Q, ...)
+              - pattern: $EM.createNativeQuery($Q, ...)
+              - pattern: $EM.createNativeMutationQuery($Q, ...)
+              - pattern: $EM.createSQLQuery($Q, ...)
+              - pattern: (EntityManager $EM).createQuery($Q, ...)
+              - pattern: (Session $EM).createQuery($Q, ...)
+              - pattern: (Session $EM).createMutationQuery($Q, ...)
+              - pattern: $FACTORY.getCurrentSession().createQuery($Q, ...)
+              - pattern: (HibernateTemplate $T).find($Q, ...)
+              - pattern: Restrictions.sqlRestriction($Q, ...)
+              - pattern: (DatabaseClient $T).sql($Q)
+              - pattern: (JdbcClient $T).sql($Q)
+              - pattern: new SqlRunner(...).$M($Q, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: (JdbcTemplate $J).$M($Q, ...)
+                      - pattern: (JdbcOperations $J).$M($Q, ...)
+                      - pattern: (NamedParameterJdbcTemplate $J).$M($Q, ...)
+                      - pattern: (NamedParameterJdbcOperations $J).$M($Q, ...)
+                      - pattern: (QueryRunner $J).$M($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(query|queryForObject|queryForList|queryForMap|queryForRowSet|queryForStream|execute|update|batchUpdate|insert)$
+          - focus-metavariable: $Q
+
+  - id: command-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data becomes part of an operating system command, so a caller can run their own commands on
+      the server. Avoid starting processes with request data; if one is needed, use ProcessBuilder with a
+      fixed program and separate arguments (never "sh -c"), and accept only values from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (Runtime $RT).exec($CMD, ...)
+              - pattern: Runtime.getRuntime().exec($CMD, ...)
+              - pattern: new ProcessBuilder(..., $CMD, ...)
+              - pattern: (ProcessBuilder $PB).command(..., $CMD, ...)
+              - pattern: CommandLine.parse($CMD, ...)
+              - pattern: new CommandLine($CMD)
+          - focus-metavariable: $CMD
+
+  - id: path-traversal
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path without checking where it ends up, so "../" sequences or an
+      absolute path reach files outside the intended directory. Resolve the path, normalize it and require
+      that it still startsWith() the base directory, or keep only the last name element
+      (Path.getFileName()).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        pattern: $PATH.toFile()
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: FilenameUtils.getName(...)
+      - pattern: FilenameUtils.getExtension(...)
+      - pattern: FilenameUtils.getBaseName(...)
+      - pattern: StringUtils.getFilenameExtension(...)
+      - pattern: FileNameUtil.getName(...)
+      - pattern: FileUtil.extName(...)
+      - pattern: $P.getFileName()
+      - pattern: new File(...).getName()
+      - pattern: (File $F).getName()
+      - pattern: $P.hashCode()
+      - pattern: $X.substring($X.lastIndexOf(...), ...)
+      - pattern: $X.substring($X.lastIndexOf(...) + 1, ...)
+      - pattern: DigestUtils.$M(...)
+      - patterns:
+          - pattern: $F.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getSize|isEmpty|getContentType|getBytes|getInputStream)$
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.contains("..")
+              - pattern: $X.contains("../")
+              - pattern: $X.indexOf("..")
+              - pattern: $X.matches("...")
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new File($P)
+              - pattern: new File($DIR, $P)
+              - pattern: new FileInputStream($P)
+              - pattern: new FileOutputStream($P, ...)
+              - pattern: new FileReader($P, ...)
+              - pattern: new FileWriter($P, ...)
+              - pattern: new RandomAccessFile($P, ...)
+              - pattern: new FileSystemResource($P)
+              - pattern: Paths.get(..., $P, ...)
+              - pattern: Path.of(..., $P, ...)
+              - pattern: (Path $BASE).resolve($P)
+              - pattern: Paths.get(...).resolve($P)
+              - pattern: ResourceUtils.getFile($P)
+              - pattern: $LOADER.getResourceAsStream($P)
+          # Report where the path is built, not every later use of it.
+          - pattern-not: new $STREAM(new File(...), ...)
+          - pattern-not-inside: |
+              $TYPE $P = new File(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = $B.resolve(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Paths.get(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Path.of(...);
+              ...
+          - focus-metavariable: $P
+          # The method checks the resolved path, usually after building it.
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $R.startsWith(...); ... }
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $CHECK(...); ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $O.$CHECK(...); ... }
+                    - pattern: |
+                        $RET $CHECK(...) { ... }
+                - metavariable-regex:
+                    metavariable: $CHECK
+                    regex: (?i).*(travers|zip_?slip|(check|validate|verify|assert|ensure|sanitize)\w*path)
+
+  - id: ssrf
+    languages: [java]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal
+      services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host
+      against an allow-list and refuse private addresses and redirects.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: URLEncoder.encode(...)
+      - pattern: UriUtils.encode(...)
+      - pattern: $B.queryParam(...)
+      - pattern: $B.pathSegment(...)
+      - pattern: $B.addQueryParameter(...)
+      - pattern: $B.addPathSegment(...)
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!"([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: String.format("$FMT", ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^(?!([a-zA-Z]+://)?%s)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.contains($X.getHost())
+              - pattern: $X.startsWith("...")
+              - pattern: $X.matches("...")
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      # URI u = new URI(target), and a test of u.getHost() further down
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: new URL($X)
+              - pattern: new URI($X)
+              - pattern: URI.create($X)
+              - pattern: UriComponentsBuilder.fromUriString($X)
+          - pattern-either:
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  if (<... $U.getHost() ...>) { ... }
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  $S $H = $U.getHost();
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  $S $H = <... $ANY.getHost() ...>;
+                  ...
+                  if (<... $H ...>) { ... }
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new URL($URL).openConnection(...)
+              - pattern: new URL($URL).openStream()
+              - pattern: new URL($URL).getContent(...)
+              - pattern: (URL $URL).openConnection(...)
+              - pattern: (URL $URL).openStream()
+              - pattern: URI.create($URL).toURL().openStream()
+              - pattern: ImageIO.read(new URL($URL))
+              - pattern: IOUtils.toString(new URL($URL), ...)
+              - pattern: IOUtils.toByteArray(new URL($URL), ...)
+              - pattern: Jsoup.connect($URL)
+              - pattern: new HttpGet($URL)
+              - pattern: new HttpPost($URL)
+              - pattern: new HttpPut($URL)
+              - pattern: new HttpDelete($URL)
+              - pattern: new HttpHead($URL)
+              - pattern: Request.Get($URL)
+              - pattern: Request.Post($URL)
+              - pattern: HttpRequest.newBuilder($URL)
+              - pattern: HttpRequest.newBuilder(...). ... .uri($URL)
+              - pattern: new Request.Builder(). ... .url($URL)
+              - pattern: Unirest.get($URL)
+              - pattern: Unirest.post($URL)
+              - pattern: HttpUtil.$M($URL, ...)
+              - pattern: new UrlResource($URL)
+              - pattern: WebClient.create($URL)
+              - patterns:
+                  - pattern-either:
+                      - pattern: (RestTemplate $T).$M($URL, ...)
+                      - pattern: (RestOperations $T).$M($URL, ...)
+                      - pattern: new RestTemplate(...).$M($URL, ...)
+                      - pattern: (TestRestTemplate $T).$M($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(getForObject|getForEntity|postForObject|postForEntity|postForLocation|patchForObject|exchange|execute|put|delete|headForHeaders)$
+          - focus-metavariable: $URL
+
+  - id: open-redirect
+    languages: [java]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page.
+      Redirect to a fixed path, or accept only relative paths (one leading "/", not "//" or "/\") and hosts
+      from an allow-list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: URLEncoder.encode(...)
+      - pattern: UriUtils.encode(...)
+      - pattern: $R.getRequestURI()
+      - pattern: $R.getRequestURL()
+      - pattern: $B.queryParam(...)
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!"(redirect:)?([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: String.format("$FMT", ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^(?!(redirect:)?([a-zA-Z]+://)?%s)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X.startsWith("...")
+              - pattern: $X.matches("...")
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      # URI u = new URI(target), and a test of u.getHost() further down
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: new URL($X)
+              - pattern: new URI($X)
+              - pattern: URI.create($X)
+              - pattern: UriComponentsBuilder.fromUriString($X)
+          - pattern-either:
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  if (<... $U.getHost() ...>) { ... }
+              - pattern-inside: |
+                  $T $U = $ANY;
+                  ...
+                  $S $H = $U.getHost();
+                  ...
+                  if (<... $H ...>) { ... }
+              - pattern-inside: |
+                  $S $H = <... $ANY.getHost() ...>;
+                  ...
+                  if (<... $H ...>) { ... }
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletResponse $RES).sendRedirect($URL)
+              - pattern: (HttpServletResponse $RES).setHeader("Location", $URL)
+              - pattern: (HttpServletResponse $RES).addHeader("Location", $URL)
+              - pattern: new RedirectView($URL, ...)
+              - pattern: new ModelAndView("redirect:" + $URL, ...)
+              - pattern: return "redirect:" + $URL;
+              - pattern: Response.seeOther($URL)
+              - pattern: Response.temporaryRedirect($URL)
+              - pattern: $H.setLocation($URL)
+          - focus-metavariable: $URL
+
+  - id: reflected-xss
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is written into an HTML response without encoding, so a crafted link runs script in the
+      victim's browser. Render through a template that escapes by default, or encode the value for its
+      context first (OWASP Encode.forHtml, HtmlUtils.htmlEscape).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: HtmlUtils.$ESC(...)
+      - pattern: Encode.$ESC(...)
+      - pattern: Jsoup.clean(...)
+      - pattern: URLEncoder.encode(...)
+      - pattern: Base64.$M(...). ... .$N(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $O.$ESC(...)
+              - pattern: $ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^(encodeFor.*|(html|xml)?_?escape(html|xml|ecma|java).*|htmlEscape|htmlEncode|forHtml.*|sanitize.*|toJson|toJsonString|toJSONString|writeValueAsString|writeValueAsBytes)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletResponse $RES).getWriter().$W(..., $X, ...)
+              - pattern: (ServletResponse $RES).getWriter().$W(..., $X, ...)
+              - pattern: (HttpServletResponse $RES).getOutputStream().print($X)
+              - pattern: (HttpServletResponse $RES).getOutputStream().println($X)
+              - patterns:
+                  - pattern-inside: |
+                      $OUT = (HttpServletResponse $RES).getWriter();
+                      ...
+                  - pattern: $OUT.$W(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $W
+              regex: ^(write|print|println|append|printf|format)$
+          - focus-metavariable: $X
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    $RET $METHOD(...) { ... $R.setContentType($TYPE); ... }
+                - metavariable-regex:
+                    metavariable: $TYPE
+                    regex: (?i).*(json|octet-stream|xml|javascript|pdf|text/plain|TEXT_PLAIN|csv)
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    $RET $METHOD(...) { ... $R.setHeader("Content-Type", $TYPE); ... }
+                - metavariable-regex:
+                    metavariable: $TYPE
+                    regex: (?i).*(json|octet-stream|xml|javascript|pdf|text/plain|TEXT_PLAIN|csv)
+      # A handler that returns markup built from the value
+      - patterns:
+          - pattern: return $X;
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(Request|Get|Post)Mapping$
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?s).*"[^"]*<[a-zA-Z!/]
+          - metavariable-regex:
+              metavariable: $RET
+              regex: ^(String|ResponseEntity<String>|Mono<String>)$
+          - focus-metavariable: $X
+
+  - id: code-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is evaluated as code or as an expression (script engine, SpEL, OGNL, MVEL, Groovy), which
+      gives a caller code execution on the server. Don't evaluate request data; map it to a fixed set of
+      operations instead.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')", "CWE-917: Expression Language Injection"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (ScriptEngine $E).eval($X, ...)
+              - pattern: $MGR.getEngineByName(...).eval($X, ...)
+              - pattern: (GroovyShell $E).evaluate($X, ...)
+              - pattern: (GroovyShell $E).parse($X, ...)
+              - pattern: new GroovyShell(...).evaluate($X, ...)
+              - pattern: (GroovyClassLoader $E).parseClass($X, ...)
+              - pattern: Eval.me(..., $X)
+              - pattern: (ExpressionParser $E).parseExpression($X, ...)
+              - pattern: (SpelExpressionParser $E).parseExpression($X, ...)
+              - pattern: new SpelExpressionParser(...).parseExpression($X, ...)
+              - pattern: Ognl.getValue($X, ...)
+              - pattern: Ognl.setValue($X, ...)
+              - pattern: Ognl.parseExpression($X)
+              - pattern: MVEL.eval($X, ...)
+              - pattern: MVEL.compileExpression($X, ...)
+              - pattern: (ELProcessor $E).eval($X)
+              - pattern: (ExpressionFactory $E).createValueExpression($CTX, $X, ...)
+              - pattern: (JexlEngine $E).createExpression($X, ...)
+              - pattern: (Interpreter $E).eval($X, ...)
+              - pattern: $C.buildConstraintViolationWithTemplate($X)
+          - focus-metavariable: $X
+
+  - id: template-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is used as the source or the name of a server-side template. Template engines can run code,
+      so this usually ends in remote code execution. Keep templates and view names constant and pass request
+      data only as model values.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "9.0"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Velocity.evaluate($CTX, $W, $TAG, $X)
+              - pattern: (VelocityEngine $E).evaluate($CTX, $W, $TAG, $X)
+              - pattern: new Template($NAME, $X, ...)
+              - pattern: (StringTemplateLoader $E).putTemplate($NAME, $X, ...)
+              - pattern: (Handlebars $E).compileInline($X, ...)
+              - pattern: (TemplateEngine $E).process($X, ...)
+              - pattern: (SpringTemplateEngine $E).process($X, ...)
+              - pattern: (PebbleEngine $E).getLiteralTemplate($X)
+              - pattern: (Jinjava $E).render($X, ...)
+          - focus-metavariable: $X
+      # Thymeleaf evaluates __${...}__ in a view name
+      - patterns:
+          - pattern-inside: |
+              @Controller
+              class $C { ... }
+          - pattern-inside: |
+              @$MAPPING(...)
+              String $METHOD(...) { ... }
+          - pattern-not-inside: |
+              @ResponseBody
+              String $METHOD(...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(Request|Get|Post)Mapping$
+          - pattern: return $A + $B;
+          - pattern-not: return "$REDIRECT" + $B;
+          - pattern-not: return $A.toString() + $B;
+
+  - id: ldap-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into an LDAP filter or name, so a caller can change which entries match,
+      for example to bypass a login. Pass values as filter arguments ({0}) or encode them with
+      LdapEncoder.filterEncode / Rdn.escapeValue.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: LdapEncoder.$M(...)
+      - pattern: Rdn.escapeValue(...)
+      - pattern: Filter.encodeValue(...)
+      - pattern: $E.encodeForLDAP(...)
+      - pattern: $E.encodeForDN(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (DirContext $C).search($N, $F, ...)
+              - pattern: (InitialDirContext $C).search($N, $F, ...)
+              - pattern: (LdapContext $C).search($N, $F, ...)
+              - pattern: (InitialLdapContext $C).search($N, $F, ...)
+              - pattern: (EventDirContext $C).search($N, $F, ...)
+              - pattern: (LdapTemplate $C).search($N, $F, ...)
+              - pattern: (LdapTemplate $C).authenticate($N, $F, ...)
+              - pattern: (LdapTemplate $C).searchForObject($N, $F, ...)
+          - focus-metavariable: [$F, $N]
+
+  - id: xpath-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into an XPath expression, so a caller can select other parts of the
+      document, for example to bypass a login. Use a constant expression with variables bound by an
+      XPathVariableResolver.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-643: Improper Neutralization of Data within XPath Expressions ('XPath Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (XPath $E).evaluate($X, ...)
+              - pattern: (XPath $E).compile($X)
+              - pattern: $F.newXPath().evaluate($X, ...)
+              - pattern: $F.newXPath().compile($X)
+              - pattern: (Document $D).selectNodes($X)
+              - pattern: (Document $D).selectSingleNode($X)
+          - focus-metavariable: $X
+
+  - id: unsafe-deserialization
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Data from the request is deserialized by a format that can instantiate arbitrary classes, which leads
+      to remote code execution through gadget classes on the class path. Exchange data as JSON bound to
+      fixed types, or at least set an ObjectInputFilter allow-list (SafeConstructor for SnakeYAML).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new ObjectInputStream($X)
+              - pattern: new XMLDecoder($X, ...)
+              - pattern: (XStream $S).fromXML($X, ...)
+              - pattern: new XStream(...).fromXML($X, ...)
+              - pattern: (Kryo $S).readClassAndObject($X)
+              - pattern: SerializationUtils.deserialize($X)
+              - pattern: new HessianInput($X)
+              - pattern: new Hessian2Input($X)
+              - pattern: JSON.parseObject($X, ..., Feature.SupportNonPublicField, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: new Yaml().$LOAD($X, ...)
+                      - patterns:
+                          - pattern-inside: |
+                              $Y = new Yaml();
+                              ...
+                          - pattern: $Y.$LOAD($X, ...)
+                  - metavariable-regex:
+                      metavariable: $LOAD
+                      regex: ^load(All|As)?$
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $IN.setObjectInputFilter(...); ... }
+
+  - id: unsafe-reflection
+    languages: [java]
+    severity: WARNING
+    message: >-
+      The name of the class to load comes from the request, so a caller can run the static initializers and
+      constructors of any class on the class path. Map the request value to a fixed set of classes.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-470: Use of Externally-Controlled Input to Select Classes or Code ('Unsafe Reflection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/vulnerabilities/Unsafe_use_of_Reflection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Class.forName($X, ...)
+              - pattern: (ClassLoader $L).loadClass($X)
+              - pattern: $T.getClassLoader().loadClass($X)
+              - pattern: Thread.currentThread().getContextClassLoader().loadClass($X)
+          - focus-metavariable: $X
+
+  - id: nosql-injection
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Request data is concatenated into a MongoDB query document, so a caller can add operators ($ne, $where)
+      and read other records. Build the query with Criteria / Filters and pass the value as an argument.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new BasicQuery($X, ...)
+              - pattern: Document.parse($X)
+              - pattern: BasicDBObject.parse($X)
+              - pattern: BsonDocument.parse($X)
+              - pattern: Filters.where($X)
+              - pattern: $Q.put("$where", $X)
+              - pattern: $Q.append("$where", $X)
+              - pattern: new BasicDBObject("$where", $X)
+              - pattern: new Document("$where", $X)
+          - focus-metavariable: $X
+
+  - id: xxe-request-body
+    languages: [java]
+    severity: ERROR
+    message: >-
+      XML from the request is parsed with a factory left at its defaults, which resolves external entities:
+      a caller can read local files or make the server send requests. Call
+      setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) (or, for StAX, set
+      XMLInputFactory.SUPPORT_DTD to false) before parsing.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "8.6"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.insert($N, $X)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($T $X : $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $ENUM.valueOf(...).name()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $ALLOWED.containsKey($X)
+              - pattern: $X.matches("...")
+              - pattern: Pattern.matches("...", $X)
+              - pattern: $RE.matcher($X).matches()
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... } else { ... }
+          - pattern: $X
+      - patterns:
+          - pattern: $X.replaceAll("$RE", "...")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^\[\^[A-Za-z0-9_\-\\]+\][+*]?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (DocumentBuilder $B).parse($X, ...)
+              - pattern: (SAXParser $B).parse($X, ...)
+              - pattern: (XMLReader $B).parse($X, ...)
+              - pattern: (SAXReader $B).read($X, ...)
+              - pattern: new SAXReader().read($X, ...)
+              - pattern: (SAXBuilder $B).build($X, ...)
+              - pattern: new SAXBuilder().build($X, ...)
+              - pattern: (XMLInputFactory $B).createXMLStreamReader($X, ...)
+              - pattern: (XMLInputFactory $B).createXMLEventReader($X, ...)
+              - pattern: (Digester $B).parse($X, ...)
+              - pattern: DocumentHelper.parseText($X)
+          - focus-metavariable: $X
+          # Hardened in the same class: too many equivalent ways to spell out, so
+          # any of the settings that switch entities off counts.
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    class $C { $...BODY }
+                - metavariable-regex:
+                    metavariable: $...BODY
+                    regex: (?s).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|XMLReaders\.DTDVALIDATING)
+
+  - id: zip-slip
+    languages: [java]
+    severity: ERROR
+    message: >-
+      The name of an archive entry is used as a file path without a check, so an archive with "../" names
+      writes outside the target directory (Zip Slip) and can overwrite code or configuration. Normalize the
+      resolved path and require that it startsWith() the target directory.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
+    mode: taint
+    pattern-sources:
+      - pattern: (ZipEntry $E).getName()
+      - pattern: (ZipArchiveEntry $E).getName()
+      - pattern: (JarEntry $E).getName()
+      - pattern: (TarArchiveEntry $E).getName()
+      - pattern: (ArchiveEntry $E).getName()
+    pattern-sanitizers:
+      - exact: true
+        pattern: $PATH.toFile()
+      # What a service or repository returns for a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: FilenameUtils.getName(...)
+      - pattern: $P.getFileName()
+      - pattern: new File(...).getName()
+      - pattern: $X.substring($X.lastIndexOf(...), ...)
+      - pattern: $X.substring($X.lastIndexOf(...) + 1, ...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.contains("..")
+              - pattern: $X.contains("../")
+              - pattern: $ALLOWED.contains($X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new File($P)
+              - pattern: new File($DIR, $P)
+              - pattern: new FileOutputStream($P, ...)
+              - pattern: Paths.get(..., $P, ...)
+              - pattern: Path.of(..., $P, ...)
+              - pattern: (Path $BASE).resolve($P)
+              - pattern: (File $BASE).toPath().resolve($P)
+          # Report where the path is built, not every later use of it.
+          - pattern-not: new $STREAM(new File(...), ...)
+          - pattern-not-inside: |
+              $TYPE $P = new File(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = $B.resolve(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Paths.get(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Path.of(...);
+              ...
+          - focus-metavariable: $P
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $R.startsWith(...); ... }
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $CHECK(...); ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $O.$CHECK(...); ... }
+                    - pattern: |
+                        $RET $CHECK(...) { ... }
+                - metavariable-regex:
+                    metavariable: $CHECK
+                    regex: (?i).*(travers|zip_?slip|(check|validate|verify|assert|ensure|sanitize)\w*path)

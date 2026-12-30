@@ -1,0 +1,16 @@
+@RestController
+class HostCheck(private val restTemplate: RestTemplate) {
+    @GetMapping("/unchecked")
+    fun unchecked(@RequestParam target: String): String? {
+        // ruleid: ssrf
+        return restTemplate.getForObject(target, String::class.java)
+    }
+
+    @GetMapping("/checked")
+    fun checked(@RequestParam target: String): String? {
+        val u = URI(target)
+        if (u.host !in allowed) throw IllegalArgumentException()
+        // ok: ssrf
+        return restTemplate.getForObject(target, String::class.java)
+    }
+}

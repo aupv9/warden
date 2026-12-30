@@ -1,0 +1,147 @@
+namespace Example.Auth;
+
+public class CryptoAuth
+{
+    public void Tls()
+    {
+        var handler = new HttpClientHandler
+        {
+            // ruleid: tls-certificate-validation-disabled
+            ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
+        };
+        // ruleid: tls-certificate-validation-disabled
+        handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+        // ruleid: tls-certificate-validation-disabled
+        ServicePointManager.ServerCertificateValidationCallback += (sender, cert, chain, errors) => { return true; };
+        // ruleid: tls-certificate-validation-disabled
+        ServicePointManager.ServerCertificateValidationCallback = delegate { return true; };
+        // ok: tls-certificate-validation-disabled
+        handler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => errors == SslPolicyErrors.None;
+    }
+
+    public void Jwt(JwtBearerOptions options)
+    {
+        // ruleid: jwt-signature-not-verified
+        options.TokenValidationParameters = new TokenValidationParameters { RequireSignedTokens = false };
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            // ruleid: jwt-signature-not-verified
+            SignatureValidator = (token, parameters) => new JwtSecurityToken(token)
+        };
+        // ok: jwt-signature-not-verified
+        options.TokenValidationParameters = new TokenValidationParameters { ValidateIssuerSigningKey = true, IssuerSigningKey = key };
+    }
+
+    public void Passwords(string password, User user, byte[] content)
+    {
+        var sha = SHA256.Create();
+        // ruleid: weak-password-hash
+        user.Hash = sha.ComputeHash(Encoding.UTF8.GetBytes(password));
+        using (var md5 = MD5.Create())
+        {
+            // ruleid: weak-password-hash
+            user.Hash = md5.ComputeHash(Encoding.UTF8.GetBytes(user.Password + user.Salt));
+        }
+        // ruleid: weak-password-hash
+        user.Hash = SHA256.HashData(Encoding.UTF8.GetBytes(password));
+        // ok: weak-password-hash
+        user.Etag = sha.ComputeHash(content);
+        // ok: weak-password-hash
+        user.Hash = _hasher.HashPassword(user, password);
+    }
+
+    public string GenerateToken()
+    {
+        var random = new Random();
+        // ruleid: insecure-random-token
+        return random.Next(100000, 999999).ToString();
+    }
+
+    public string GeneratePassword(int length)
+    {
+        var random = new Random();
+        var chars = new char[length];
+        for (var i = 0; i < length; i++)
+        {
+            chars[i] = Alphabet[random.Next(Alphabet.Length)];
+        }
+        // ruleid: insecure-random-token
+        return new string(chars);
+    }
+
+    public void Random()
+    {
+        // ruleid: insecure-random-token
+        var resetToken = new Random().Next().ToString("x");
+        // ok: insecure-random-token
+        var delay = new Random().Next(100);
+        // ok: insecure-random-token
+        var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    }
+
+    public void Json(JsonSerializerSettings settings)
+    {
+        // ruleid: newtonsoft-type-name-handling
+        settings.TypeNameHandling = TypeNameHandling.All;
+        // ok: newtonsoft-type-name-handling
+        var none = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None };
+        // ok: newtonsoft-type-name-handling
+        var bound = new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.Auto, SerializationBinder = new KnownTypes() };
+    }
+
+    public void Xml(XmlDocument doc)
+    {
+        // ruleid: xxe-external-resolver
+        doc.XmlResolver = new XmlUrlResolver();
+        // ok: xxe-external-resolver
+        doc.XmlResolver = null;
+        // ruleid: xxe-external-resolver
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = new XmlUrlResolver() };
+        // ok: xxe-external-resolver
+        var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null };
+    }
+
+    public void Cors(IServiceCollection services)
+    {
+        // ruleid: cors-any-origin-with-credentials
+        services.AddCors(o => o.AddDefaultPolicy(p => p.SetIsOriginAllowed(origin => true).AllowAnyHeader().AllowCredentials()));
+        // ok: cors-any-origin-with-credentials
+        services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins("https://app.example.com").AllowAnyHeader().AllowCredentials()));
+        // ok: cors-any-origin-with-credentials
+        services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader()));
+    }
+}
+
+public class ClaimsController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Me()
+    {
+        var token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+        // ruleid: jwt-claims-read-without-validation
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+        return Ok(jwt.Subject);
+    }
+}
+
+public class ValidatedClaimsController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Me()
+    {
+        var token = Request.Headers["Authorization"].ToString().Replace("Bearer ", "");
+        var handler = new JwtSecurityTokenHandler();
+        handler.ValidateToken(token, _parameters, out _);
+        // ok: jwt-claims-read-without-validation
+        return Ok(handler.ReadJwtToken(token).Subject);
+    }
+}
+
+public class PwnedPasswordsClient
+{
+    public string Prefix(string password)
+    {
+        // ok: weak-password-hash
+        return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(password)))[..5];
+    }
+}

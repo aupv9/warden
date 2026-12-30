@@ -1,0 +1,203 @@
+rules:
+  - id: tls-certificate-validation-disabled
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Certificate checks are switched off for this connection, so anyone on the network path can read and change
+      the traffic. Leave them on; for a private CA, set CURLOPT_CAINFO (or Guzzle's 'verify') to its certificate
+      file.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, false)
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, 0)
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, false)
+      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, 0)
+      - pattern: "[..., CURLOPT_SSL_VERIFYPEER => false, ...]"
+      - pattern: "[..., CURLOPT_SSL_VERIFYPEER => 0, ...]"
+      - pattern: "[..., 'verify_peer' => false, ...]"
+      - pattern: Http::withoutVerifying(...)
+      - pattern: $H->withoutVerifying()
+      - pattern: "Http::withOptions([..., 'verify' => false, ...])"
+      - pattern: "new Client([..., 'verify' => false, ...])"
+      - pattern: "new GuzzleHttp\\Client([..., 'verify' => false, ...])"
+      - pattern: "$C->request($VERB, $URL, [..., 'verify' => false, ...])"
+
+  - id: weak-password-hash
+    languages: [php]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use password_hash() and password_verify().
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $O->$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\$?((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase|pass|contrasena|motdepasse)(_?(str|string|plain|text|new|conf|curr))?$
+      - patterns:
+          - pattern-either:
+              - pattern: $ARR["$KEY"]
+              - pattern: $O->$GET("$KEY", ...)
+              - pattern: request("$KEY")
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: (?i)^\w*(password|passwd|pwd|passphrase)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: md5($X)
+              - pattern: sha1($X)
+              - patterns:
+                  - pattern: hash($ALG, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: (?i)^['"](md5|sha1|sha224|sha256|sha384|sha512|sha3-\d+|ripemd160|whirlpool)['"]$
+          - focus-metavariable: $X
+
+  - id: insecure-random-token
+    languages: [php]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built from a predictable generator such as rand(),
+      mt_rand() or uniqid(), so an attacker can guess it. Use random_bytes() or random_int().
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: LOW
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "5.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^\\?(rand|mt_rand|lcg_value|uniqid|str_shuffle|array_rand|shuffle|microtime)$
+    pattern-sanitizers:
+      # Mixed with a real random value
+      - pattern: $F(..., <... random_bytes(...) ...>, ...)
+      - pattern: $F(..., <... openssl_random_pseudo_bytes(...) ...>, ...)
+      - pattern: $A . random_bytes(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = $X
+              - pattern: $NAME .= $X
+              - pattern: $O->$NAME = $X
+              - pattern: $ARR['$NAME'] = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              function $NAME(...) { ... }
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          - pattern: return $X;
+          # "return token": the assignment to it is reported already.
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?i)^(?!\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|key|session_?id|code)$)
+          - focus-metavariable: $X
+
+  - id: xxe-entities-enabled
+    languages: [php]
+    severity: ERROR
+    message: >-
+      LIBXML_NOENT (or LIBXML_DTDLOAD) makes the XML parser load external entities, so a document from outside can
+      read local files or make the server send requests. Remove the flag; the default options are safe.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: $D->loadXML($X, <... $FLAG ...>)
+          - pattern: $D->load($X, <... $FLAG ...>)
+          - pattern: simplexml_load_string($X, $CLASS, <... $FLAG ...>, ...)
+          - pattern: simplexml_load_file($X, $CLASS, <... $FLAG ...>, ...)
+          - pattern: new SimpleXMLElement($X, <... $FLAG ...>, ...)
+          - pattern: $R->XML($X, $ENC, <... $FLAG ...>)
+          - pattern: libxml_disable_entity_loader($FLAG)
+      - metavariable-regex:
+          metavariable: $FLAG
+          regex: ^(LIBXML_NOENT|LIBXML_DTDLOAD|false|FALSE)$
+
+  - id: laravel-mass-assignment-force-fill
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The whole request is written to the model with forceFill() / forceCreate(), which ignore $fillable, so a
+      caller can set any column, such as a role or an owner id. Pass only the validated fields.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: $R->all()
+      - pattern: request()->all()
+      - pattern: $R->input()
+      - pattern: $R->post()
+      - pattern: Request::all()
+      - pattern: $_POST
+      - pattern: $_REQUEST
+    pattern-sanitizers:
+      - pattern: $ARR[$KEY]
+        exact: true
+      - pattern: $R->validated(...)
+      - pattern: $R->validate(...)
+      - pattern: Arr::only(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $M->forceFill($X)
+              - pattern: $M->forceCreate($X)
+              - pattern: $M::forceCreate($X)
+          - focus-metavariable: $X

@@ -1,0 +1,138 @@
+rules:
+  - id: tls-certificate-validation-disabled
+    languages: [go]
+    severity: ERROR
+    message: >-
+      InsecureSkipVerify accepts any server certificate, so anyone on the network path can read and change the
+      traffic. Remove it; for a private CA, put that CA into tls.Config.RootCAs.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: |
+              tls.Config{..., InsecureSkipVerify: true, ...}
+          - pattern: $C.InsecureSkipVerify = true
+      # With its own check of the certificate, the flag is how to write one.
+      - pattern-not: |
+          tls.Config{..., VerifyPeerCertificate: $F, ...}
+      - pattern-not: |
+          tls.Config{..., VerifyConnection: $F, ...}
+
+  - id: weak-password-hash
+    languages: [go]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Hash it with argon2.IDKey or
+      bcrypt.GenerateFromPassword.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text))?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: md5.Sum($X)
+              - pattern: sha1.Sum($X)
+              - pattern: sha256.Sum256($X)
+              - pattern: sha256.Sum224($X)
+              - pattern: sha512.Sum512($X)
+              - patterns:
+                  - pattern-inside: |
+                      $H := $ALG.$NEW()
+                      ...
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: ^(md5|sha1|sha256|sha512)$
+                  - pattern-either:
+                      - pattern: $H.Write($X)
+                      - pattern: io.WriteString($H, $X)
+          - focus-metavariable: $X
+
+  - id: insecure-random-token
+    languages: [go]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built with math/rand, which is predictable, so an
+      attacker can guess it. Use crypto/rand (rand.Text, rand.Read, rand.Int).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import "math/rand"
+                  ...
+              - pattern-inside: |
+                  import "math/rand/v2"
+                  ...
+          - pattern-either:
+              - pattern: rand.$F(...)
+              - pattern: rand.New(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(Int|Intn|IntN|Int31|Int31n|Int63|Int63n|Int64|Int64N|Uint32|Uint64|N|Perm|Float64)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME := $X
+              - pattern: $NAME = $X
+              - pattern: $O.$NAME = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  func $NAME(...) { ... }
+              - pattern-inside: |
+                  func ($RECV $T) $NAME(...) { ... }
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          # The second form is an element picked with a random index.
+          - pattern-either:
+              - pattern: return $X, ...
+              - pattern: $B[$I] = $LETTERS[$X]
+          # "return token": the assignment to it is reported already.
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?i)^(?!\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|key|session_?id|code)$)
+          - focus-metavariable: $X

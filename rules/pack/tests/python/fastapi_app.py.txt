@@ -1,0 +1,49 @@
+from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from sqlalchemy import text
+import httpx
+
+app = FastAPI()
+
+
+@app.get("/users/{name}")
+async def user(name: str, limit: int = 10, db=Depends(get_db)):
+    # ruleid: sql-injection
+    await db.execute(text(f"SELECT * FROM users WHERE name = '{name}'"))
+    # ok: sql-injection
+    await db.execute(text("SELECT * FROM users WHERE name = :name"), {"name": name})
+    # ok: sql-injection
+    await db.execute(text(f"SELECT * FROM users LIMIT {limit}"))
+
+
+@app.get("/files/{name:path}")
+def download(name: str):
+    # ruleid: path-traversal
+    return FileResponse("/srv/files/" + name)
+
+
+@router.get("/proxy")
+async def proxy(url: str, item: int):
+    async with httpx.AsyncClient() as client:
+        # ruleid: ssrf
+        await client.get(url)
+        # ok: ssrf
+        await client.get(f"https://api.example.com/{item}")
+
+
+@router.get("/go")
+async def go(target: str = "/"):
+    # ruleid: open-redirect
+    return RedirectResponse(target)
+
+
+@router.get("/hello")
+async def hello(name: str):
+    # ruleid: reflected-xss
+    return HTMLResponse(f"<h1>{name}</h1>")
+
+
+@router.get("/jobs")
+def job(service=Depends(get_service)):
+    # ok: ssrf
+    return httpx.get(service.url)

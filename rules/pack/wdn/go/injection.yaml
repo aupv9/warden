@@ -1,0 +1,2417 @@
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
+rules:
+  - id: sql-injection
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Request data is concatenated or formatted into a SQL statement, so a caller can change the query and read
+      or modify any data the application can reach. Keep the statement constant and pass the value as an
+      argument ($1 or ?). For names that can't be bound (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      # gin, echo, fiber
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      # A struct filled from the request
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      # What a store or service returns for a request value isn't that value. (Never list
+      # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
+      # call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: regexp.MatchString("...", $X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $DB.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Query|QueryRow|Exec|Prepare|Queryx|QueryRowx|NamedExec|NamedQuery|MustExec|Raw)$
+                  # The arguments of a prepared statement are bound.
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)^(?!.*(stmt|statement|prepared)$)
+                  - pattern-not: "($S : *sql.Stmt).$M(...)"
+                  - pattern-not: "($C : *gin.Context).Query(...)"
+                  - pattern-not: "($C : *fiber.Ctx).Query(...)"
+              - patterns:
+                  - pattern: $DB.$M($CTX, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext|PrepareContext|QueryxContext|QueryRowxContext|NamedExecContext|Prepare|Raw)$
+                  - metavariable-regex:
+                      metavariable: $CTX
+                      regex: (?i).*(ctx|context)
+              # sqlx
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.Get($DEST, $X, ...)
+                      - pattern: $DB.Select($DEST, $X, ...)
+                      - pattern: $DB.GetContext($CTX, $DEST, $X, ...)
+                      - pattern: $DB.SelectContext($CTX, $DEST, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $DEST
+                      regex: ^&
+              # GORM treats a string condition, order or column list as SQL
+              - patterns:
+                  - pattern-either:
+                      - pattern: "($DB : *gorm.DB).$M($X, ...)"
+                      - pattern: "($DB : *gorm.DB). ... .$M($X, ...)"
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Where|Or|Not|Order|Group|Having|Joins|Select|Table|Raw|Exec)$
+          - focus-metavariable: $X
+
+  - id: command-injection
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Request data chooses the program to run or becomes part of a shell command, so a caller can run their own
+      commands on the server. Run a fixed program with separate arguments (never "sh -c"), and accept only
+      values from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: regexp.MatchString("...", $X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec.Command($X, ...)
+              - pattern: exec.CommandContext($CTX, $X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: exec.Command($SHELL, $FLAG, ..., $X, ...)
+                      - pattern: exec.CommandContext($CTX, $SHELL, $FLAG, ..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $SHELL
+                      regex: ^["`](/bin/|/usr/bin/|/usr/bin/env )?(sh|bash|zsh|dash|ash|cmd|cmd\.exe|powershell|pwsh)["`]$
+              - pattern: syscall.Exec($X, ...)
+              - pattern: syscall.ForkExec($X, ...)
+          - focus-metavariable: $X
+
+  - id: path-traversal
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path without checking where it ends up, so "../" sequences reach files
+      outside the intended directory (filepath.Join and Clean don't prevent that). Open files through os.Root,
+      check the value with filepath.IsLocal, or keep only filepath.Base(value).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      # What a store or service returns for a request value isn't that value. (Never list
+      # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
+      # call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - pattern: filepath.Base(...)
+      - pattern: path.Base(...)
+      - pattern: filepath.Ext(...)
+      - pattern: path.Ext(...)
+      - pattern: filepath.Clean("/" + ...)
+      - pattern: path.Clean("/" + ...)
+      - pattern: securejoin.SecureJoin(...)
+      - pattern: $F.Open()
+      - pattern: $F.Size
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: filepath.IsLocal($X)
+              - pattern: fs.ValidPath($X)
+              - pattern: strings.Contains($X, "..")
+              - pattern: strings.ContainsAny($X, ...)
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.ContainsAny($X, ...) ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.ContainsAny($X, ...) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.ContainsAny($X, ...) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Open($X)
+              - pattern: os.OpenFile($X, ...)
+              - pattern: os.Create($X)
+              - pattern: os.ReadFile($X)
+              - pattern: os.WriteFile($X, ...)
+              - pattern: os.Remove($X)
+              - pattern: os.RemoveAll($X)
+              - pattern: os.ReadDir($X)
+              - pattern: os.Rename($A, $X)
+              - pattern: os.MkdirAll($X, ...)
+              - pattern: ioutil.ReadFile($X)
+              - pattern: ioutil.WriteFile($X, ...)
+              - pattern: ioutil.ReadDir($X)
+              - pattern: '($C : *gin.Context).File($X)'
+              - pattern: '($C : *gin.Context).FileAttachment($X, ...)'
+              - pattern: '($C : *gin.Context).SaveUploadedFile($F, $X)'
+              - pattern: '($C : echo.Context).File($X)'
+              - pattern: '($C : echo.Context).Attachment($X, ...)'
+              - pattern: '($C : *fiber.Ctx).SendFile($X)'
+              - pattern: '($C : *fiber.Ctx).Download($X, ...)'
+              - pattern: '($C : *fiber.Ctx).SaveFile($F, $X)'
+          - focus-metavariable: $X
+          # The function checks the resolved path.
+          - pattern-not-inside: |
+              func $FUNC(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              func ($RECV $T) $FUNC(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              func(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+      # http.ServeFile refuses ".." in r.URL.Path only
+      - patterns:
+          - pattern: http.ServeFile($W, $R, $X)
+          - pattern-not: http.ServeFile($W, $R, <... $R.URL.Path ...>)
+          - focus-metavariable: $X
+          # The function checks the resolved path.
+          - pattern-not-inside: |
+              func $FUNC(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              func ($RECV $T) $FUNC(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              func(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+
+  - id: ssrf
+    languages: [go]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal
+      services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against
+      an allow-list and refuse private addresses in the dialer's Control function.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      # What a store or service returns for a request value isn't that value. (Never list
+      # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
+      # call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - pattern: $V.Encode()
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!["`]([a-zA-Z]+:)?(//)?([^/"`]*[.@])?["`]$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: fmt.Sprintf("$FMT", ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^(?!([a-zA-Z]+://)?([^/%]*[.@])?%[sv])
+      # fmt.Sprintf("%s/items/%s", base, x)
+      - patterns:
+          - pattern: fmt.Sprintf("$FMT", $BASE, ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^%[sv]/
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: (?i).*(base|config|cfg|endpoint|host|server|api)\w*$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: slices.Contains($ALLOWED, $X)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
+              - pattern: slices.Contains($ALLOWED, $X.Host)
+              - pattern: slices.Contains($ALLOWED, $X.Hostname())
+              - pattern: $ALLOWED[$X.Host]
+              - pattern: $ALLOWED[$X.Hostname()]
+              # u, err := url.Parse(target), and a test of the host further down
+              - patterns:
+                  - pattern: url.Parse($X)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Host ...> { ... }
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Hostname() ...> { ... }
+              - pattern: strings.HasPrefix($X, "...")
+              # isSameSite(ctx, target)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK(..., $X, ...)
+                      - pattern: $M.$CHECK(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+              - pattern: $RE.MatchString($X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                          ...
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... } else { ... }
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                              ...
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... } else { ... }
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                              ...
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($X)
+              - pattern: http.Head($X)
+              - pattern: http.Post($X, ...)
+              - pattern: http.PostForm($X, ...)
+              - pattern: http.NewRequest($M, $X, ...)
+              - pattern: http.NewRequestWithContext($CTX, $M, $X, ...)
+              - pattern: '($C : *http.Client).Get($X)'
+              - pattern: '($C : *http.Client).Post($X, ...)'
+              - pattern: '($C : http.Client).Get($X)'
+              - pattern: httputil.NewSingleHostReverseProxy($X)
+          - focus-metavariable: $X
+
+  - id: open-redirect
+    languages: [go]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page.
+      Redirect to a fixed path, or accept only relative paths (one leading "/", not "//" or "/\") and hosts from
+      an allow-list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      # What a store or service returns for a request value isn't that value. (Never list
+      # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
+      # call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - pattern: $V.Encode()
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!["`]([a-zA-Z]+:)?(//)?([^/"`]*[.@])?["`]$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: fmt.Sprintf("$FMT", ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^(?!([a-zA-Z]+://)?([^/%]*[.@])?%[sv])
+      # fmt.Sprintf("%s/items/%s", base, x)
+      - patterns:
+          - pattern: fmt.Sprintf("$FMT", $BASE, ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^%[sv]/
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: (?i).*(base|config|cfg|endpoint|host|server|api)\w*$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: slices.Contains($ALLOWED, $X)
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
+              - pattern: slices.Contains($ALLOWED, $X.Host)
+              - pattern: slices.Contains($ALLOWED, $X.Hostname())
+              - pattern: $ALLOWED[$X.Host]
+              - pattern: $ALLOWED[$X.Hostname()]
+              # u, err := url.Parse(target), and a test of the host further down
+              - patterns:
+                  - pattern: url.Parse($X)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Host ...> { ... }
+                      - pattern-inside: |
+                          $U, $ERR := url.Parse($X)
+                          ...
+                          if <... $U.Hostname() ...> { ... }
+              - pattern: strings.HasPrefix($X, "...")
+              # isSameSite(ctx, target)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK(..., $X, ...)
+                      - pattern: $M.$CHECK(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+              - pattern: $RE.MatchString($X)
+          - focus-metavariable: $X
+
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                          ...
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... } else { ... }
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                              ...
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... } else { ... }
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                              ...
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+          - pattern: $X
+      - pattern: $R.URL.Path
+      - pattern: $R.URL.RequestURI()
+      - pattern: $R.RequestURI
+      - pattern: $R.URL.String()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Redirect($W, $R, $X, ...)
+              - pattern: '($C : *gin.Context).Redirect($CODE, $X)'
+              - pattern: '($C : echo.Context).Redirect($CODE, $X)'
+              - pattern: '($C : *fiber.Ctx).Redirect($X, ...)'
+              - pattern: $W.Header().Set("Location", $X)
+          - focus-metavariable: $X
+
+  - id: reflected-xss
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Request data is written into an HTML response without encoding, so a crafted link runs script in the
+      victim's browser. Render it with html/template, or encode it with html.EscapeString first; don't convert
+      request data to template.HTML.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      # What a store or service returns for a request value isn't that value. (Never list
+      # the receiver of a sink here: Opengrep doesn't look for sinks in the arguments of a
+      # call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - pattern: html.EscapeString(...)
+      - pattern: template.HTMLEscapeString(...)
+      - pattern: template.JSEscapeString(...)
+      - pattern: template.URLQueryEscaper(...)
+      - pattern: url.QueryEscape(...)
+      - pattern: url.PathEscape(...)
+      - pattern: json.Marshal(...)
+      - pattern: os.ReadFile(...)
+      - pattern: strconv.Quote(...)
+      - pattern: $POLICY.Sanitize(...)
+      - pattern: $POLICY.SanitizeBytes(...)
+      - pattern: hex.EncodeToString(...)
+      - pattern: base64.$ENC.EncodeToString(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '($W : http.ResponseWriter).Write([]byte($X))'
+              - pattern: 'io.WriteString(($W : http.ResponseWriter), $X)'
+              - patterns:
+                  - pattern-either:
+                      - pattern: 'fmt.Fprintf(($W : http.ResponseWriter), $FMT, ..., $X, ...)'
+                      - pattern: 'fmt.Fprint(($W : http.ResponseWriter), $FMT, ..., $X, ...)'
+                      - pattern: 'fmt.Fprintln(($W : http.ResponseWriter), $FMT, ..., $X, ...)'
+                  - metavariable-regex:
+                      metavariable: $FMT
+                      regex: (?s).*<[a-zA-Z!/]
+              - pattern: template.HTML($X)
+              - pattern: template.JS($X)
+              - pattern: template.HTMLAttr($X)
+              - pattern: '($C : echo.Context).HTML($CODE, $X)'
+              - patterns:
+                  - pattern: "($C : *gin.Context).Data($CODE, $TYPE, []byte($X))"
+                  - metavariable-regex:
+                      metavariable: $TYPE
+                      regex: .*text/html
+          - focus-metavariable: $X
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    $W.Header().Set("Content-Type", $CT)
+                    ...
+                - metavariable-regex:
+                    metavariable: $CT
+                    regex: (?i).*(json|text/plain|octet-stream|xml|csv|javascript)
+
+  - id: template-injection
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Request data is parsed as a template, so a caller can call any method of the values the template gets and
+      read secrets from them. Keep templates constant and pass request data to Execute.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.8"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
+
+      - pattern: strconv.Atoi(...)
+      - pattern: strconv.ParseInt(...)
+      - pattern: strconv.ParseUint(...)
+      - pattern: strconv.ParseBool(...)
+      - pattern: strconv.ParseFloat(...)
+      - pattern: uuid.Parse(...)
+      - pattern: uuid.MustParse(...)
+      - pattern: len(...)
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: regexp.MatchString("...", $X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $T.Parse($X)
+              - pattern: pongo2.FromString($X)
+          - focus-metavariable: $X
+          - pattern-either:
+              - pattern: template.New(...). ... .Parse($Y)
+              - pattern: template.Must(...).Parse($Y)
+              - pattern: "($TPL : *template.Template).Parse($Y)"
+              - pattern: pongo2.FromString($Y)
+
+  - id: ldap-injection
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Request data is formatted into an LDAP filter, so a caller can change which entries match, for example to
+      bypass a login. Escape the value with ldap.EscapeFilter.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "($R : *http.Request).$GET(...)"
+              - pattern: "($R : http.Request).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(FormValue|PostFormValue|Cookie|Cookies|PathValue|UserAgent|Referer|FormFile|BasicAuth)$
+      - pattern: "($R : *http.Request).URL.Query()"
+      - pattern: "($R : *http.Request).URL.Path"
+      - pattern: "($R : *http.Request).URL.RawQuery"
+      - pattern: "($R : *http.Request).URL.Fragment"
+      - pattern: "($R : *http.Request).RequestURI"
+      - pattern: "($R : *http.Request).Header"
+      - pattern: "($R : *http.Request).Form"
+      - pattern: "($R : *http.Request).PostForm"
+      - pattern: "($R : *http.Request).MultipartForm"
+      - pattern: "($R : *http.Request).Body"
+      - pattern: mux.Vars(...)
+      - pattern: chi.URLParam(...)
+      - pattern: "($P : httprouter.Params).ByName(...)"
+      - patterns:
+          - pattern-either:
+              - pattern: "($C : *gin.Context).$GET(...)"
+              - pattern: "($C : echo.Context).$GET(...)"
+              - pattern: "($C : *echo.Context).$GET(...)"
+              - pattern: "($C : *fiber.Ctx).$GET(...)"
+              - pattern: "($C : fiber.Ctx).$GET(...)"
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(Query|DefaultQuery|GetQuery|QueryArray|Param|Params|PostForm|DefaultPostForm|GetPostForm|GetHeader|GetRawData|Cookie|Cookies|FormFile|MultipartForm|QueryParam|QueryParams|QueryString|FormValue|FormParams|Body|BodyRaw|OriginalURL)$
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $C.ShouldBind(&$X)
+              - pattern: $C.ShouldBindJSON(&$X)
+              - pattern: $C.ShouldBindQuery(&$X)
+              - pattern: $C.ShouldBindUri(&$X)
+              - pattern: $C.BindJSON(&$X)
+              - pattern: $C.BindQuery(&$X)
+              - pattern: $C.Bind(&$X)
+              - pattern: $C.BodyParser(&$X)
+              - pattern: $C.QueryParser(&$X)
+              - pattern: json.NewDecoder($R.Body).Decode(&$X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - pattern: ldap.EscapeFilter(...)
+      - pattern: ldap.EscapeDN(...)
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: regexp.MatchString("...", $X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ldap.NewSearchRequest($BASE, $S, $D, $SZ, $TL, $TO, $X, ...)
+          - focus-metavariable: $X
+
+  - id: cors-reflected-origin
+    languages: [go]
+    severity: WARNING
+    message: >-
+      The response allows whatever origin the request names and also allows credentials, so any website the user
+      visits can read this site's answers as that user. Compare the origin with a list of trusted ones first.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: $R.Header.Get("Origin")
+      - pattern: $C.GetHeader("Origin")
+      - pattern: $C.Request().Header.Get("Origin")
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: slices.Contains($ALLOWED, $X)
+              - pattern: $RE.MatchString($X)
+              - pattern: strings.HasSuffix($X, ...)
+              - pattern: $ALLOWED[$X]
+              - pattern: $CHECK($X)
+              - pattern: $O.$CHECK($X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasSuffix($X, ...) ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasSuffix($X, ...) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.HasSuffix($X, ...) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $CHECK($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $CHECK($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $CHECK($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $O.$CHECK($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $O.$CHECK($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... $O.$CHECK($X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $W.Header().Set("Access-Control-Allow-Origin", $X)
+              - pattern: $C.Header("Access-Control-Allow-Origin", $X)
+              - pattern: $C.Writer.Header().Set("Access-Control-Allow-Origin", $X)
+          - focus-metavariable: $X
+          - pattern-either:
+              - pattern-inside: |
+                  func $FUNC(...) {
+                    ...
+                    $W.Header().Set("Access-Control-Allow-Credentials", "true")
+                    ...
+                  }
+              - pattern-inside: |
+                  func ($RECV $T) $FUNC(...) {
+                    ...
+                    $W.Header().Set("Access-Control-Allow-Credentials", "true")
+                    ...
+                  }
+              - pattern-inside: |
+                  func(...) {
+                    ...
+                    $W.Header().Set("Access-Control-Allow-Credentials", "true")
+                    ...
+                  }
+              - pattern-inside: |
+                  func(...) {
+                    ...
+                    $W.Header("Access-Control-Allow-Credentials", "true")
+                    ...
+                  }
+              - pattern-inside: |
+                  func $FUNC(...) {
+                    ...
+                    $W.Header("Access-Control-Allow-Credentials", "true")
+                    ...
+                  }
+          - pattern-not-inside: |
+              if $COND { ... }
+
+  - id: zip-slip
+    languages: [go]
+    severity: ERROR
+    message: >-
+      The name of an archive entry is used as a file path without a check, so an archive with "../" names writes
+      outside the target directory (Zip Slip) and can overwrite code or configuration. Check the name with
+      filepath.IsLocal, or write through os.Root.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - pattern: "($H : *tar.Header).Name"
+      - pattern: "($F : *zip.File).Name"
+      - patterns:
+          - pattern: $F.Name
+          - pattern-either:
+              - pattern-inside: |
+                  for $I, $F := range $R.File { ... }
+              - pattern-inside: |
+                  $F, $ERR := $TR.Next()
+                  ...
+    pattern-propagators:
+      - pattern: $SB.WriteString($X)
+        from: $X
+        to: $SB
+      - pattern: fmt.Fprintf(&$SB, ..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for $I, $X := range $COLL { ... }
+        from: $COLL
+        to: $X
+      - pattern: json.Unmarshal($X, &$V)
+        from: $X
+        to: $V
+    pattern-sanitizers:
+      - pattern: filepath.Base(...)
+      - pattern: path.Base(...)
+      - pattern: filepath.Clean("/" + ...)
+      - pattern: securejoin.SecureJoin(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: filepath.IsLocal($X)
+              - pattern: strings.Contains($X, "..")
+              - pattern: fs.ValidPath($X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                      ...
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Create($X)
+              - pattern: os.OpenFile($X, ...)
+              - pattern: os.WriteFile($X, ...)
+              - pattern: os.MkdirAll($X, ...)
+              - pattern: os.Mkdir($X, ...)
+              - pattern: os.Symlink($A, $X)
+              - pattern: ioutil.WriteFile($X, ...)
+          - focus-metavariable: $X
+          # The function checks the resolved path.
+          - pattern-not-inside: |
+              func $FUNC(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              func ($RECV $T) $FUNC(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              func(...) {
+                ...
+                if <... strings.HasPrefix(...) ...> { ... }
+                ...
+              }

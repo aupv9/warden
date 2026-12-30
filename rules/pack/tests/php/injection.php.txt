@@ -1,0 +1,269 @@
+<?php
+// --- SQL ---
+$id = $_GET['id'];
+// ruleid: sql-injection
+mysqli_query($conn, "SELECT * FROM users WHERE id = '$id'");
+// ruleid: sql-injection
+$pdo->query("SELECT * FROM users WHERE id = " . $_POST['id']);
+$sql = "SELECT * FROM users";
+$sql .= " WHERE name = '" . $_COOKIE['name'] . "'";
+// ruleid: sql-injection
+$result = $pdo->exec($sql);
+// ok: sql-injection
+$pdo->query("SELECT * FROM users WHERE id = " . (int) $id);
+// ok: sql-injection
+$pdo->query("SELECT * FROM users WHERE id = " . intval($id));
+// ok: sql-injection
+mysqli_query($conn, "SELECT * FROM users WHERE id = '" . mysqli_real_escape_string($conn, $id) . "'");
+// ok: sql-injection
+$stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
+$stmt->execute([$id]);
+$columns = ['name' => 'u.name', 'age' => 'u.age'];
+// ok: sql-injection
+$pdo->query("SELECT * FROM users ORDER BY " . $columns[$_GET['sort']]);
+
+function findUser($pdo, $name)
+{
+    // ruleid: sql-injection
+    return $pdo->query("SELECT * FROM users WHERE name = '$name'");
+}
+findUser($pdo, $_GET['name']);
+
+function sorted($pdo)
+{
+    $sort = $_GET['sort'];
+    if (!in_array($sort, ['name', 'age'], true)) {
+        return null;
+    }
+    // ok: sql-injection
+    return $pdo->query("SELECT * FROM users ORDER BY $sort");
+}
+
+class UserController extends AbstractController
+{
+    public function show(string $slug, int $page, Request $request, EntityManagerInterface $em)
+    {
+        // ruleid: sql-injection
+        $em->createQuery("SELECT u FROM User u WHERE u.slug = '" . $slug . "'");
+        // ok: sql-injection
+        $em->createQuery('SELECT u FROM User u WHERE u.slug = :slug')->setParameter('slug', $slug);
+        // ok: sql-injection
+        $this->connection->executeQuery("SELECT * FROM users OFFSET $page");
+        // ruleid: sql-injection
+        DB::select("SELECT * FROM users WHERE name = '" . $request->input('name') . "'");
+        // ok: sql-injection
+        DB::select('SELECT * FROM users WHERE name = ?', [$request->input('name')]);
+        // ruleid: sql-injection
+        User::whereRaw("name = '" . request('name') . "'")->get();
+        // ruleid: sql-injection
+        $query->orderByRaw($request->query('sort'));
+        // ok: sql-injection
+        User::where('name', $request->input('name'))->get();
+        $user = $this->userRepository->findOneBy(['slug' => $slug]);
+        // ok: sql-injection
+        DB::statement("UPDATE users SET seen = 1 WHERE id = " . $user->getId());
+    }
+}
+
+// --- commands ---
+$host = $_GET['host'];
+// ruleid: command-injection
+system("ping -c 1 " . $host);
+// ruleid: command-injection
+$out = shell_exec("nslookup {$_POST['host']}");
+// ruleid: command-injection
+$out = `ping -c 1 $host`;
+// ruleid: command-injection
+$process = Process::fromShellCommandline("ping $host");
+// ok: command-injection
+system("ping -c 1 " . escapeshellarg($host));
+// ok: command-injection
+$process = new Process(['ping', '-c', '1', $host]);
+
+// --- code ---
+// ruleid: code-injection
+eval('$x = ' . $_GET['expr'] . ';');
+// ruleid: code-injection
+call_user_func($_GET['action']);
+// ruleid: code-injection
+preg_replace('/x/e', $_GET['to'], $text);
+// ok: code-injection
+preg_replace('/x/i', $_GET['to'], $text);
+// ok: code-injection
+call_user_func('handler', $_GET['action']);
+
+// --- include ---
+// ruleid: file-inclusion
+include 'pages/' . $_GET['page'] . '.php';
+// ruleid: file-inclusion
+require_once($_GET['page']);
+// ok: file-inclusion
+include 'pages/' . basename($_GET['page']) . '.php';
+// ok: file-inclusion
+include 'pages/home.php';
+
+// --- files ---
+$name = $_GET['file'];
+// ruleid: path-traversal
+readfile('/srv/files/' . $name);
+// ruleid: path-traversal
+unlink("/srv/files/$name");
+// ok: path-traversal
+readfile('/srv/files/' . basename($name));
+// ok: path-traversal
+$data = file_get_contents($_FILES['doc']['tmp_name']);
+
+function download()
+{
+    $path = realpath('/srv/files/' . $_GET['file']);
+    if ($path === false || strpos($path, '/srv/files/') !== 0) {
+        exit;
+    }
+    // ok: path-traversal
+    readfile($path);
+}
+
+function upload()
+{
+    // ruleid: unrestricted-upload
+    move_uploaded_file($_FILES['f']['tmp_name'], 'uploads/' . basename($_FILES['f']['name']));
+}
+
+function uploadChecked()
+{
+    $ext = pathinfo($_FILES['f']['name'], PATHINFO_EXTENSION);
+    if (!in_array($ext, ['png', 'jpg'], true)) {
+        return;
+    }
+    // ok: unrestricted-upload
+    move_uploaded_file($_FILES['f']['tmp_name'], 'uploads/' . bin2hex(random_bytes(16)) . '.' . $ext);
+}
+
+class AvatarController extends Controller
+{
+    public function store(Request $request)
+    {
+        $file = $request->file('avatar');
+        // ruleid: unrestricted-upload
+        $file->move(public_path('avatars'), $file->getClientOriginalName());
+        // ok: unrestricted-upload
+        $file->store('avatars');
+    }
+}
+
+// --- URLs ---
+$url = $_GET['url'];
+// ruleid: ssrf
+$ch = curl_init($url);
+// ruleid: ssrf
+curl_setopt($ch, CURLOPT_URL, "http://" . $url);
+// ruleid: ssrf
+$response = Http::get($url);
+// ruleid: ssrf
+$httpClient->request('GET', $url);
+// ok: ssrf
+$ch = curl_init("https://api.example.com/items/" . $url);
+// ok: ssrf
+$ch = curl_init("https://api.example.com/items/$url");
+// ok: ssrf
+$httpClient->request('GET', $apiBase . '/items/' . $url);
+
+// ruleid: open-redirect
+header('Location: ' . $_GET['next']);
+// ruleid: open-redirect
+header("Location: $url");
+// ok: open-redirect
+header('Location: /login?next=' . urlencode($_GET['next']));
+// ok: open-redirect
+header("Location: /items/$id");
+// ok: open-redirect
+header('X-Next: ' . $_GET['next']);
+
+class GoController extends Controller
+{
+    public function go(Request $request)
+    {
+        // ruleid: open-redirect
+        return redirect($request->input('next'));
+    }
+
+    public function home(Request $request)
+    {
+        // ok: open-redirect
+        return redirect()->route('home', ['tab' => $request->input('tab')]);
+    }
+}
+
+// --- HTML ---
+// ruleid: reflected-xss
+echo "<h1>Results for " . $_GET['q'] . "</h1>";
+// ok: reflected-xss
+echo "<h1>Results for " . htmlspecialchars($_GET['q'], ENT_QUOTES) . "</h1>";
+$q = $_REQUEST['q'];
+// ruleid: reflected-xss
+print("<b>$q</b>");
+$row = mysqli_fetch_assoc(mysqli_query($conn, "SELECT 1 WHERE x = " . (int) $q));
+// ok: reflected-xss
+echo $row['name'];
+// ok: reflected-xss
+echo json_encode(['q' => $q]);
+?>
+<!-- ruleid: reflected-xss -->
+<input name="q" value="<?= $q ?>">
+<!-- ok: reflected-xss -->
+<input name="q" value="<?= htmlspecialchars($q) ?>">
+<?php
+
+function asJson()
+{
+    header('Content-Type: application/json');
+    // ok: reflected-xss
+    echo $_GET['q'];
+}
+
+// --- deserialization, templates ---
+// ruleid: unsafe-deserialization
+$cart = unserialize($_COOKIE['cart']);
+// ruleid: unsafe-deserialization
+$cart = unserialize(base64_decode($_POST['cart']));
+// ok: unsafe-deserialization
+$cart = unserialize($_COOKIE['cart'], ['allowed_classes' => false]);
+// ok: unsafe-deserialization
+$cart = json_decode($_COOKIE['cart'], true);
+// ruleid: template-injection
+$twig->createTemplate("Hello " . $_GET['name'])->render();
+// ok: template-injection
+$twig->createTemplate("Hello {{ name }}")->render(['name' => $_GET['name']]);
+
+// --- LDAP, XPath ---
+// ruleid: ldap-injection
+ldap_search($ldap, 'ou=people,dc=example', "(uid=" . $_POST['user'] . ")");
+// ok: ldap-injection
+ldap_search($ldap, 'ou=people,dc=example', "(uid=" . ldap_escape($_POST['user'], '', LDAP_ESCAPE_FILTER) . ")");
+// ruleid: xpath-injection
+$xml->xpath("//user[name='" . $_POST['user'] . "']");
+// ruleid: xpath-injection
+$xpath->query("//user[name='{$_POST['user']}']");
+// ok: xpath-injection
+$xml->xpath("//user[@id=" . (int) $_POST['id'] . "]");
+
+// --- variables, CORS ---
+// ruleid: request-variables-extract
+extract($_REQUEST);
+// ok: request-variables-extract
+extract($_REQUEST, EXTR_SKIP);
+// ok: request-variables-extract
+extract(['title' => 'Home']);
+// ruleid: cors-reflected-origin
+header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']);
+// ok: cors-reflected-origin
+header('Access-Control-Allow-Origin: https://app.example.com');
+
+function cors()
+{
+    $origin = $_SERVER['HTTP_ORIGIN'];
+    if (in_array($origin, ALLOWED_ORIGINS, true)) {
+        // ok: cors-reflected-origin
+        header("Access-Control-Allow-Origin: $origin");
+    }
+}

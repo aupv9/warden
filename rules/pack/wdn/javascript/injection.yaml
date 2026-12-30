@@ -1,0 +1,2135 @@
+# Taint rules: data from an HTTP request reaching a dangerous call. Each rule stands alone
+# (warden-rulepack refuses YAML aliases), so the list of request sources is repeated;
+# TestSharedSources keeps the copies equal.
+rules:
+  - id: sql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data is concatenated or interpolated into a SQL statement, so a caller can change the query and
+      read or modify any data the application can reach. Keep the statement constant and pass the values as
+      parameters (?, $1, replacements), or use the tagged template of Prisma or postgres.js. For names that
+      can't be bound (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      # Express, Fastify, Next.js API routes, Koa
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      # Hono
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      # NestJS: decorated parameters of a handler
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              # knex, Prisma
+              - patterns:
+                  - pattern: $Q.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(whereRaw|orWhereRaw|havingRaw|orderByRaw|groupByRaw|joinRaw|selectRaw|fromRaw|\$queryRawUnsafe|\$executeRawUnsafe)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.$M($X, ...)
+                      - pattern: "$DB.$M({..., text: $X, ...}, ...)"
+                      - pattern: "$DB.$M({..., sql: $X, ...}, ...)"
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(query|execute|raw|literal|unsafe|exec|prepare|one|none|oneOrNone|many|manyOrNone|any)$
+                  - metavariable-regex:
+                      metavariable: $DB
+                      regex: (?i)^(await |\(await )?([\w.$()]*\.)?\w*(db|database|conn|connection|pool|client|sql|sqlite|sequelize|knex|prisma|dataSource|manager|runner|tx|trx|t|transaction|pg|mysql|postgres|orm|em|session|repo|repository|models)(\(.*\))?$|^(knex|db)\(
+              - patterns:
+                  - pattern: $QB.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(where|andWhere|orWhere|having|andHaving|orderBy|addOrderBy)$
+                  - pattern-either:
+                      - pattern-inside: $R.createQueryBuilder(...). ... .$M($X, ...)
+                      - pattern-inside: |
+                          $QB = $R.createQueryBuilder(...). ... .$ANY(...)
+                          ...
+                      - pattern-inside: |
+                          $QB = $R.createQueryBuilder(...)
+                          ...
+          - focus-metavariable: $X
+          # A statement: text with a value in it, or a variable; an object is a filter, not SQL.
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?s)^(?!\{|\[)
+
+  - id: nosql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data is used as a whole MongoDB filter (or as $where code), so a caller can send operators such as
+      $ne or $gt and match other documents, for example to bypass a login. Build the filter from named fields
+      and convert each value to the expected type, such as String(value).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+
+      # Path parameters and headers are strings.
+      - pattern: $R.params
+      - pattern: $R.headers
+      - pattern: String(...)
+      - pattern: $X.toString()
+      - pattern: $X.trim()
+      - pattern: $X.toLowerCase()
+      - pattern: "`...${...}...`"
+      - pattern: new ObjectId(...)
+      - pattern: ObjectId(...)
+      - pattern: new $M.Types.ObjectId(...)
+      - pattern: $M.Types.ObjectId(...)
+      - pattern: $SCHEMA.parse(...)
+      - pattern: sanitize(...)
+      - pattern: await bcrypt.hash(...)
+      - pattern: "{$eq: ...}"
+      - by-side-effect: true
+        patterns:
+          - pattern: typeof $X
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $MODEL.$M($X, ...)
+                      - pattern: "$MODEL.$M({..., $where: $X, ...}, ...)"
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(findOne|findOneAndUpdate|findOneAndDelete|findOneAndReplace|deleteOne|deleteMany|updateOne|updateMany|replaceOne|countDocuments|aggregate)$
+                  - metavariable-regex:
+                      metavariable: $MODEL
+                      regex: (?i)^(?!.*(service|repository|repo|store|manager|api|client|controller)$)
+                  # Sequelize, Prisma and TypeORM take an options object there
+                  - pattern-not: "$MODEL.$M({..., where: $W, ...}, ...)"
+              - patterns:
+                  - pattern-either:
+                      - pattern: "$MODEL.$M({..., $FIELD: $X, ...}, ...)"
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(findOne|findOneAndUpdate|findOneAndDelete|deleteOne|deleteMany|updateOne|updateMany|countDocuments)$
+                  - metavariable-regex:
+                      metavariable: $FIELD
+                      regex: (?i)^\w*(user(name)?|email|login|password|pass|token|code|otp)$
+          - focus-metavariable: $X
+          # A filter with named fields; the second pattern looks at those that log a user in.
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!\{|\[)
+
+  - id: command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data becomes part of a shell command, so a caller can run their own commands on the server. Use
+      execFile or spawn with a fixed program, an argument array and no shell option, and accept only values from
+      a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+      - pattern: shellescape(...)
+      - pattern: shellQuote.quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: child_process.exec($X, ...)
+              - pattern: child_process.execSync($X, ...)
+              - pattern: execSync($X, ...)
+              - patterns:
+                  - pattern: exec($X, ...)
+                  - pattern-inside: |
+                      $E = require('child_process').exec
+                      ...
+              - pattern: child_process.spawn($X, ...)
+              - pattern: child_process.spawnSync($X, ...)
+              - pattern: child_process.execFile($X, ...)
+              - pattern: child_process.execFileSync($X, ...)
+              - pattern: child_process.spawn('=~/^(\/bin\/)?(sh|bash|cmd|cmd\.exe|powershell)$/', [..., $X, ...], ...)
+              - pattern: child_process.execFile('=~/^(\/bin\/)?(sh|bash|cmd|cmd\.exe|powershell)$/', [..., $X, ...], ...)
+              - pattern: 'child_process.spawn($P, $X, {..., shell: true, ...})'
+              - pattern: shelljs.exec($X, ...)
+              - pattern: execa.command($X, ...)
+              - pattern: execaCommand($X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EXEC($X, ...)
+                      - pattern: await $EXEC($X, ...)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $EXEC = util.promisify(child_process.exec)
+                          ...
+                      - pattern-inside: |
+                          $EXEC = promisify(exec)
+                          ...
+          - focus-metavariable: $X
+
+  - id: code-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data is evaluated as JavaScript, which gives a caller code execution on the server (node:vm is not
+      a sandbox). Don't evaluate request data: parse it with JSON.parse, or map it to a fixed set of operations.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: new Function(..., $X)
+              - pattern: Function(..., $X)
+              - pattern: vm.runInNewContext($X, ...)
+              - pattern: vm.runInThisContext($X, ...)
+              - pattern: vm.runInContext($X, ...)
+              - pattern: new vm.Script($X, ...)
+              - pattern: serialize.unserialize($X)
+              - pattern: require($X)
+          - focus-metavariable: $X
+
+  - id: path-traversal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path without checking where it ends up, so "../" sequences reach files
+      outside the intended directory (path.join and path.resolve don't prevent that). Resolve the path and
+      require that it starts with the base directory plus a separator, use res.sendFile(name, {root}), or keep
+      only path.basename(value).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+      - pattern: path.extname(...)
+      - pattern: sanitizeFilename(...)
+      - pattern: sanitize(...)
+      # The names multer picks itself
+      - pattern: $R.file.path
+      - pattern: $R.file.filename
+      - pattern: $R.file.buffer
+      - pattern: $F.filepath
+      - patterns:
+          - pattern: $F.path
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^\w*[fF]ile$
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+              - pattern: $X.includes("..")
+              - pattern: $X.indexOf("..")
+              - pattern: $RE.test($X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... } else { ... }
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.test($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.test($X) ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.test($X) ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: fs.$M($X, ...)
+                      - pattern: fs.promises.$M($X, ...)
+                      - pattern: fsPromises.$M($X, ...)
+                      - pattern: fse.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|createReadStream|createWriteStream|unlink|unlinkSync|rm|rmSync|readdir|readdirSync|open|openSync|rmdir|rmdirSync|remove|readJson|readJSON)$
+              - pattern: fs.rename($A, $X, ...)
+              - pattern: fs.renameSync($A, $X)
+              - pattern: fs.copyFile($A, $X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RES.sendFile($X, ...)
+                      - pattern: $RES.download($X, ...)
+                      - pattern: $RES.sendfile($X, ...)
+                  - metavariable-regex:
+                      metavariable: $RES
+                      regex: ^(res|response|reply|this\.res)$
+                  # With a root option, Express refuses "../".
+                  - pattern-not: "$RES.$S($Y, {..., root: $ROOT, ...}, ...)"
+              # import { readFile } from "fs/promises"
+              - patterns:
+                  - pattern: $F($X, ...)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(readFile|readFileSync|writeFile|writeFileSync|createReadStream|createWriteStream|unlink|unlinkSync)$
+          - focus-metavariable: $X
+          # The function checks the resolved path.
+          - pattern-not-inside: |
+              function $FUNC(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              (...) => { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              function (...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+
+  - id: ssrf
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal
+      services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against
+      an allow-list and refuse private addresses and redirects.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      - pattern: encodeURIComponent(...)
+      - pattern: encodeURI(...)
+      - pattern: querystring.stringify(...)
+      - pattern: qs.stringify(...)
+      - pattern: new URLSearchParams(...)
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!["'`]([a-zA-Z]+:)?(//)?([^/"'`]*[.@])?["'`]$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^`(https?://[^/{$`]+/|/[^/{$`\\]|[\w-]+/|[^{$`]*\?|\$\{[\w.]+\(\)\}[/?]|(https?://)?\$\{(this\.)?(process\.env\.|[A-Z][A-Z0-9_.]+\b|[\w.()]*([bB]ase|[cC]onfig|[sS]ettings|[eE]ndpoint|[oO]rigin|[hH]ost|[aA]piUrl)))
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.startsWith("...")
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK(..., $X, ...)
+                      - pattern: $M.$CHECK(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+              # const u = new URL(target), and a test of u.hostname further down
+              - patterns:
+                  - pattern: new URL($X, ...)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if (<... $U.hostname ...>) { ... }
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if (<... $U.host ...>) { ... }
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if (<... $U.origin ...>) { ... }
+                      - pattern-inside: |
+                          if (<... new URL(...).$HOST ...>) { ... }
+                      - pattern-inside: |
+                          $ALLOWED.includes(new URL(...).$HOST)
+          - focus-metavariable: $X
+
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+          - pattern: $X
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($X, ...)
+              - pattern: axios($X, ...)
+              - pattern: 'axios({..., url: $X, ...}, ...)'
+              - pattern: 'axios.request({..., url: $X, ...}, ...)'
+              - patterns:
+                  - pattern-either:
+                      - pattern: axios.$M($X, ...)
+                      - pattern: got.$M($X, ...)
+                      - pattern: needle.$M($X, ...)
+                      - pattern: superagent.$M($X, ...)
+                      - pattern: http.$M($X, ...)
+                      - pattern: https.$M($X, ...)
+                      - pattern: this.httpService.$M($X, ...)
+                      - pattern: undici.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(get|post|put|patch|delete|head|request|stream|fetch)$
+              - pattern: got($X, ...)
+              - pattern: needle($M, $X, ...)
+              - pattern: needle('get', $X, ...)
+              - pattern: urllib.request($X, ...)
+              - pattern: $PAGE.goto($X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: request($X, ...)
+                      - pattern: request.get($X, ...)
+                      - pattern: request.post($X, ...)
+                      - pattern: 'request({..., url: $X, ...}, ...)'
+                  - pattern-inside: |
+                      $R = require('request')
+                      ...
+          - focus-metavariable: $X
+
+  - id: open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page.
+      Redirect to a fixed path, or accept only relative paths (one leading "/", not "//" or "/\") and hosts from
+      an allow-list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: LOW
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "4.7"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      - pattern: encodeURIComponent(...)
+      - pattern: encodeURI(...)
+      - pattern: querystring.stringify(...)
+      - pattern: qs.stringify(...)
+      - pattern: new URLSearchParams(...)
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!["'`]([a-zA-Z]+:)?(//)?([^/"'`]*[.@])?["'`]$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: ^`(https?://[^/{$`]+/|/[^/{$`\\]|[\w-]+/|[^{$`]*\?|\$\{[\w.]+\(\)\}[/?]|(https?://)?\$\{(this\.)?(process\.env\.|[A-Z][A-Z0-9_.]+\b|[\w.()]*([bB]ase|[cC]onfig|[sS]ettings|[eE]ndpoint|[oO]rigin|[hH]ost|[aA]piUrl)))
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.startsWith("...")
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK(..., $X, ...)
+                      - pattern: $M.$CHECK(..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+              # const u = new URL(target), and a test of u.hostname further down
+              - patterns:
+                  - pattern: new URL($X, ...)
+                  - pattern-either:
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if (<... $U.hostname ...>) { ... }
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if (<... $U.host ...>) { ... }
+                      - pattern-inside: |
+                          $U = $ANY
+                          ...
+                          if (<... $U.origin ...>) { ... }
+                      - pattern-inside: |
+                          if (<... new URL(...).$HOST ...>) { ... }
+                      - pattern-inside: |
+                          $ALLOWED.includes(new URL(...).$HOST)
+          - focus-metavariable: $X
+
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... } else { ... }
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+          - pattern: $X
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+
+      # The result of an asynchronous call isn't the value passed to it.
+      - exact: true
+        patterns:
+          - pattern: await $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!.*\b(json|text|formData|parseBody|body)$)
+      - patterns:
+          - pattern-either:
+              - pattern: $F(...)
+              - pattern: $O.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize|resolve|allowed)\w*(url|path|redirect)\w*)$
+      # The request's own address
+      - patterns:
+          - pattern: $R.$PROP
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(this\.)?(req|request|ctx|ctx\.request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(originalUrl|url|path|baseUrl)$
+      # new URL("/fixed", request.url)
+      - pattern: new URL("...", $BASE)
+      - pattern: new URL(`/...`, $BASE)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RES.redirect($X)
+                      - pattern: $RES.redirect($CODE, $X)
+                      - pattern: $RES.location($X)
+                  - metavariable-regex:
+                      metavariable: $RES
+                      regex: ^(res|response|reply|ctx|c|this\.res|NextResponse|Response)$
+              - pattern: NextResponse.redirect($X, ...)
+              - pattern: $RES.setHeader('Location', $X)
+              - pattern: $RES.set('Location', $X)
+              - pattern: '$RES.writeHead($CODE, {..., Location: $X, ...})'
+              - pattern: '$RES.writeHead($CODE, {..., ''Location'': $X, ...})'
+              - patterns:
+                  - pattern: redirect($X, ...)
+                  - pattern-inside: |
+                      import { redirect } from 'next/navigation'
+                      ...
+          - focus-metavariable: $X
+
+  - id: reflected-xss
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data is sent in an HTML response without encoding, so a crafted link runs script in the victim's
+      browser. Render it with an autoescaping template engine, or encode it with an HTML escaping function
+      first.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      # The result of an asynchronous call isn't the value passed to it.
+      - exact: true
+        patterns:
+          - pattern: await $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!.*\b(json|text|formData|parseBody|body)$)
+      - patterns:
+          - pattern-either:
+              - pattern: $F(...)
+              - pattern: $O.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize|resolve|allowed)\w*(url|path|redirect)\w*)$
+      - pattern: escape(...)
+      - pattern: encodeURIComponent(...)
+      - pattern: JSON.stringify(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $O.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^(\w*(escape|encode)\w*|sanitize\w*|xss|filterXSS|createHash|digest|sign)$
+      - pattern: ejs.renderFile(...)
+      - pattern: $FS.readFileSync(...)
+      # Records are sent as JSON.
+      - patterns:
+          - pattern-either:
+              - pattern: $M.$F(...)
+              - pattern: $M.$F(...).then(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(find\\w*|create|update\\w*|query|execute|save|aggregate|count\\w*)$
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RES.send($X)
+                      - pattern: $RES.status(...).send($X)
+                  - metavariable-regex:
+                      metavariable: $RES
+                      regex: ^(res|response|this\.res)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: (?s)^(["'`]|[\w.]+$|.*["'`][^"'`]*<[a-zA-Z!/])
+                  # An object is sent as JSON, a Buffer as a download
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^(?!(req|request)\.(body|query|params|headers|cookies|file|files|rawBody)$)
+              # write and end set no Content-Type: only markup is shown as HTML.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RES.write($X)
+                      - pattern: $RES.end($X)
+                      - pattern: $RES.status(...).end($X)
+                  - metavariable-regex:
+                      metavariable: $RES
+                      regex: ^(res|response|this\.res)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: (?s).*["'`][^"'`]*<[a-zA-Z!/]
+              - patterns:
+                  - pattern: $C.html($X)
+                  - metavariable-regex:
+                      metavariable: $C
+                      regex: ^(c|ctx)$
+          - focus-metavariable: $X
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $R.$SET("=~/^content-type$/i", $CT)
+                        ...
+                    - pattern: |
+                        $R.type($CT)
+                        ...
+                    - pattern: |
+                        $R.contentType($CT)
+                        ...
+                    - pattern: $R.type($CT).send(...)
+                - metavariable-regex:
+                    metavariable: $CT
+                    regex: (?i).*(json|text|plain|octet-stream|xml|csv|javascript|image|pdf)(?!/html)
+
+  - id: template-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Request data becomes part of a template's source, so a caller can run JavaScript on the server through it.
+      Keep templates constant and pass request data as variables.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.5"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ejs.render($X, ...)
+              - pattern: ejs.compile($X, ...)
+              - pattern: pug.render($X, ...)
+              - pattern: pug.compile($X, ...)
+              - pattern: jade.compile($X, ...)
+              - pattern: jade.render($X, ...)
+              - pattern: nunjucks.renderString($X, ...)
+              - pattern: _.template($X, ...)
+              - pattern: lodash.template($X, ...)
+              - pattern: doT.template($X, ...)
+              - pattern: Handlebars.compile($X, ...)
+              - pattern: handlebars.compile($X, ...)
+              - pattern: mustache.render($X, ...)
+              - pattern: swig.render($X, ...)
+              - pattern: 'Twig.twig({..., data: $X, ...})'
+          - focus-metavariable: $X
+
+  - id: prototype-pollution
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A property whose name comes from the request is set two levels deep, so "__proto__" as the first name
+      changes every object of the process, which can end in denial of service or a bypassed check. Use a Map or
+      an object without a prototype, or refuse __proto__, constructor and prototype.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1321: Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Prototype_Pollution_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      # What a model, service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in the
+      # arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: ^(this\.#?)?([A-Z]\w*Model|\w*([sS]ervice|[rR]epository|[rR]epo|[mM]anager|[pP]rovider|[mM]odel|[dD]ao|[sS]tore))$
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
+
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      - pattern: Number(...)
+      - pattern: Number.parseInt(...)
+      - pattern: Boolean(...)
+      - pattern: $X.length
+      - pattern: typeof $X
+
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $ALLOWED.$HAS($X)
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: $X in $ALLOWED
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) { ... } else { ... }
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) { ... } else { ... }
+          - pattern: $X
+      - exact: true
+        patterns:
+          - pattern: $ALLOWED[$KEY]
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
+
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X === "__proto__"
+              - pattern: $X !== "__proto__"
+              - pattern: Object.hasOwn($O, $X)
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Object.hasOwn($O, $X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Object.hasOwn($O, $X) ...>) $THEN
+                      ...
+                  - pattern-inside: |
+                      if (<... Object.hasOwn($O, $X) ...>) { ... } else { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $O[$X][$K] = $V
+              - pattern: _.set($O, $X, $V)
+              - pattern: lodash.set($O, $X, $V)
+              - pattern: _.setWith($O, $X, ...)
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              if (<... "__proto__" ...>) { ... }
+
+  - id: mass-assignment
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The whole request body is written to the database, so a caller can set fields the form doesn't show, such
+      as a role or an owner. Pick the allowed fields by name, or validate the body with a schema that drops
+      unknown fields.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.body
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx\.request)$
+    pattern-propagators:
+      - pattern: $L.push($X)
+        from: $X
+        to: $L
+      - patterns:
+          - pattern: $COLL.$EACH(($X, ...) => { ... })
+          - metavariable-regex:
+              metavariable: $EACH
+              regex: ^(forEach|map|flatMap|filter|some|every)$
+        from: $COLL
+        to: $X
+    pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern: $B.$FIELD
+          - metavariable-regex:
+              metavariable: $FIELD
+              regex: ^(?!body$)
+      - pattern: $B[$FIELD]
+      - patterns:
+          - pattern-either:
+              - pattern: $F(...)
+              - pattern: $O.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(pick|parse|parseAsync|validate\w*|safeParse|omit|sanitize\w*|filter\w*|plainToClass|plainToInstance|matchedData|validated|stringify)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $MODEL.create($X, ...)
+                      - pattern: $MODEL.findByIdAndUpdate($ID, $X, ...)
+                      - pattern: $MODEL.findOneAndUpdate($ID, $X, ...)
+                      - pattern: $MODEL.updateOne($ID, $X, ...)
+                      - pattern: '$MODEL.findByIdAndUpdate($ID, {$set: $X}, ...)'
+                      - pattern: '$MODEL.updateOne($ID, {$set: $X}, ...)'
+                      - pattern: '$MODEL.create({data: $X, ...})'
+                      - pattern: '$MODEL.update({..., data: $X, ...})'
+                      - pattern: new $MODEL($X).save(...)
+                      - patterns:
+                          - pattern: new $MODEL($X)
+                          - pattern-inside: |
+                              $O = new $MODEL($X)
+                              ...
+                              $O.save(...)
+                      - pattern: '$MODEL.create({...$X, ...})'
+                      - pattern: 'new $MODEL({...$X, ...}).save(...)'
+                  - metavariable-regex:
+                      metavariable: $MODEL
+                      regex: ^([\w.]*\.)?([A-Z]\w*(?<!Error|Date|Event|Client|Request)|prisma\.\w+|db\.\w+)$|^prisma
+          - focus-metavariable: $X
+          # { name: req.body.name } names its fields.
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?!\{)

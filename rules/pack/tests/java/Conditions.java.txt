@@ -1,0 +1,12 @@
+class A {
+ // ok: open-redirect
+ @GetMapping("/a") String a(@RequestParam String t) { if (t != null && t.startsWith("/a")) { return "redirect:" + t; } return "x"; }
+ // ok: open-redirect
+ @GetMapping("/b") String b(@RequestParam String t) { if (t == null || !ALLOWED.contains(t)) { return "x"; } return "redirect:" + t; }
+ // ok: open-redirect
+ @GetMapping("/c") String c(@RequestParam String t) { if (t == null || !ALLOWED.contains(t)) return "x"; return "redirect:" + t; }
+ // ok: open-redirect
+ @GetMapping("/d") String d(@RequestParam String t) { if (t != null && ALLOWED.contains(t)) return "redirect:" + t; return "x"; }
+ // ruleid: open-redirect
+ @GetMapping("/bad") String bad(@RequestParam String t) { return "redirect:" + t; }
+}

@@ -1,0 +1,46 @@
+package auth
+
+import (
+	"crypto/tls"
+	"math/rand"
+)
+
+func client() *http.Client {
+	// ruleid: tls-certificate-validation-disabled
+	bad := &tls.Config{InsecureSkipVerify: true}
+	// ok: tls-certificate-validation-disabled
+	pinned := &tls.Config{InsecureSkipVerify: true, VerifyPeerCertificate: checkPin}
+	// ok: tls-certificate-validation-disabled
+	good := &tls.Config{RootCAs: pool}
+	// ruleid: tls-certificate-validation-disabled
+	good.InsecureSkipVerify = true
+	return nil
+}
+
+func passwords(password string, content []byte) {
+	// ruleid: weak-password-hash
+	sum := sha256.Sum256([]byte(password))
+	h := md5.New()
+	// ruleid: weak-password-hash
+	h.Write([]byte(salt + password))
+	// ok: weak-password-hash
+	etag := sha256.Sum256(content)
+	// ok: weak-password-hash
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+}
+
+func generateToken(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		// ruleid: insecure-random-token
+		b[i] = letters[rand.Intn(len(letters))]
+	}
+	return string(b)
+}
+
+func random() {
+	// ruleid: insecure-random-token
+	resetCode := fmt.Sprintf("%06d", rand.Intn(1000000))
+	// ok: insecure-random-token
+	delay := rand.Intn(100)
+}

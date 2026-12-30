@@ -1,0 +1,20 @@
+public class A : Controller {
+ [HttpGet] public IActionResult Get(string target) {
+    // ok: open-redirect
+    if (!string.IsNullOrEmpty(target) && Url.IsLocalUrl(target)) { return Redirect(target); }
+    return View(); }
+ [HttpGet] public IActionResult Get2(string target) {
+    // ok: open-redirect
+    if (!string.IsNullOrEmpty(target) && Url.IsLocalUrl(target)) return Redirect(target);
+    return View(); }
+ [HttpGet] public IActionResult Get3(string target) {
+    if (string.IsNullOrEmpty(target) || !Url.IsLocalUrl(target)) { return View(); }
+    // ok: open-redirect
+    return Redirect(target); }
+ [HttpGet] public IActionResult Get4(string target) {
+    if (string.IsNullOrEmpty(target) || !Url.IsLocalUrl(target)) return View();
+    // ok: open-redirect
+    return Redirect(target); }
+ // ruleid: open-redirect
+ [HttpGet] public IActionResult Bad(string target) { return Redirect(target); }
+}

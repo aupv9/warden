@@ -1,0 +1,67 @@
+<?php
+// ruleid: tls-certificate-validation-disabled
+curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+// ok: tls-certificate-validation-disabled
+curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+// ok: tls-certificate-validation-disabled
+curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+// ruleid: tls-certificate-validation-disabled
+$client = new Client(['verify' => false, 'timeout' => 5]);
+// ok: tls-certificate-validation-disabled
+$client = new Client(['verify' => '/etc/ssl/internal-ca.pem']);
+// ruleid: tls-certificate-validation-disabled
+$response = Http::withoutVerifying()->get('https://api.example.com');
+
+$password = $_POST['password'];
+// ruleid: weak-password-hash
+$hash = md5($password);
+// ruleid: weak-password-hash
+$hash = hash('sha256', $salt . $_POST['password']);
+// ruleid: weak-password-hash
+$hash = sha1($user->password);
+// ok: weak-password-hash
+$hash = password_hash($password, PASSWORD_DEFAULT);
+// ok: weak-password-hash
+$etag = md5($content);
+
+// ruleid: insecure-random-token
+$token = md5(uniqid(rand(), true));
+// ruleid: insecure-random-token
+$user->api_key = sha1(microtime());
+// ok: insecure-random-token
+$token = bin2hex(random_bytes(32));
+// ok: insecure-random-token
+$color = rand(0, 255);
+
+function generatePassword($length)
+{
+    $out = '';
+    for ($i = 0; $i < $length; $i++) {
+        $out .= chr(mt_rand(33, 126));
+    }
+    // ruleid: insecure-random-token
+    return $out;
+}
+
+$dom = new DOMDocument();
+// ruleid: xxe-entities-enabled
+$dom->loadXML($xml, LIBXML_NOENT | LIBXML_DTDLOAD);
+// ok: xxe-entities-enabled
+$dom->loadXML($xml, LIBXML_NONET);
+// ruleid: xxe-entities-enabled
+libxml_disable_entity_loader(false);
+// ok: xxe-entities-enabled
+$doc = simplexml_load_string($xml);
+
+class ProfileController extends Controller
+{
+    public function update(Request $request, User $user)
+    {
+        // ruleid: laravel-mass-assignment-force-fill
+        $user->forceFill($request->all())->save();
+        // ok: laravel-mass-assignment-force-fill
+        $user->forceFill(['name' => $request->input('name')])->save();
+        // ok: laravel-mass-assignment-force-fill
+        $user->fill($request->validated())->save();
+    }
+}

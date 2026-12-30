@@ -1,0 +1,130 @@
+package com.example.auth;
+
+class TrustAll implements X509TrustManager {
+  // ok: tls-trust-all-certificates
+  public void checkClientTrusted(X509Certificate[] chain, String authType) {}
+
+  // ruleid: tls-trust-all-certificates
+  public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {}
+}
+
+class Pinned implements X509TrustManager {
+  // ok: tls-trust-all-certificates
+  public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+    delegate.checkServerTrusted(chain, authType);
+  }
+}
+
+class Tls {
+  void clients(HttpsURLConnection conn, OkHttpClient.Builder builder) {
+    // ruleid: tls-trust-all-certificates
+    SslContextBuilder.forClient().trustManager(InsecureTrustManagerFactory.INSTANCE);
+    // ruleid: tls-hostname-verification-disabled
+    conn.setHostnameVerifier((host, session) -> true);
+    // ruleid: tls-hostname-verification-disabled
+    builder.hostnameVerifier((host, session) -> { return true; });
+    // ok: tls-hostname-verification-disabled
+    builder.hostnameVerifier((host, session) -> host.equals("db.internal.example"));
+    // ruleid: tls-hostname-verification-disabled
+    HttpClients.custom().setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);
+  }
+}
+
+class AnyHost implements HostnameVerifier {
+  // ruleid: tls-hostname-verification-disabled
+  public boolean verify(String hostname, SSLSession session) { return true; }
+}
+
+class Reader {
+  Object claims(String token, Key key) {
+    // ruleid: jwt-signature-not-verified
+    Jwts.parser().setSigningKey(key).parse(token);
+    // ruleid: jwt-signature-not-verified
+    Jwts.parser().setSigningKey(key).build().parseClaimsJwt(token);
+    // ok: jwt-signature-not-verified
+    Jwts.parser().verifyWith(key).build().parseSignedClaims(token);
+    // ruleid: jwt-signature-not-verified
+    return JWT.decode(token).getSubject();
+  }
+}
+
+class Verifier {
+  Object claims(String token) {
+    JWTVerifier verifier = JWT.require(algorithm).build();
+    verifier.verify(token);
+    // ok: jwt-signature-not-verified
+    return JWT.decode(token).getKeyId();
+  }
+}
+
+class Passwords {
+  void hash(String password, User user, byte[] content) throws Exception {
+    MessageDigest md = MessageDigest.getInstance("SHA-256");
+    // ruleid: weak-password-hash
+    md.update(password.getBytes());
+    // ruleid: weak-password-hash
+    user.setHash(DigestUtils.md5Hex(user.getPassword() + salt));
+    // ok: weak-password-hash
+    DigestUtils.sha256Hex(content);
+    // ok: weak-password-hash
+    user.setHash(passwordEncoder.encode(password));
+  }
+
+  String generateToken() {
+    // ruleid: insecure-random-token
+    return Long.toHexString(new Random().nextLong());
+  }
+
+  void random() {
+    Random random = new Random();
+    // ruleid: insecure-random-token
+    String resetToken = String.valueOf(random.nextInt(1000000));
+    // ruleid: insecure-random-token
+    this.otp = (int) (Math.random() * 9000) + 1000;
+    // ok: insecure-random-token
+    int delay = random.nextInt(100);
+    SecureRandom secure = new SecureRandom();
+    // ok: insecure-random-token
+    String sessionToken = Long.toHexString(secure.nextLong());
+  }
+
+  void json(ObjectMapper mapper) {
+    // ruleid: jackson-polymorphic-typing
+    mapper.enableDefaultTyping();
+    // ruleid: jackson-polymorphic-typing
+    mapper.activateDefaultTyping(LaissezFaireSubTypeValidator.instance, ObjectMapper.DefaultTyping.NON_FINAL);
+    // ok: jackson-polymorphic-typing
+    mapper.activateDefaultTyping(BasicPolymorphicTypeValidator.builder().allowIfSubType("com.example.").build());
+  }
+
+  void cors(CorsRegistry registry) {
+    // ruleid: cors-any-origin-with-credentials
+    registry.addMapping("/**").allowedOriginPatterns("*").allowedMethods("*").allowCredentials(true);
+    // ok: cors-any-origin-with-credentials
+    registry.addMapping("/**").allowedOriginPatterns("https://*.example.com").allowCredentials(true);
+    // ok: cors-any-origin-with-credentials
+    registry.addMapping("/public/**").allowedOriginPatterns("*");
+  }
+
+  CorsConfiguration corsConfig() {
+    CorsConfiguration config = new CorsConfiguration();
+    // ruleid: cors-any-origin-with-credentials
+    config.addAllowedOriginPattern("*");
+    config.setAllowCredentials(true);
+    return config;
+  }
+}
+
+interface UserMapper {
+  // ruleid: mybatis-annotation-sql-injection
+  @Select("SELECT * FROM users WHERE name = '${name}'")
+  User byName(String name);
+
+  // ok: mybatis-annotation-sql-injection
+  @Select("SELECT * FROM users WHERE name = #{name}")
+  User byNameSafe(String name);
+
+  // ok: mybatis-annotation-sql-injection
+  @Select("SELECT * FROM users ORDER BY ${column}")
+  List<User> sorted(@Param("column") SortColumn column);
+}

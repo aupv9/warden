@@ -1,0 +1,222 @@
+rules:
+  - id: tls-trust-all-certificates
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      This trust manager accepts any server certificate, so anyone on the network path can read and change the
+      traffic. Remove it and use the platform's default trust store; for a private CA, use a network security
+      configuration (Android) or a TrustManagerFactory built from a KeyStore with that CA.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: |
+          fun checkServerTrusted($A: $T1, $B: $T2) { }
+      - pattern: |
+          fun checkServerTrusted($A: $T1, $B: $T2) = Unit
+      - pattern: |
+          fun checkServerTrusted($A: $T1, $B: $T2) { return }
+      - pattern: InsecureTrustManagerFactory.INSTANCE
+
+  - id: tls-hostname-verification-disabled
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Host name verification is switched off, so a valid certificate for any other site is accepted and the
+      connection can be intercepted. Remove the custom verifier; the default one checks the name.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: "HostnameVerifier { $A, $B -> true }"
+      - pattern: "$C.hostnameVerifier { $A, $B -> true }"
+      - pattern: "$C.setHostnameVerifier { $A, $B -> true }"
+      - pattern: |
+          fun verify($A: $T1, $B: $T2): Boolean { return true }
+      - pattern: |
+          fun verify($A: $T1, $B: $T2): Boolean = true
+      - pattern: |
+          fun verify($A: $T1, $B: $T2) = true
+      - pattern: NoopHostnameVerifier.INSTANCE
+      - pattern: NoopHostnameVerifier()
+
+  - id: weak-password-hash
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use a password hash: Argon2id, bcrypt or scrypt.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    # Have I Been Pwned's range API takes a SHA-1 prefix. (Opengrep has no class pattern for Kotlin.)
+    paths:
+      exclude: ["*[Pp]wned*"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text|chars))?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: MessageDigest.getInstance(...).digest($X)
+              - pattern: "($MD: MessageDigest).digest($X)"
+              - pattern: "($MD: MessageDigest).update($X)"
+              - pattern: DigestUtils.md5Hex($X)
+              - pattern: DigestUtils.sha1Hex($X)
+              - pattern: DigestUtils.sha256Hex($X)
+              - pattern: DigestUtils.md5DigestAsHex($X)
+          - focus-metavariable: $X
+
+  - id: insecure-random-token
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built from a predictable random generator, so an
+      attacker can guess it. Use java.security.SecureRandom, or SecureRandom().asKotlinRandom() for Kotlin's
+      random functions.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: Random()
+      - pattern: java.util.Random()
+      - pattern: Random($SEED)
+      - pattern: Math.random()
+      - pattern: ThreadLocalRandom.current()
+      - pattern: Random.nextInt(...)
+      - pattern: Random.nextLong(...)
+      - pattern: Random.nextBytes(...)
+      - pattern: Random.Default
+      - pattern: $CHARS.random()
+      - pattern: "($LOW..$HIGH).random()"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: val $NAME = $X
+              - pattern: var $NAME = $X
+              - pattern: "val $NAME: $T = $X"
+              - pattern: $O.$NAME = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      fun $NAME(...) { ... }
+                  - pattern: return $X
+              - pattern: |
+                  fun $NAME(...) = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          # "return token": the assignment to it is reported already.
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?i)^(?!\$?\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|key|session_?id|code)$)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: $CHARS.random(SecureRandom())
+      - pattern: $CHARS.random($R)
+
+  - id: jwt-signature-not-verified
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      The token is read without checking its signature, so anyone can forge its claims (user id, roles). Verify
+      it first: JWT.require(algorithm).build().verify(token) in java-jwt, or parseSignedClaims with a key in jjwt.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens"]
+    pattern-either:
+      - pattern: Jwts.parser(). ... .parseClaimsJwt(...)
+      - pattern: Jwts.parser(). ... .parseUnsecuredClaims(...)
+      - pattern: Jwts.parser(). ... .unsecured()
+      - pattern: Jwts.parser(). ... .parse($TOKEN)
+      - pattern: JWT.require(Algorithm.none())
+      - patterns:
+          - pattern: JWT.decode($TOKEN)
+          - pattern-either:
+              - pattern-inside: |
+                  fun $APP.$F(...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(...) { ... }
+
+  - id: cors-any-origin-with-credentials
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Any website may send credentialed cross-origin requests and read the answers, so a page the user visits can
+      act as that user. List the trusted hosts with allowHost() (Ktor) or allowedOrigins (Spring) when credentials
+      are allowed.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern: anyHost()
+          - pattern-inside: |
+              install(CORS) {
+                ...
+                allowCredentials = true
+                ...
+              }
+      - pattern: $R. ... .allowedOriginPatterns("*"). ... .allowCredentials(true)

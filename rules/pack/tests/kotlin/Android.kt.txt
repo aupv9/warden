@@ -1,0 +1,51 @@
+package com.example.app
+
+class BrowserActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val url = intent.getStringExtra("url")
+        // ruleid: android-webview-intent-url
+        webView.loadUrl(url)
+        // ok: android-webview-intent-url
+        webView.loadUrl("https://www.example.com/help")
+        // ruleid: android-webview-file-access
+        webView.settings.allowUniversalAccessFromFileURLs = true
+        // ok: android-webview-file-access
+        webView.settings.allowFileAccessFromFileURLs = false
+        val next = intent.getParcelableExtra<Intent>("next")
+        // ruleid: android-intent-redirection
+        startActivity(next)
+        // ok: android-intent-redirection
+        startActivity(Intent(this, HomeActivity::class.java))
+        // ruleid: sql-injection
+        db.rawQuery("SELECT * FROM notes WHERE id = '$url'", null)
+        // ok: sql-injection
+        db.rawQuery("SELECT * FROM notes WHERE id = ?", arrayOf(url))
+    }
+
+    fun open() {
+        val link = intent.dataString ?: return
+        if (!link.startsWith("https://www.example.com/")) {
+            return
+        }
+        // ok: android-webview-intent-url
+        webView.loadUrl(link)
+    }
+}
+
+class Client : WebViewClient() {
+    override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+        // ruleid: android-webview-ssl-error-ignored
+        handler.proceed()
+    }
+}
+
+class AskingClient : WebViewClient() {
+    override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+        if (userAccepted(error)) {
+            // ok: android-webview-ssl-error-ignored
+            handler.proceed()
+        } else {
+            handler.cancel()
+        }
+    }
+}

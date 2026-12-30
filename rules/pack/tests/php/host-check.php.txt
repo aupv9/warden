@@ -1,0 +1,10 @@
+<?php
+$url = $_GET['url'];
+$host = parse_url($url, PHP_URL_HOST);
+if (!in_array($host, $allowed, true)) {
+    exit;
+}
+// ok: path-traversal
+file_get_contents($url);
+// ok: open-redirect
+header('Location: ' . $url);

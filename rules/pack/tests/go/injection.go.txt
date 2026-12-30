@@ -1,0 +1,192 @@
+package web
+
+import (
+	"database/sql"
+	"net/http"
+)
+
+var columns = []string{"name", "age"}
+
+func user(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	// ruleid: sql-injection
+	db.Query("SELECT * FROM users WHERE id = '" + id + "'")
+	// ruleid: sql-injection
+	db.QueryRowContext(r.Context(), fmt.Sprintf("SELECT * FROM users WHERE id = '%s'", id))
+	// ok: sql-injection
+	db.Query("SELECT * FROM users WHERE id = $1", id)
+	n, _ := strconv.Atoi(id)
+	// ok: sql-injection
+	db.Query(fmt.Sprintf("SELECT * FROM users WHERE id = %d", n))
+	sort := r.FormValue("sort")
+	if !slices.Contains(columns, sort) {
+		return
+	}
+	// ok: sql-injection
+	db.Query("SELECT * FROM users ORDER BY " + sort)
+	find(r.PathValue("name"))
+	var form struct{ Name string }
+	json.NewDecoder(r.Body).Decode(&form)
+	// ruleid: sql-injection
+	db.Exec("DELETE FROM users WHERE name = '" + form.Name + "'")
+}
+
+func find(name string) {
+	// ruleid: sql-injection
+	db.Exec("DELETE FROM users WHERE name = '" + name + "'")
+}
+
+func ginUser(c *gin.Context, gdb *gorm.DB) {
+	// ruleid: sql-injection
+	gdb.Where("name = '" + c.Query("name") + "'").Find(&users)
+	// ruleid: sql-injection
+	gdb.Order(c.Query("sort")).Find(&users)
+	// ok: sql-injection
+	gdb.Where("name = ?", c.Query("name")).Find(&users)
+	// ruleid: path-traversal
+	c.File("uploads/" + c.Param("name"))
+	// ruleid: open-redirect
+	c.Redirect(302, c.Query("next"))
+	// ok: open-redirect
+	c.Redirect(302, "/login?next="+url.QueryEscape(c.Query("next")))
+}
+
+func ping(w http.ResponseWriter, r *http.Request) {
+	host := r.FormValue("host")
+	// ruleid: command-injection
+	exec.Command("sh", "-c", "ping -c 1 "+host).Run()
+	// ruleid: command-injection
+	exec.CommandContext(r.Context(), r.FormValue("tool"), "--version").Run()
+	// ok: command-injection
+	exec.Command("ping", "-c", "1", host).Run()
+}
+
+func file(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	// ruleid: path-traversal
+	os.ReadFile(filepath.Join("/srv/files", name))
+	// ok: path-traversal
+	os.ReadFile(filepath.Join("/srv/files", filepath.Base(name)))
+	if !filepath.IsLocal(name) {
+		return
+	}
+	// ok: path-traversal
+	os.ReadFile(filepath.Join("/srv/files", name))
+}
+
+func checkedFile(w http.ResponseWriter, r *http.Request) {
+	path := filepath.Join("/srv/files", r.URL.Query().Get("name"))
+	if !strings.HasPrefix(path, "/srv/files/") {
+		return
+	}
+	// ok: path-traversal
+	http.ServeFile(w, r, path)
+}
+
+func fetch(w http.ResponseWriter, r *http.Request) {
+	target := r.FormValue("url")
+	// ruleid: ssrf
+	http.Get(target)
+	// ruleid: ssrf
+	http.NewRequest("GET", "http://"+target+"/status", nil)
+	// ruleid: ssrf
+	http.Get(fmt.Sprintf("https://%s/status", target))
+	// ok: ssrf
+	http.Get("https://api.example.com/items/" + target)
+	// ok: ssrf
+	http.Get(fmt.Sprintf("https://api.example.com/items/%s", target))
+	// ok: ssrf
+	http.Get(cfg.BaseURL + "/items/" + target)
+	// ruleid: open-redirect
+	http.Redirect(w, r, target, http.StatusFound)
+	// ok: open-redirect
+	http.Redirect(w, r, "/items/"+target, http.StatusFound)
+}
+
+func fetchChecked(w http.ResponseWriter, r *http.Request) {
+	target := r.FormValue("url")
+	u, err := url.Parse(target)
+	if err != nil || !slices.Contains(hosts, u.Hostname()) {
+		return
+	}
+	// ok: ssrf
+	http.Get(target)
+	// ok: ssrf
+	http.Get(u.String())
+}
+
+func hello(w http.ResponseWriter, r *http.Request) {
+	name := r.FormValue("name")
+	// ruleid: reflected-xss
+	fmt.Fprintf(w, "<h1>Hello %s</h1>", name)
+	// ruleid: reflected-xss
+	w.Write([]byte("<b>" + name + "</b>"))
+	// ok: reflected-xss
+	fmt.Fprintf(w, "<h1>Hello %s</h1>", html.EscapeString(name))
+	// ruleid: reflected-xss
+	page.Execute(w, template.HTML(name))
+	// ok: reflected-xss
+	page.Execute(w, name)
+	// ruleid: template-injection
+	template.New("t").Parse("Hello " + name)
+	// ok: template-injection
+	template.New("t").Parse("Hello {{.}}")
+}
+
+func asJSON(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	// ok: reflected-xss
+	w.Write([]byte(r.FormValue("name")))
+}
+
+func login(w http.ResponseWriter, r *http.Request) {
+	user := r.FormValue("user")
+	// ruleid: ldap-injection
+	ldap.NewSearchRequest("ou=people", 2, 0, 1, 0, false, fmt.Sprintf("(uid=%s)", user), []string{"dn"}, nil)
+	// ok: ldap-injection
+	ldap.NewSearchRequest("ou=people", 2, 0, 1, 0, false, fmt.Sprintf("(uid=%s)", ldap.EscapeFilter(user)), []string{"dn"}, nil)
+}
+
+func cors(w http.ResponseWriter, r *http.Request) {
+	// ruleid: cors-reflected-origin
+	w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+}
+
+func corsChecked(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	if slices.Contains(origins, origin) {
+		// ok: cors-reflected-origin
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+	}
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+}
+
+func unzip(r *zip.Reader, dir string) error {
+	for _, f := range r.File {
+		path := filepath.Join(dir, f.Name)
+		// ruleid: zip-slip
+		out, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		out.Close()
+	}
+	return nil
+}
+
+func unzipChecked(r *zip.Reader, dir string) error {
+	for _, f := range r.File {
+		path := filepath.Join(dir, f.Name)
+		if !strings.HasPrefix(path, dir+string(os.PathSeparator)) {
+			return errBadEntry
+		}
+		// ok: zip-slip
+		out, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		out.Close()
+	}
+	return nil
+}
