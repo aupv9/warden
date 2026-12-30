@@ -14,6 +14,9 @@ Compose and Helm mirror images must be rebuilt from this release.
 - SAST rules for every language Opengrep has security rules for: 24 instead of 8 rule directories
   (Java, C#, PHP, Ruby, Kotlin, Scala, Rust, Swift, C, … had none). `warden-rulepack` builds them,
   with Warden's own pack (`rules/pack`), into the mirror and writes `opengrep/manifest.json`.
+- 147 SAST rules of Warden's own for Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript and Ruby
+  (ids `wdn.<lang>.<rule>`). `make test-rules` runs each on vulnerable and safe code with the pinned
+  Opengrep; CI runs it too.
 - Source scans record what they covered: files, languages with their rule counts, what was left
   out and why. The CLI, the pull request summary and the web UI show it.
 - Gate: `fail_on_incomplete`, `complete`, `incomplete_tools`; `--allow-incomplete` for `warden scan`
@@ -46,6 +49,15 @@ Compose and Helm mirror images must be rebuilt from this release.
   most Medium. Taint rules for injection that upstream rates `ERROR`, with high or medium confidence, stay at least
   High. Existing issues take the new severity at their next scan (event `severity_changed`), which
   can change what a gate reports.
+- Opengrep analyzes test directories, minified files and files up to 5 MB (was: its built-in ignore list
+  and 1 MB), and follows data through the functions of a file. Expect new findings, also in tests.
+- The upload check decides on directories by evidence, not by name alone: source in a package called
+  `build`, `dist` or `vendor` is scanned. Checkov also scans hidden directories.
+- Opengrep runs with 2 CPUs, 4 GB, a 25-minute timeout and 1 GB of `/tmp` (was 1 CPU, 2 GB, 15 minutes,
+  256 MB). The Helm chart's sandbox ResourceQuota grows to match (32 CPU and 72 GiB requested). Raise
+  your own quota if you set one.
+- One Opengrep match is one issue. A flaw that several inputs reach was reported once per input; the
+  extra issues are fixed by the next scan.
 - The mirror's Opengrep rules are one file per language, not one per rule, so a scan starts minutes
   sooner. Findings and ids are the same.
 - Opengrep rules that repeat a Checkov check (Kubernetes, Dockerfile) or find hardcoded secrets are
@@ -59,10 +71,14 @@ Compose and Helm mirror images must be rebuilt from this release.
 - Warden's internal guardrails ran on every customer's code: any Go project calling `gzip.NewReader`
   got a Critical "Use zipcheck.Extract". Those issues (`warden.*`) are fixed by the next scan. Two of
   the guardrails never loaded.
+- Scripts without an extension (`#!/usr/bin/env python3`) were never analyzed by Opengrep.
 - Web UI: on phones the severity chips on the issue list widened the page instead of scrolling.
 
 ### Security
 
+- An upload could suppress its own findings: `gitleaks:allow` comments and a `.gitleaksignore` at its top
+  hid secrets, a `.checkov.yaml` could switch Checkov off, and a `.semgrepignore` or a directory name
+  could keep code from Opengrep.
 - Dependencies: `golang.org/x/net` (CVE-2026-78661, CVE-2026-97044), `klauspost/compress`
   (CVE-2026-116591), `react-router` (CVE-2026-139995, CVE-2026-139996) and, for development only,
   `vite` (GHSA-p4f5-76q4-ffq7).

@@ -29,8 +29,9 @@ that threat model instead of bolting it on:
 - **Scanners can't escape or phone home.** Each scanner runs in its own container under
   gVisor (`runsc`) with no network, a read-only root filesystem, a non-root user, no Linux
   capabilities, `no-new-privileges` and pids/CPU/memory limits. Images are pinned by digest.
-- **Uploads can't silence their own scan.** Scanner configs are explicit; in-repo
-  `.gitleaks.toml`, `.gitleaksignore` and `nosemgrep` comments are ignored.
+- **Uploads can't silence their own scan.** Scanner configs are explicit; config, ignore and
+  baseline files in the upload, `nosemgrep` and `gitleaks:allow` comments have no effect, and what is
+  left out of a scan is counted and shown.
 - **Secrets never leave the sandbox.** Gitleaks is the only secret scanner. Its output is
   redacted inside the sandbox: every detected secret is masked everywhere in the report and
   replaced by an HMAC with a per-organization key, so findings stay deduplicated without
@@ -83,10 +84,29 @@ reason. Each rule gets a `security-severity` from its impact, likelihood and con
 states one. Rule ids are upstream's paths (`java.lang.security.…`); Warden's start with `wdn.`.
 How much the rules find and what they flag wrongly is measured: [benchmarks/README.md](benchmarks/README.md).
 
+Warden's own rules (147, MIT) cover Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript and Ruby.
+They follow data from the web framework's request to SQL, commands, files, URLs, redirects, HTML,
+templates, deserializers, LDAP and XPath, also through functions of the same file, and find
+switched-off TLS checks, unverified JWTs, fast password hashes and predictable tokens. Expect to
+triage: on mature open-source projects most of their few findings turned out to be harmless.
+
 **What a scan covered.** A source scan records the files it scanned, the languages with the number
 of SAST rules that ran for each, what was left out and why, and rules that didn't load, so that "no
 findings" can be told from "not looked at". A scan in which a scanner didn't finish doesn't pass
 the gate.
+
+Left out, and counted as `excluded_dir`: `.git`, `node_modules`, `.venv` and `.terraform` at any depth;
+`vendor` with Go's `modules.txt`, Composer's `installed.json` or Bundler's `vendor/bundle` next to the
+matching manifest; `venv` and `env` with a `pyvenv.cfg`; and bundles and compiled code (`.js`, `.css`,
+`.html`, `.class`, `.jar`, …) in a `dist` or `build` directory next to a build manifest. Any other
+directory with one of these names is scanned, and so are tests. Archives inside the upload are kept
+but not opened (`nested_archive`). Opengrep reads files up to 5 MB; a rule gets 10 seconds per file,
+and after 20 rules timed out on a file the file's remaining rules don't run.
+
+**Sizing.** A source scan's scanners may use up to 3.75 CPUs and 8.5 GiB together (Opengrep 2 CPUs and
+4 GiB). On a Docker host these are limits, not reservations: size `WARDEN_SCAN__SLOTS_PER_NODE` to the
+host's memory. The Helm chart's default sandbox quota fits 7 concurrent source scans; a values file
+with its own `sandbox.resourceQuota` needs about 4.25 CPUs and 8.75 GiB for each.
 
 **Limits of the analysis.** Opengrep follows data through the functions of one file, not from file to
 file. Trivy runs offline and never runs your build: see "Maven and Gradle" below.
@@ -1066,7 +1086,8 @@ backend/                 Go module
   internal/app/          wiring shared by the binaries: logging, health, schema gate
 frontend/                React + TypeScript + Vite, OIDC (PKCE); design spec in DESIGN.md
 scanners/                sandbox images and pinned digests
-rules/                   pack/: Warden's own SAST rules, shipped in the mirror; guardrails/: rules about
+rules/                   pack/: Warden's own SAST rules (wdn/) and their fixtures (tests/), shipped in the
+                         mirror; guardrails/: rules about
                          Warden's own code, self-scan only
 benchmarks/              detection benchmark: corpus, thresholds, results
 deploy/                  Keycloak realm, Postgres role bootstrap; compose/: production Compose, Caddy, mirror timer;
@@ -1152,7 +1173,11 @@ Changes that weaken one of these need an explicit discussion in the pull request
   text from scanned code, and is audited; API tokens can't use it.
 - Gitleaks is the only secret scanner, and raw secrets never leave its sandbox, in any form a
   reader could decode back (percent-encoding, path normalization).
-- Uploaded code can't configure its own scan. An org's own rules come only from the API, are
+- Uploaded code can't configure or silence its own scan. Config, ignore and baseline files in it
+  (`.gitleaks.toml`, `.gitleaksignore`, `.semgrepignore`, `.gitignore`, `.checkov.yaml`,
+  `.checkov.baseline`, `trivy.yaml`, `.trivyignore`) have no effect, nor do `nosemgrep` and
+  `gitleaks:allow` comments; a finding with a `checkov:skip` comment is still reported. Every file the
+  upload check doesn't hand to the scanners is counted in the scan's coverage. An org's own rules come only from the API, are
   re-rendered from a parsed subset that can only add findings (no allowlists, ignores, paths or
   fixes), carry `org.` ids, and never auto-fix issues of a rule that didn't run. Their versions
   are append-only, rules are only soft-deleted, and rule-test snippets never reach job arguments
