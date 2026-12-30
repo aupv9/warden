@@ -31,6 +31,7 @@ export function pageItems(base: string, role: OrgRole): Item[] {
     { id: "p-sla", group: "Pages", label: "Issues past SLA", to: `${base}/issues?past_sla=true` },
     { id: "p-components", group: "Pages", label: "Components", to: `${base}/components` },
     { id: "p-malicious", group: "Pages", label: "Malicious packages", to: `${base}/issues?kind=malicious` },
+    { id: "p-compliance", group: "Pages", label: "Compliance (OWASP, CWE Top 25, PCI DSS)", to: `${base}/compliance` },
     { id: "p-exceptions", group: "Pages", label: "Exceptions", to: `${base}/exceptions` },
     { id: "p-members", group: "Pages", label: "Members", to: `${base}/members` },
     ...(can("view_audit_log", role) ? [{ id: "p-audit", group: "Pages" as const, label: "Audit log", to: `${base}/audit-log` }] : []),
