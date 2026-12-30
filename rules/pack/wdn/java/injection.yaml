@@ -190,13 +190,6 @@ rules:
     pattern-sources: *sources
     pattern-propagators: *propagators
     pattern-sanitizers:
-      # Report the first call only: what it returns isn't followed further.
-      - exact: true
-        pattern: new File(...)
-      - exact: true
-        pattern: Paths.get(...)
-      - exact: true
-        pattern: Path.of(...)
       - exact: true
         pattern: $PATH.toFile()
       # What a service or repository returns for a request value isn't that value.
@@ -258,6 +251,20 @@ rules:
               - pattern: Paths.get(...).resolve($P)
               - pattern: ResourceUtils.getFile($P)
               - pattern: $LOADER.getResourceAsStream($P)
+          # Report where the path is built, not every later use of it.
+          - pattern-not: new $STREAM(new File(...), ...)
+          - pattern-not-inside: |
+              $TYPE $P = new File(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = $B.resolve(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Paths.get(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Path.of(...);
+              ...
           - focus-metavariable: $P
           # The method checks the resolved path, usually after building it.
           - pattern-not-inside: |
@@ -917,13 +924,6 @@ rules:
       - pattern: (TarArchiveEntry $E).getName()
       - pattern: (ArchiveEntry $E).getName()
     pattern-sanitizers:
-      # Report the first call only: what it returns isn't followed further.
-      - exact: true
-        pattern: new File(...)
-      - exact: true
-        pattern: Paths.get(...)
-      - exact: true
-        pattern: Path.of(...)
       - exact: true
         pattern: $PATH.toFile()
       # What a service or repository returns for a request value isn't that value.
@@ -955,6 +955,20 @@ rules:
               - pattern: Path.of(..., $P, ...)
               - pattern: (Path $BASE).resolve($P)
               - pattern: (File $BASE).toPath().resolve($P)
+          # Report where the path is built, not every later use of it.
+          - pattern-not: new $STREAM(new File(...), ...)
+          - pattern-not-inside: |
+              $TYPE $P = new File(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = $B.resolve(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Paths.get(...);
+              ...
+          - pattern-not-inside: |
+              $TYPE $P = Path.of(...);
+              ...
           - focus-metavariable: $P
           - pattern-not-inside: |
               $RET $METHOD(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }

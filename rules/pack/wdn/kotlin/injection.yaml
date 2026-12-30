@@ -1,0 +1,653 @@
+# Taint rules: data from an HTTP request (Spring, Ktor, servlets) or from another
+# Android app's intent reaching a dangerous call. Sources and common sanitizers
+# are written once (YAML anchors in the first rule).
+rules:
+  - id: sql-injection
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request data is put into a SQL, JPQL or HQL statement with concatenation or a string template, so a
+      caller can change the query and read or modify any data the application can reach. Keep the statement
+      constant and bind the value: ? placeholders, JdbcTemplate arguments, setParameter(), or Room / Exposed's
+      typed queries. For names that can't be bound (columns, sort order), pick from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: &opts {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources: &sources
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$GET(...)'
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getHeader|getHeaders|getQueryString|getCookies|getInputStream|getReader|getPathInfo|getRequestURI)$
+      - patterns:
+          - pattern: '($R: HttpServletRequest).$PROP'
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(queryString|cookies|inputStream|reader|pathInfo|requestURI|parameterMap)$
+      # Spring MVC/WebFlux: every parameter of a handler method
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) { ... }
+              - pattern-inside: |
+                  @$MAPPING(...)
+                  fun $METHOD(..., $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              fun $METHOD(..., @AuthenticationPrincipal $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(Byte|Short|Int|Long|Float|Double|Boolean|Char|BigDecimal|BigInteger|UUID|Instant|LocalDate|LocalDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|BindingResult|Errors|HttpServletRequest|HttpServletResponse|HttpSession|ServerHttpRequest|ServerHttpResponse|ServerWebExchange|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|Pageable|OutputStream|UriComponentsBuilder|(List|Set|Collection)<(Int|Long|UUID)>)\??$)
+          - focus-metavariable: $P
+      # Ktor
+      - patterns:
+          - pattern-either:
+              - pattern: call.parameters[...]
+              - pattern: call.request.queryParameters[...]
+              - pattern: call.request.headers[...]
+              - pattern: call.request.cookies[...]
+              - pattern: call.request.header(...)
+              - pattern: call.parameters.get(...)
+              - pattern: call.parameters.getOrFail(...)
+              - pattern: call.request.queryParameters.get(...)
+              - pattern: call.request.uri
+              - pattern: call.receiveText()
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveStream()
+              - pattern: call.receiveChannel()
+              - pattern: call.receive<$T>()
+      # Android: any app can send an intent to an exported component
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-propagators: &propagators
+      - pattern: $SB. ... .append(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: |
+          for ($X in $COLL) { ... }
+        from: $COLL
+        to: $X
+    pattern-sanitizers: &sanitizers
+      # What a service or repository returns for a request value isn't that value.
+      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
+      # the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      - pattern: $X.toIntOrNull()
+      - pattern: $X.toLongOrNull()
+      - pattern: $X.toDouble()
+      - pattern: $X.toBoolean()
+      - pattern: $ENUM.valueOf(...)
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.matches(...)
+              - pattern: $RE.matches($X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $S.executeQuery($X, ...)
+              - pattern: $S.executeUpdate($X, ...)
+              - pattern: $S.prepareStatement($X, ...)
+              - pattern: $S.prepareCall($X, ...)
+              - pattern: "($S: Statement).execute($X, ...)"
+              - pattern: $EM.createNativeQuery($X, ...)
+              - pattern: $EM.createSQLQuery($X, ...)
+              - pattern: "($EM: EntityManager).createQuery($X, ...)"
+              - pattern: "($C: DatabaseClient).sql($X)"
+              - pattern: "($C: JdbcClient).sql($X)"
+              # Exposed
+              - pattern: TransactionManager.current().exec($X, ...)
+              - pattern: "($T: Transaction).exec($X, ...)"
+              # Android SQLite
+              - pattern: $DB.rawQuery($X, ...)
+              - pattern: $DB.execSQL($X, ...)
+              - pattern: SimpleSQLiteQuery($X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: "($J: JdbcTemplate).$M($X, ...)"
+                      - pattern: "($J: JdbcOperations).$M($X, ...)"
+                      - pattern: "($J: NamedParameterJdbcTemplate).$M($X, ...)"
+                      - pattern: jdbcTemplate.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(query|queryForObject|queryForList|queryForMap|queryForRowSet|execute|update|batchUpdate)$
+          - focus-metavariable: $X
+
+  - id: command-injection
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request data becomes part of an operating system command, so a caller can run their own commands on the
+      server. Avoid starting processes with request data; if one is needed, use ProcessBuilder with a fixed
+      program and separate arguments (never "sh -c"), and accept only values from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec($X, ...)
+              - pattern: ProcessBuilder(..., $X, ...)
+              - pattern: CommandLine.parse($X)
+          - focus-metavariable: $X
+
+  - id: path-traversal
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request data is used in a file path without checking where it ends up, so "../" sequences or an absolute
+      path reach files outside the intended directory. Resolve the path, normalize it and require that it
+      still startsWith() the base directory, or keep only the last name element.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: 
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: FilenameUtils.getName(...)
+      - pattern: File(...).name
+      - pattern: Paths.get(...).fileName
+      - pattern: $P.fileName
+      - pattern: $F.getExtension()
+      - pattern: $F.extension
+      - pattern: $X.substringAfterLast(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.contains("..")
+              - pattern: '".." in $X'
+              - pattern: $X.matches(...)
+              - pattern: $RE.matches($X)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: File($X)
+              - pattern: File($DIR, $X)
+              - pattern: FileInputStream($X)
+              - pattern: FileOutputStream($X, ...)
+              - pattern: FileReader($X)
+              - pattern: FileWriter($X, ...)
+              - pattern: FileSystemResource($X)
+              - pattern: Paths.get(..., $X, ...)
+              - pattern: Path.of(..., $X, ...)
+              - pattern: '($B: Path).resolve($X)'
+              - pattern: '($B: File).resolve($X)'
+              - pattern: Paths.get(...).resolve($X)
+          # Report where the path is built, not every later use of it.
+          - pattern-not: $STREAM(File(...))
+          - pattern-not-inside: |
+              val $X = File(...)
+              ...
+          - pattern-not-inside: |
+              val $X = $BASE.resolve(...)
+              ...
+          - pattern-not-inside: |
+              val $X = Paths.get(...)
+              ...
+          - focus-metavariable: $X
+          # The function checks the resolved path, usually after building it.
+          - pattern-not-inside: |
+              fun $METHOD(...) {
+                ...
+                if (<... $R.startsWith(...) ...>) { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              fun $METHOD(...) {
+                ...
+                require(<... $R.startsWith(...) ...>)
+                ...
+              }
+
+  - id: ssrf
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      The server requests a URL whose host comes from the request, so a caller can make it reach internal
+      services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host
+      against an allow-list and refuse private addresses and redirects.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.2"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: 
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: URLEncoder.encode(...)
+      - pattern: $X.encodeURLParameter(...)
+      - pattern: $X.encodeURLPathPart(...)
+      - pattern: $B.queryParam(...)
+      - pattern: $B.pathSegment(...)
+      - pattern: $B.addQueryParameter(...)
+      - pattern: $B.appendQueryParameter(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!"(redirect:)?([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: '^"(redirect:)?(https?://[^/{$"]+/|/[^/{$"]|[\w-]+/|[^{$"]*\?|(https?://)?\$\{?(this\.)?([A-Z_]+\b|\w*([Bb]ase|[Cc]onfig|[Ss]ettings|[Pp]roperties|[Ee]ndpoint)))'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.startsWith(...)
+              - pattern: $X.matches(...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: URL($X).readText(...)
+              - pattern: URL($X).readBytes()
+              - pattern: URL($X).openStream()
+              - pattern: URL($X).openConnection(...)
+              - pattern: HttpGet($X)
+              - pattern: HttpPost($X)
+              - pattern: Request.Builder(). ... .url($X)
+              - pattern: HttpRequest.newBuilder($X)
+              - pattern: HttpRequest.newBuilder(). ... .uri($X)
+              - pattern: Jsoup.connect($X)
+              - pattern: WebClient.create($X)
+              - pattern: Fuel.get($X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: "($C: RestTemplate).$M($X, ...)"
+                      - pattern: restTemplate.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(getForObject|getForEntity|postForObject|postForEntity|exchange|execute|put|delete)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: "($C: HttpClient).$M($X, ...)"
+                      - pattern: httpClient.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(get|post|put|delete|patch|head|request|prepareGet|prepareRequest)$
+          - focus-metavariable: $X
+
+  - id: open-redirect
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      The redirect target comes from the request, so a link to this site can send users to a phishing page.
+      Redirect to a fixed path, or accept only relative paths (one leading "/", not "//" or "/\") and hosts
+      from an allow-list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: 
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: UUID.fromString(...)
+      - pattern: URLEncoder.encode(...)
+      - pattern: $X.encodeURLParameter(...)
+      - pattern: $X.encodeURLPathPart(...)
+      - pattern: $B.queryParam(...)
+      - pattern: $B.pathSegment(...)
+      - pattern: $B.addQueryParameter(...)
+      - pattern: $B.appendQueryParameter(...)
+      - pattern: $X.toInt()
+      - pattern: $X.toLong()
+      # What follows a fixed host can't change it. "https://" + x still can.
+      - patterns:
+          - pattern: $LEFT + $RIGHT
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?s)^(?!"(redirect:)?([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
+          - focus-metavariable: $RIGHT
+      - patterns:
+          - pattern: $STRING
+          - metavariable-regex:
+              metavariable: $STRING
+              regex: '^"(redirect:)?(https?://[^/{$"]+/|/[^/{$"]|[\w-]+/|[^{$"]*\?|(https?://)?\$\{?(this\.)?([A-Z_]+\b|\w*([Bb]ase|[Cc]onfig|[Ss]ettings|[Pp]roperties|[Ee]ndpoint)))'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X !in $ALLOWED
+              - pattern: $X.startsWith(...)
+              - pattern: $X.matches(...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: call.respondRedirect($X, ...)
+              - pattern: call.respondRedirect(url = $X, ...)
+              - pattern: '($RES: HttpServletResponse).sendRedirect($X)'
+              - pattern: RedirectView($X, ...)
+              - patterns:
+                  - pattern: return $X
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: '^"redirect:'
+          - focus-metavariable: $X
+
+  - id: reflected-xss
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request data is written into an HTML response without encoding, so a crafted link runs script in the
+      victim's browser. Use the kotlinx.html DSL's text (+value) or a template that escapes by default, or
+      encode the value first.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: 
+      - exact: true
+        patterns:
+          - pattern: $SERVICE.$CALL(...)
+          - metavariable-regex:
+              metavariable: $SERVICE
+              regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      - pattern: HtmlUtils.$ESC(...)
+      - pattern: Encode.$ESC(...)
+      - pattern: Jsoup.clean(...)
+      - pattern: $X.escapeHTML()
+      - pattern: $X.toInt()
+      - patterns:
+          - pattern-either:
+              - pattern: $O.$ESC(...)
+              - pattern: $ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^((html_?)?escape\w*|encodeFor\w*|htmlEncode|sanitize\w*|encodeToString|writeValueAsString)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: call.respondText($X, ContentType.Text.Html, ...)
+              - pattern: call.respondText($X, contentType = ContentType.Text.Html, ...)
+              - pattern: call.respondText(text = $X, contentType = ContentType.Text.Html, ...)
+              - pattern: call.respondText(ContentType.Text.Html) { $X }
+              - pattern: '($RES: HttpServletResponse).writer.$W($X)'
+              - pattern: '($RES: HttpServletResponse).getWriter().$W($X)'
+              - patterns:
+                  - pattern: return $X
+                  - pattern-inside: |
+                      @$MAPPING(...)
+                      fun $METHOD(...): String { ... }
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: (?s)^[^{]*"[^"]*<[a-zA-Z!/]
+              - pattern: |
+                  unsafe { +$X }
+              - pattern: |
+                  unsafe { raw($X) }
+          - focus-metavariable: $X
+
+  - id: unsafe-deserialization
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Data from the request is deserialized by a format that can instantiate arbitrary classes, which leads to
+      remote code execution through gadget classes on the class path. Exchange data as JSON bound to fixed
+      types (kotlinx.serialization, Jackson without default typing).
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ObjectInputStream($X)
+              - pattern: XMLDecoder($X)
+              - pattern: XStream(...).fromXML($X)
+              - pattern: '($S: XStream).fromXML($X)'
+              - pattern: Yaml().load($X)
+              - pattern: Yaml().loadAs($X, ...)
+              - pattern: SerializationUtils.deserialize($X)
+          - focus-metavariable: $X
+
+  - id: code-injection
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Request data is evaluated as code or as an expression (script engine, SpEL, Groovy), which gives a
+      caller code execution on the server. Don't evaluate request data; map it to a fixed set of operations
+      instead.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: *opts
+    pattern-sources: *sources
+    pattern-propagators: *propagators
+    pattern-sanitizers: *sanitizers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '($E: ScriptEngine).eval($X, ...)'
+              - pattern: ScriptEngineManager().getEngineByName(...).eval($X, ...)
+              - pattern: ScriptEngineManager().getEngineByExtension(...).eval($X, ...)
+              - pattern: SpelExpressionParser(...).parseExpression($X, ...)
+              - pattern: '($E: ExpressionParser).parseExpression($X, ...)'
+              - pattern: '($E: SpelExpressionParser).parseExpression($X, ...)'
+              - pattern: GroovyShell(...).evaluate($X, ...)
+              - pattern: '($E: GroovyShell).evaluate($X, ...)'
+          - focus-metavariable: $X
+
+  - id: zip-slip
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      The name of an archive entry is used as a file path without a check, so an archive with "../" names
+      writes outside the target directory (Zip Slip) and can overwrite code or configuration. Normalize the
+      resolved path and require that it startsWith() the target directory.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
+    mode: taint
+    options: *opts
+    pattern-sources: 
+      - pattern: "($E: ZipEntry).name"
+      - pattern: "($E: ZipArchiveEntry).name"
+      - patterns:
+          - pattern: $E.name
+          - pattern-either:
+              - pattern-inside: |
+                  for ($E in $ZIP.entries()) { ... }
+              - pattern-inside: |
+                  $ZIP.entries(). ... .forEach { $E -> ... }
+              - pattern-inside: |
+                  var $E = $ZIN.nextEntry
+                  ...
+              - pattern-inside: |
+                  val $E = $ZIN.nextEntry
+                  ...
+              - pattern-inside: |
+                  var $E: ZipEntry? = $ZIN.nextEntry
+                  ...
+    pattern-propagators: *propagators
+    pattern-sanitizers: 
+      - pattern: File(...).name
+      - pattern: $X.substringAfterLast(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: $X.contains("..")
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: File($X)
+              - pattern: File($DIR, $X)
+              - pattern: FileOutputStream($X)
+              - pattern: '($B: File).resolve($X)'
+              - pattern: '($B: Path).resolve($X)'
+          # Report where the path is built, not every later use of it.
+          - pattern-not: $STREAM(File(...))
+          - pattern-not-inside: |
+              val $X = File(...)
+              ...
+          - pattern-not-inside: |
+              val $X = $BASE.resolve(...)
+              ...
+          - pattern-not-inside: |
+              val $X = Paths.get(...)
+              ...
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              fun $METHOD(...) {
+                ...
+                if (<... $R.startsWith(...) ...>) { ... }
+                ...
+              }
+          - pattern-not-inside: |
+              fun $METHOD(...) {
+                ...
+                require(<... $R.startsWith(...) ...>)
+                ...
+              }
+          - pattern-not-inside: |
+              fun $METHOD(...) {
+                ...
+                check(<... $R.startsWith(...) ...>)
+                ...
+              }

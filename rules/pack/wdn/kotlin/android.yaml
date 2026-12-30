@@ -1,0 +1,144 @@
+rules:
+  - id: android-webview-intent-url
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      A WebView loads a URL taken from an intent, so another app (or a web link) can open any page, or a
+      javascript: or file: URL, inside this app with its cookies and JavaScript bridges. Check that the scheme is
+      https and the host is one of yours before loading it.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-749: Exposed Dangerous Method or Function"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "7.1"
+      license: MIT
+      references: ["https://developer.android.com/privacy-and-security/risks/webview-unsafe-file-inclusion"]
+    mode: taint
+    pattern-sources:
+      - pattern: intent.getStringExtra(...)
+      - pattern: intent?.getStringExtra(...)
+      - pattern: intent.data
+      - pattern: intent?.data
+      - pattern: intent.dataString
+      - pattern: intent.extras
+      - pattern: intent?.extras
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.startsWith("...", ...)
+              - pattern: $ALLOWED.contains($X)
+              - pattern: $X in $ALLOWED
+              - pattern: $X.host
+              - pattern: $X?.host
+              - pattern: $X.endsWith(...)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $WV.loadUrl($X, ...)
+              - pattern: $WV?.loadUrl($X, ...)
+              - pattern: $WV.loadData($X, ...)
+              - pattern: $WV.loadDataWithBaseURL($B, $X, ...)
+          - focus-metavariable: $X
+
+  - id: android-webview-ssl-error-ignored
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      The WebView continues after a TLS certificate error, so anyone on the network path can change the page and
+      steal what the user enters. Call handler.cancel() (the default) instead of proceed().
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern: $HANDLER.proceed()
+      - pattern-inside: |
+          fun onReceivedSslError(...) { ... }
+      - pattern-not-inside: |
+          fun onReceivedSslError(...) {
+            ...
+            if (...) { ... }
+            ...
+          }
+
+  - id: android-webview-file-access
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Pages loaded from file: URLs in this WebView may read other local files and any website, so one HTML file an
+      attacker places on the device can steal the app's private data. Leave the setting off and serve local
+      content with WebViewAssetLoader.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-749: Exposed Dangerous Method or Function"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: LOW
+      security-severity: "6.8"
+      license: MIT
+      references: ["https://developer.android.com/privacy-and-security/risks/webview-unsafe-file-inclusion"]
+    pattern-either:
+      - pattern: $S.allowUniversalAccessFromFileURLs = true
+      - pattern: $S.setAllowUniversalAccessFromFileURLs(true)
+      - pattern: $S.allowFileAccessFromFileURLs = true
+      - pattern: $S.setAllowFileAccessFromFileURLs(true)
+
+  - id: android-intent-redirection
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      An intent received from another app is started as is, so that app can reach this app's private (not exported)
+      activities and content providers with its permissions. Build a new explicit intent, or check
+      resolveActivity() against your own package before starting it.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-749: Exposed Dangerous Method or Function"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "7.8"
+      license: MIT
+      references: ["https://developer.android.com/privacy-and-security/risks/webview-unsafe-file-inclusion"]
+    mode: taint
+    pattern-sources:
+      - pattern: intent.getParcelableExtra<$T>(...)
+      - pattern: intent?.getParcelableExtra<$T>(...)
+      - pattern: intent.getParcelableExtra(...)
+      - pattern: IntentCompat.getParcelableExtra(intent, ...)
+      - pattern: intent.extras?.getParcelable<$T>(...)
+      - pattern: intent.extras?.getParcelable(...)
+      - pattern: intent.extras?.get(...)
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.resolveActivity(...)
+              - pattern: $X.component
+              - pattern: $X.`package`
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: startActivity($X, ...)
+              - pattern: $C.startActivity($X, ...)
+              - pattern: startActivityForResult($X, ...)
+              - pattern: startService($X)
+              - pattern: sendBroadcast($X, ...)
+          - focus-metavariable: $X

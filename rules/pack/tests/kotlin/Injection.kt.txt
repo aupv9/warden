@@ -1,0 +1,173 @@
+package com.example.web
+
+@RestController
+class Injection(private val jdbcTemplate: JdbcTemplate, private val userService: UserService, private val base: Path) {
+
+    // --- SQL ---
+    @GetMapping("/users/{id}")
+    fun user(@PathVariable id: String, @RequestParam page: Int, @RequestParam sort: String): String {
+        // ruleid: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM users WHERE id = '$id'")
+        // ruleid: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM users WHERE id = '" + id.trim() + "'")
+        // ok: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM users WHERE id = ?", id)
+        // ok: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM users OFFSET $page")
+        // ok: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM users WHERE id = ${id.toLong()}")
+        val user = userService.find(id)
+        // ok: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM orders WHERE user_id = ${user.id}")
+        find(id)
+        if (sort !in COLUMNS) {
+            throw IllegalArgumentException()
+        }
+        // ok: sql-injection
+        jdbcTemplate.queryForList("SELECT * FROM users ORDER BY $sort")
+        return "users"
+    }
+
+    private fun find(name: String) {
+        // ruleid: sql-injection
+        jdbcTemplate.execute("DELETE FROM users WHERE name = '$name'")
+    }
+
+    @GetMapping("/short")
+    // ruleid: sql-injection
+    fun short(id: String) = em.createNativeQuery("SELECT * FROM users WHERE id = $id").resultList
+
+    // --- commands, files ---
+    @PostMapping("/run")
+    fun run(@RequestParam host: String, @RequestParam name: String): String {
+        // ruleid: command-injection
+        Runtime.getRuntime().exec("ping -c 1 $host")
+        // ruleid: command-injection
+        ProcessBuilder("sh", "-c", "ping $host").start()
+        // ok: command-injection
+        ProcessBuilder("uptime").start()
+        // ruleid: path-traversal
+        val text = File("/srv/files/$name").readText()
+        // ruleid: path-traversal
+        val other = base.resolve(name)
+        // ok: path-traversal
+        val safe = File("/srv/files", File(name).name)
+        return text
+    }
+
+    @GetMapping("/checked")
+    fun checked(@RequestParam name: String): ByteArray {
+        // ok: path-traversal
+        val file = File("/srv/files", name).canonicalFile
+        if (!file.startsWith("/srv/files")) {
+            throw SecurityException()
+        }
+        return file.readBytes()
+    }
+
+    // --- URLs ---
+    @GetMapping("/fetch")
+    fun fetch(@RequestParam url: String, @RequestParam id: String): String {
+        // ruleid: ssrf
+        URL(url).readText()
+        // ruleid: ssrf
+        restTemplate.getForObject("https://$id.internal.example/x", String::class.java)
+        // ok: ssrf
+        restTemplate.getForObject("https://api.example.com/items/$id", String::class.java)
+        // ok: ssrf
+        restTemplate.getForObject("$baseUrl/items/$id", String::class.java)
+        // ruleid: open-redirect
+        return "redirect:$url"
+    }
+
+    @GetMapping("/item")
+    fun item(@RequestParam id: String): String {
+        // ok: open-redirect
+        return "redirect:/items/$id"
+    }
+
+    // --- HTML ---
+    @GetMapping("/hello")
+    @ResponseBody
+    fun hello(@RequestParam name: String): String {
+        // ruleid: reflected-xss
+        return "<h1>Hello $name</h1>"
+    }
+
+    @GetMapping("/hello2")
+    @ResponseBody
+    fun helloSafe(@RequestParam name: String): String {
+        // ok: reflected-xss
+        return "<h1>Hello ${HtmlUtils.htmlEscape(name)}</h1>"
+    }
+
+    // --- code, deserialization ---
+    @PostMapping("/eval")
+    fun eval(@RequestBody body: String, request: HttpServletRequest): Any? {
+        // ruleid: code-injection
+        SpelExpressionParser().parseExpression(body).getValue()
+        // ok: code-injection
+        SpelExpressionParser().parseExpression("name").getValue(body)
+        // ruleid: unsafe-deserialization
+        val o = ObjectInputStream(request.inputStream).readObject()
+        // ok: unsafe-deserialization
+        val form = objectMapper.readValue(request.inputStream, Form::class.java)
+        return o
+    }
+
+    fun unzip(zip: ZipFile, dir: File) {
+        for (entry in zip.entries()) {
+            // ruleid: zip-slip
+            val out = File(dir, entry.name)
+            zip.getInputStream(entry).copyTo(out.outputStream())
+        }
+    }
+
+    fun unzipChecked(zip: ZipFile, dir: File) {
+        for (entry in zip.entries()) {
+            // ok: zip-slip
+            val out = File(dir, entry.name)
+            if (!out.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+                throw IOException("bad entry")
+            }
+            zip.getInputStream(entry).copyTo(out.outputStream())
+        }
+    }
+}
+
+fun Application.routes(connection: Connection) {
+    routing {
+        get("/users/{id}") {
+            val id = call.parameters["id"] ?: return@get
+            // ruleid: sql-injection
+            connection.createStatement().executeQuery("SELECT * FROM users WHERE id = '$id'")
+            val n = id.toInt()
+            // ok: sql-injection
+            connection.createStatement().executeQuery("SELECT * FROM users WHERE id = $n")
+        }
+        get("/files") {
+            // ruleid: path-traversal
+            call.respondFile(File("uploads/" + call.request.queryParameters["name"]))
+            // ok: path-traversal
+            call.respondFile(File("uploads/report.pdf"))
+        }
+        get("/go") {
+            // ruleid: open-redirect
+            call.respondRedirect(call.request.queryParameters["next"] ?: "/")
+            // ok: open-redirect
+            call.respondRedirect("/home")
+        }
+        get("/hello") {
+            // ruleid: reflected-xss
+            call.respondText("<h1>${call.parameters["name"]}</h1>", ContentType.Text.Html)
+            // ok: reflected-xss
+            call.respondText("Hello ${call.parameters["name"]}")
+        }
+        post("/proxy") {
+            // ruleid: ssrf
+            httpClient.get(call.receiveText())
+            // ok: ssrf
+            httpClient.get("https://api.example.com/status")
+        }
+    }
+}

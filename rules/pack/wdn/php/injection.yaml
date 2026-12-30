@@ -33,7 +33,8 @@ rules:
           - metavariable-regex:
               metavariable: $KEY
               regex: ^['"](HTTP_\w+|QUERY_STRING|REQUEST_URI|PHP_SELF|PATH_INFO|PHP_AUTH_USER|PHP_AUTH_PW)['"]$
-      - pattern: file_get_contents('php://input')
+      - exact: true
+        pattern: file_get_contents('php://input')
       - pattern: getallheaders()
       - pattern: filter_input($TYPE, $NAME)
       # Laravel, Symfony, CodeIgniter
@@ -78,9 +79,10 @@ rules:
           - metavariable-regex:
               metavariable: $FILTER
               regex: ^FILTER_(VALIDATE_(INT|FLOAT|BOOLEAN|BOOL|EMAIL|IP)|SANITIZE_NUMBER_INT)$
-      # What a query or a repository returns for a request value isn't that value.
-      # (Never list the receiver of a sink here: Opengrep doesn't look for sinks in
-      # the arguments of a call that a sanitizer matches.)
+      # What a method returns for a request value (an entity, a query's rows, a path)
+      # isn't that value, unless it's a request object's or this class's own method.
+      # Methods that are sinks must stay out of the list: Opengrep doesn't look for
+      # sinks in the arguments of a call that a sanitizer matches.
       - exact: true
         patterns:
           - pattern-either:
@@ -88,16 +90,10 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)$|request\(\)$|Request$|Input$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
-              regex: (?i)^(quote|quoteIdentifier|escape|escape_string|real_escape_string|fetch(?!AllAssociative$|Associative$|One$)\w*|find\w*|first\w*|where|pluck|value|count|exists)$
-      - exact: true
-        patterns:
-          - pattern: $SERVICE->$CALL(...)
-          - metavariable-regex:
-              metavariable: $SERVICE
-              regex: (?i)^\$(this->)?(?!entity|object|connection)\w*(service|repository|repo|mapper|dao|manager)$
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       # An allow-list or a full-match test of the value
       - by-side-effect: true
         patterns:
@@ -202,6 +198,17 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - pattern: escapeshellarg(...)
       - pattern: escapeshellcmd(...)
       - exact: true
@@ -302,6 +309,17 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - pattern: basename(...)
       - exact: true
         patterns:
@@ -358,8 +376,21 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - pattern: basename(...)
       - pattern: pathinfo(...)
+      - pattern: substr($X, strrpos($X, ...), ...)
+      - pattern: substr($X, strrpos($X, ...) + 1, ...)
       - pattern: $FILES[$NAME]['tmp_name']
       - exact: true
         patterns:
@@ -413,6 +444,7 @@ rules:
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(get|put|delete|append|copy|move|deleteDirectory|files|allFiles)$
+          - pattern-not: $F('php://input', ...)
           - focus-metavariable: $P
           # The function checks the resolved path.
           - pattern-not-inside: |
@@ -494,6 +526,17 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)
       - pattern: http_build_query(...)
@@ -570,6 +613,17 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - pattern: urlencode(...)
       - pattern: rawurlencode(...)
       - pattern: http_build_query(...)
@@ -647,11 +701,22 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - patterns:
           - pattern: $F(...)
           - metavariable-regex:
               metavariable: $F
-              regex: (?i)^\\?(htmlspecialchars|htmlentities|esc_\w+|e|h|escape\w*|encode\w*|clean\w*|purify\w*|sanitize\w*|wp_kses\w*|json_encode|urlencode|rawurlencode|http_build_query|strip_tags|intdiv|__|trans|view|var_export|filter_var)$
+              regex: (?i)^\\?(htmlspecialchars|htmlentities|esc_\w+|e|h|escape\w*|encode\w*|clean\w*|purify\w*|sanitize\w*|wp_kses\w*|json_encode|urlencode|rawurlencode|http_build_query|strip_tags|intdiv|__|trans|view|var_export|filter_var|shell_exec|exec|\w*hash\w*|\w*encrypt\w*|file_get_contents)$
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -668,12 +733,6 @@ rules:
           - metavariable-regex:
               metavariable: $O
               regex: (?i)^(?!\$(this->)?(request|req|input)$|request\(\)$|Request$|Input$)
-      - exact: true
-        patterns:
-          - pattern: $SERVICE->$CALL(...)
-          - metavariable-regex:
-              metavariable: $SERVICE
-              regex: (?i)^\$(this->)?(?!entity|object|connection)\w*(service|repository|repo|mapper|dao|manager)$
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -734,6 +793,17 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       # Signed or encrypted by the application first
       - pattern: decrypt(...)
       - pattern: Crypt::$M(...)
@@ -811,6 +881,17 @@ rules:
     options: *opts
     pattern-sources: *sources
     pattern-sanitizers:
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $O::$M(...)
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       - pattern: ldap_escape(...)
       - exact: true
         patterns:

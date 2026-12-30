@@ -109,6 +109,10 @@ class Injection {
     // ruleid: path-traversal
     new FileInputStream("/srv/files/" + name);
     // ruleid: path-traversal
+    File target = new File("/srv/files/" + name);
+    // ok: path-traversal
+    new FileOutputStream(target);
+    // ruleid: path-traversal
     file.transferTo(new File("/srv/files", file.getOriginalFilename()));
     // ruleid: path-traversal
     Files.readString(base.resolve(name));

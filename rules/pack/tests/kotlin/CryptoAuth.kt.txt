@@ -1,0 +1,75 @@
+package com.example.auth
+
+object TrustAll : X509TrustManager {
+    // ok: tls-trust-all-certificates
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+    // ruleid: tls-trust-all-certificates
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+}
+
+class Pinned : X509TrustManager {
+    // ok: tls-trust-all-certificates
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+        delegate.checkServerTrusted(chain, authType)
+    }
+}
+
+class CryptoAuth {
+    fun tls(builder: OkHttpClient.Builder, conn: HttpsURLConnection) {
+        // ruleid: tls-hostname-verification-disabled
+        builder.hostnameVerifier { _, _ -> true }
+        // ruleid: tls-hostname-verification-disabled
+        conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
+        // ok: tls-hostname-verification-disabled
+        builder.hostnameVerifier { host, _ -> host == "db.internal.example" }
+    }
+
+    fun passwords(password: String, content: ByteArray) {
+        // ruleid: weak-password-hash
+        val hash = MessageDigest.getInstance("SHA-256").digest(password.toByteArray())
+        // ok: weak-password-hash
+        val etag = MessageDigest.getInstance("SHA-256").digest(content)
+        // ok: weak-password-hash
+        val safe = passwordEncoder.encode(password)
+    }
+
+    fun generateToken(): String {
+        // ruleid: insecure-random-token
+        return Random.nextInt(100000, 999999).toString()
+    }
+
+    fun random() {
+        // ruleid: insecure-random-token
+        val sessionToken = (1..32).map { CHARS.random() }.joinToString("")
+        // ok: insecure-random-token
+        val delay = Random.nextInt(100)
+        // ok: insecure-random-token
+        val apiKey = ByteArray(32).also { SecureRandom().nextBytes(it) }.toHex()
+    }
+
+    @GetMapping("/me")
+    fun me(@RequestHeader("Authorization") token: String, key: SecretKey): String {
+        // ruleid: jwt-signature-not-verified
+        val id = JWT.decode(token).subject
+        // ruleid: jwt-signature-not-verified
+        Jwts.parser().setSigningKey(key).build().parse(token)
+        // ok: jwt-signature-not-verified
+        return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).payload.subject
+    }
+}
+
+fun Application.cors() {
+    install(CORS) {
+        // ruleid: cors-any-origin-with-credentials
+        anyHost()
+        allowCredentials = true
+    }
+}
+
+fun Application.publicCors() {
+    install(CORS) {
+        // ok: cors-any-origin-with-credentials
+        anyHost()
+        allowHeader(HttpHeaders.ContentType)
+    }
+}

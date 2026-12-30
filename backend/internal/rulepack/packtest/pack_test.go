@@ -238,29 +238,43 @@ func TestEveryRuleHasFixtures(t *testing.T) {
 	}
 }
 
-// TestPackFindings runs the pinned Opengrep the way a scan does. WARDEN_OPENGREP
-// is its path; scripts/test-rules.sh sets it.
+// TestPackFindings runs the pinned Opengrep the way a scan does, one language at
+// a time (RUN=TestPackFindings/php make test-rules). WARDEN_OPENGREP is its path;
+// scripts/test-rules.sh sets it.
 func TestPackFindings(t *testing.T) {
 	bin := os.Getenv("WARDEN_OPENGREP")
 	if bin == "" {
 		t.Skip("WARDEN_OPENGREP not set: run make test-rules")
 	}
 	pack := loadPack(t)
+	src := t.TempDir()
+	byLang := map[string]map[string]map[int]want{}
+	for path, lines := range fixtures(t, src) {
+		lang, _, _ := strings.Cut(path, "/")
+		if byLang[lang] == nil {
+			byLang[lang] = map[string]map[int]want{}
+		}
+		byLang[lang][path] = lines
+	}
+	for _, lang := range slices.Sorted(maps.Keys(byLang)) {
+		t.Run(lang, func(t *testing.T) { checkFindings(t, bin, pack, src, lang, byLang[lang]) })
+	}
+}
+
+func checkFindings(t *testing.T, bin string, pack map[string]rule, src, lang string, files map[string]map[int]want) {
 	tmp := t.TempDir()
-	src, rules := filepath.Join(tmp, "src"), filepath.Join(tmp, "rules")
-	files := fixtures(t, src)
 	// As in the mirror: the rule ids come from the directories below "rules".
-	if err := os.CopyFS(filepath.Join(rules, "wdn"), os.DirFS(packDir)); err != nil {
+	if err := os.CopyFS(filepath.Join(tmp, "rules", "wdn", lang), os.DirFS(filepath.Join(packDir, lang))); err != nil {
 		t.Fatal(err)
 	}
 	report := filepath.Join(tmp, "out.json")
 	// The scan's own flags (sandbox.Tools), but JSON output, which has the errors,
 	// and a timeout that a busy machine doesn't hit.
 	cmd := exec.Command(bin, "scan", "--config", "rules", "--disable-nosem", "--taint-intrafile",
-		"--timeout", "60", "--disable-version-check", "--json", "--output", report, src)
+		"--timeout", "60", "--disable-version-check", "--json", "--output", report, filepath.Join(src, lang))
 	cmd.Dir = tmp
 	// No LANG: the scanner container has none either.
-	cmd.Env = []string{"HOME=" + tmp, "PATH=" + os.Getenv("PATH")}
+	cmd.Env = []string{"HOME=" + src, "PATH=" + os.Getenv("PATH")}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("opengrep: %v\n%s", err, out)
 	}
