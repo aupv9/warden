@@ -222,7 +222,7 @@ export type C127 = Fits<Pick<T.Issue, DetailFields>, Pick<S["Issue"], DetailFiel
 export type C128 = Fits<Pick<S["Issue"], DetailFields>, Pick<T.Issue, DetailFields>>;
 // The endpoints of v0.8 wave 2, and the filters that narrow the saved views' counts.
 // (owasp one way: the UI takes any category id, so that a newer list doesn't break it.)
-export type C130 = Fits<Pick<S["Issue"], "owasp">, Pick<T.Issue, "owasp">>;
+export type C129 = Fits<Pick<T.Issue, "owasp">, Pick<S["Issue"], "owasp">>;
 type GateFields = "complete" | "incomplete_tools" | "fail_on_incomplete";
 export type C131 = Fits<Pick<T.Gate, GateFields>, Pick<S["Gate"], GateFields>>;
 export type C132 = Fits<Pick<S["Gate"], GateFields>, Pick<T.Gate, GateFields>>;
