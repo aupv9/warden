@@ -62,7 +62,10 @@ scanner is expected to say.
 The mirror may hold one rule file per rule or one per language: rule ids and scores are the same, only
 the load time differs. The results line says how many files there were.
 
-A run that scans nothing is an error, and `-update` refuses a corpus without a single finding.
+Opengrep's timeouts and errors stand next to the scores. A rule that ran out of its few seconds on a
+file finds nothing there, so on a busy machine recall drops for no real reason: `-update` refuses a run
+with a timeout, and one with a corpus without a single finding. A run that scans nothing is an error.
+A file that Opengrep could parse only in part isn't reported: its SARIF doesn't say so.
 
 ## Limits
 
@@ -83,4 +86,85 @@ A run that scans nothing is an error, and `-update` refuses a corpus without a s
 ## Results
 
 <!-- results:begin (written by warden-bench -update) -->
+2026-12-30, Opengrep 1.30.2, rules all upstream security rules in 23 files, `opengrep scan --taint-intrafile --config /data/rules --disable-nosem --sarif --output /out/result.sarif /src`
+
+Opengrep reported no timeouts or errors.
+
+| Corpus | TP | FN | FP | TN | Recall | FPR | Precision | Youden | Youden, mean of classes |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| owasp-java | 651 | 59 | 153 | 513 | 92% | 23% | 81% | 69% | 68% |
+| owasp-python | 145 | 307 | 106 | 672 | 32% | 14% | 58% | 18% | 16% |
+| warden-interfile/csharp (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
+| warden-interfile/go (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
+| warden-interfile/java (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
+| warden-interfile/javascript (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden-interfile/kotlin (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden-interfile/php (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden-interfile/python (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
+| warden-interfile/ruby (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden/csharp | 6 | 16 | 0 | 22 | 27% | 0% | 100% | 27% | 24% |
+| warden/go | 9 | 8 | 6 | 12 | 53% | 33% | 60% | 20% | 28% |
+| warden/java | 6 | 7 | 0 | 14 | 46% | 0% | 100% | 46% | 50% |
+| warden/javascript | 16 | 7 | 6 | 17 | 70% | 26% | 73% | 44% | 47% |
+| warden/kotlin | 2 | 19 | 0 | 21 | 10% | 0% | 100% | 10% | 8% |
+| warden/php | 13 | 9 | 8 | 14 | 59% | 36% | 62% | 23% | 23% |
+| warden/python | 15 | 7 | 8 | 15 | 68% | 35% | 65% | 33% | 31% |
+| warden/ruby | 13 | 8 | 6 | 15 | 62% | 29% | 68% | 33% | 32% |
+
+| Corpus | Class | TP | FN | FP | TN | Recall | FPR | Precision | Youden |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| owasp-java | cmdi | 63 | 0 | 32 | 31 | 100% | 51% | 66% | 49% |
+| owasp-java | crypto | 65 | 0 | 0 | 58 | 100% | 0% | 100% | 100% |
+| owasp-java | hash | 47 | 18 | 0 | 54 | 72% | 0% | 100% | 72% |
+| owasp-java | ldapi | 14 | 0 | 7 | 9 | 100% | 44% | 67% | 56% |
+| owasp-java | pathtraver | 65 | 2 | 27 | 41 | 97% | 40% | 71% | 57% |
+| owasp-java | securecookie | 18 | 0 | 0 | 16 | 100% | 0% | 100% | 100% |
+| owasp-java | sqli | 132 | 4 | 60 | 56 | 97% | 52% | 69% | 45% |
+| owasp-java | trustbound | 20 | 22 | 6 | 16 | 48% | 27% | 77% | 20% |
+| owasp-java | weakrand | 109 | 0 | 0 | 138 | 100% | 0% | 100% | 100% |
+| owasp-java | xpathi | 8 | 0 | 2 | 8 | 100% | 20% | 80% | 80% |
+| owasp-java | xss | 110 | 13 | 19 | 86 | 89% | 18% | 85% | 71% |
+| owasp-python | cmdi | 13 | 0 | 7 | 0 | 100% | 100% | 65% | 0% |
+| owasp-python | codeinj | 20 | 0 | 33 | 0 | 100% | 100% | 38% | 0% |
+| owasp-python | deserialization | 18 | 0 | 12 | 24 | 100% | 33% | 60% | 67% |
+| owasp-python | hash | 54 | 17 | 0 | 80 | 76% | 0% | 100% | 76% |
+| owasp-python | ldapi | 0 | 16 | 0 | 13 | 0% | 0% | - | 0% |
+| owasp-python | pathtraver | 2 | 63 | 2 | 101 | 3% | 2% | 50% | 1% |
+| owasp-python | redirect | 1 | 12 | 1 | 20 | 8% | 5% | 50% | 3% |
+| owasp-python | securecookie | 24 | 0 | 15 | 0 | 100% | 100% | 62% | 0% |
+| owasp-python | sqli | 5 | 0 | 0 | 11 | 100% | 0% | 100% | 100% |
+| owasp-python | trustbound | 0 | 18 | 0 | 19 | 0% | 0% | - | 0% |
+| owasp-python | weakrand | 0 | 99 | 0 | 227 | 0% | 0% | - | 0% |
+| owasp-python | xpathi | 0 | 51 | 0 | 135 | 0% | 0% | - | 0% |
+| owasp-python | xss | 0 | 31 | 16 | 42 | 0% | 28% | 0% | -28% |
+| owasp-python | xxe | 8 | 0 | 20 | 0 | 100% | 100% | 29% | 0% |
 <!-- results:end -->
+
+## Baselines, 2026-12-30
+
+Where detection stood before v0.8's own rules, as recall / false positive rate:
+
+| Corpus | v0.7 mirror | all upstream | all upstream, `--taint-intrafile` |
+|---|--:|--:|--:|
+| owasp-java | 0% / 0% | not measured | 92% / 23% |
+| owasp-python | 32% / 14% | not measured | 32% / 14% |
+| warden/csharp | 0% / 0% | 27% / 0% | 27% / 0% |
+| warden/go | 59% / 33% | 47% / 33% | 53% / 33% |
+| warden/java | 0% / 0% | 38% / 0% | 46% / 0% |
+| warden/javascript | 61% / 26% | 61% / 26% | 70% / 26% |
+| warden/kotlin | 0% / 0% | 10% / 0% | 10% / 0% |
+| warden/php | 0% / 0% | 46% / 36% | 59% / 36% |
+| warden/python | 64% / 35% | 64% / 35% | 68% / 35% |
+| warden/ruby | 0% / 0% | 48% / 29% | 62% / 29% |
+
+- Opengrep 1.30.2, opengrep-rules at `f1d2b562b414`. "v0.7 mirror" is what `sync-mirror.sh` shipped: the
+  security rules of 8 directories and `rules/opengrep/warden.yml`. "All upstream" takes the same filter
+  over every language directory.
+- Two of the ten Go detections of the v0.7 mirror (`cmdi`) come from a guardrail for Warden's own code in
+  `warden.yml`. Two other rules of that file don't load ("invalid language generic").
+- Layout: one rule file per language (9 and 23 files). With one file per rule, "all upstream" with
+  `--taint-intrafile` scored the same on both OWASP sets.
+- All of these, and the generated table above when it says 2026-12-30, were measured with `-local` on a
+  machine under heavy load (load average 30 to 40 on 4 cores). Opengrep reported no timeout in any of
+  them, so the scores stand; scan times don't. `warden` with `--taint-intrafile` was repeated in the
+  sandbox image, with identical scores.
