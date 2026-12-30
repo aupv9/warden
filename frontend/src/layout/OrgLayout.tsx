@@ -16,6 +16,7 @@ import {
   BellIcon,
   CheckIcon,
   CloseIcon,
+  ComplianceIcon,
   ExceptionsIcon,
   IssuesIcon,
   IntegrationsIcon,
@@ -406,6 +407,11 @@ function OrgNav({ org }: { org: MeOrg }) {
       <NavLink to={`${base}/components`}>
         <PackageIcon />
         <span className="grow">Components</span>
+      </NavLink>
+      {/* v0.8 wave 2: the same issues, by category of a standard. */}
+      <NavLink to={`${base}/compliance`}>
+        <ComplianceIcon />
+        <span className="grow">Compliance</span>
       </NavLink>
       <NavLink to={`${base}/exceptions`}>
         <ExceptionsIcon />

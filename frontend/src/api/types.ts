@@ -241,6 +241,47 @@ export interface Scan {
   /** v0.8: set on import scans (kind `import`): another tool's report, uploaded from CI with
    *  `warden import`. null on every other kind. */
   import: ScanImport | null;
+  /** v0.8 wave 2: what the scan looked at and what it left out. null until the scan finishes, and
+   *  for scans that recorded none (from before v0.8). */
+  coverage: ScanCoverage | null;
+}
+
+/** v0.8 wave 2: why files weren't (fully) scanned. The first five come from the upload check
+ *  (`tool` ""), the others from a scanner. */
+export type CoverageReason =
+  | "excluded_dir"
+  | "not_regular"
+  | "nested_archive"
+  | "duplicate"
+  | "large_binary"
+  | "too_large"
+  | "parse_error"
+  | "timeout"
+  | "tool_error"
+  | "unresolved_dependencies";
+
+export interface CoverageSkip {
+  /** The scanner; "" for the upload check, before any scanner ran. */
+  tool: string;
+  reason: CoverageReason;
+  count: number;
+  /** At most 5 paths from the upload (hostile text); `count` is complete. */
+  examples: string[];
+}
+
+export interface CoverageLanguage {
+  name: string;
+  files: number;
+  /** Opengrep rules for the language; 0 means its code got no SAST. */
+  rules: number;
+}
+
+export interface ScanCoverage {
+  files: number;
+  skipped: CoverageSkip[];
+  languages: CoverageLanguage[];
+  /** Rules a scanner couldn't load. */
+  rule_errors: number;
 }
 
 export type ImportFormat = "sarif" | "gitlab-sast";
@@ -339,6 +380,25 @@ export interface IssueSummary {
   license_category: LicenseCategory | null;
   /** v0.8: the tool an imported issue (tool `external`) came from; null otherwise. */
   external_tool: ImportTool | null;
+  /** v0.8 wave 2: the rule's confidence; null when it states none. */
+  confidence: Confidence | null;
+  /** v0.8 wave 2: whether the project asks for the vulnerable package itself. null: unknown. */
+  dependency: DependencyKind | null;
+  /** v0.8 wave 2: whether the project's code imports the vulnerable package; null: unknown. Like
+   *  KEV and EPSS it only ranks: never severity, status or SLA. */
+  reachability: Reachability | null;
+}
+
+export type Confidence = "high" | "medium" | "low";
+export type DependencyKind = "direct" | "indirect";
+export type Reachability = "imported" | "not_imported";
+
+/** v0.8 wave 2: one location of a taint finding's path. Never code: nothing redacts it. */
+export interface FlowStep {
+  kind: "source" | "step" | "sink";
+  file_path: string;
+  /** 0 when the scanner gave none. */
+  line: number;
 }
 
 export interface IssuePage extends Page<IssueSummary> {
@@ -377,6 +437,13 @@ export interface Issue extends IssueSummary {
   /** v0.7 wave 2: a secret Gitleaks found in an image's layers: the lowest layer that holds it,
    *  set even when a later layer deletes the file (it is still in the image). */
   image_layer: IssueImageLayer | null;
+  /** v0.8 wave 2: from source to sink; empty when the scanner reported no path. */
+  data_flow: FlowStep[];
+  /** v0.8 wave 2: the packages that bring the vulnerable one in, from the direct dependency to it. */
+  dependency_path: string[];
+  /** v0.8 wave 2: OWASP Top 10 2021 category ids ("A03:2021"), derived from the CWEs when read.
+   *  Optional until the endpoint has it (contract.check.ts). */
+  owasp?: string[];
 }
 
 export interface IssueImageLayer {
@@ -592,6 +659,56 @@ export interface Gate {
   kev: number;
   /** v0.4 wave 2: ids from `blocking` that this scan created or reopened (`warden scan --comment`). */
   blocking_new: UUID[];
+  /** v0.8 wave 2: every selected scanner succeeded. Optional until the endpoint has them
+   *  (contract.check.ts), like the two below. */
+  complete?: boolean;
+  /** Selected scanners whose run didn't succeed. */
+  incomplete_tools?: string[];
+  /** Whether an incomplete scan fails the gate (default true; `warden scan --allow-incomplete`). */
+  fail_on_incomplete?: boolean;
+}
+
+// ---- v0.8 wave 2: compliance and upgrades ----
+
+export type ComplianceStandard = "owasp-2021" | "cwe-top25" | "pci-dss-4";
+
+export interface ComplianceCategory {
+  /** "A03:2021", "CWE-79", "6.2.4". */
+  id: string;
+  name: string;
+  open: SeverityCounts;
+}
+
+/** GET /orgs/{org}/compliance: active issues per category of a standard, for the projects the
+ *  caller can see (or one). An issue can count in several categories. */
+export interface Compliance {
+  standard: ComplianceStandard;
+  name: string;
+  version: string;
+  categories: ComplianceCategory[];
+  /** Active issues that no category covers. */
+  unmapped: SeverityCounts;
+}
+
+/** GET /orgs/{org}/projects/{p}/upgrades: one vulnerable package version, most severe first. */
+export interface Upgrade {
+  package_name: string;
+  package_version: string;
+  file_path: string;
+  /** Image repository; "" for source code. */
+  target: string;
+  dependency: DependencyKind | null;
+  reachability: Reachability | null;
+  /** `name@version` from the project's own dependency to the package; for an indirect one the first
+   *  entry is what to upgrade. Not in the contract; the endpoint adds it. */
+  dependency_path?: string[];
+  /** The lowest version that fixes every open issue that has a fix; null when none has one or no
+   *  version is certain. Issues without a fix stay open after the upgrade. */
+  recommended_version: string | null;
+  kev: boolean;
+  open: SeverityCounts;
+  /** At most 50. */
+  issue_ids: UUID[];
 }
 
 // ---- v0.2: notifications ----

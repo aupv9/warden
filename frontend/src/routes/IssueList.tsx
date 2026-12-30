@@ -7,9 +7,9 @@ import { useOrgMembers } from "../api/hooks/orgs";
 import { useProjects } from "../api/hooks/projects";
 import { flattenPages } from "../api/paging";
 import { ISSUE_STATUSES, SEVERITIES, TOOLS } from "../api/types";
-import type { IssueSort, IssueStatus, IssueSummary, OrgMember, Project, ScannerTool, Severity, SeverityCounts } from "../api/types";
+import type { DependencyKind, IssueSort, IssueStatus, IssueSummary, OrgMember, Project, Reachability, ScannerTool, Severity, SeverityCounts } from "../api/types";
 import { Avatar, ProjectDot } from "../components/Avatar";
-import { HistoryTag, ImportTag, MaliciousTag, SeverityMark, StatusMark } from "../components/Badges";
+import { DependencyTag, HistoryTag, ImportTag, LowConfidenceTag, MaliciousTag, SeverityMark, StatusMark } from "../components/Badges";
 import { Button } from "../components/Button";
 import { Dialog } from "../components/Dialog";
 import { Select } from "../components/Field";
@@ -39,8 +39,10 @@ import {
   KIND_LABELS,
   parseEpssMin,
   parseIssueFilters,
+  qualityQuery,
   SAVED_VIEWS,
   SOURCE_LABELS,
+  toggleConfidence,
   toggleSeverity,
 } from "../lib/issueFilters";
 import type { IssueFilters, IssueKindFilter, IssueSourceFilter, SavedView, StatusFilter, TargetGroup } from "../lib/issueFilters";
@@ -49,6 +51,16 @@ import { isMaliciousIssue } from "../lib/malicious";
 import { isHistoryIssue } from "../lib/history";
 import { importToolChoices, importToolLabel, importToolOf, isImportIssue, issueToolLabel } from "../lib/imports";
 import { runIssueExport } from "../lib/issueExport";
+import { OWASP_2021, owaspLabel } from "../lib/owasp";
+import {
+  CONFIDENCE_LABELS,
+  CONFIDENCES,
+  DEPENDENCIES,
+  DEPENDENCY_LABELS,
+  dependencyTag,
+  REACHABILITIES,
+  REACHABILITY_LABELS,
+} from "../lib/quality";
 import { useIssueCounts } from "../api/hooks/metrics";
 import type { IssueCounts } from "../api/types";
 import { can } from "../lib/permissions";
@@ -75,6 +87,13 @@ const SORT_OPTIONS: Option[] = [
 const KIND_OPTIONS: Option[] = [{ value: "", label: "Any type" }, ...ISSUE_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))];
 const SOURCE_OPTIONS: Option[] = [{ value: "", label: "Any source" }, ...ISSUE_SOURCES.map((k) => ({ value: k, label: SOURCE_LABELS[k] }))];
 const EPSS_OPTIONS: Option[] = [{ value: "", label: "Any EPSS" }, ...EPSS_PRESETS.map((n) => ({ value: String(n), label: epssMinText(n) }))];
+
+// v0.8 wave 2
+const OWASP_OPTIONS: Option[] = [{ value: "", label: "Any category" }, ...OWASP_2021.map((c) => ({ value: c.id, label: owaspLabel(c.id) }))];
+const DEPENDENCY_OPTIONS: Option[] = [{ value: "", label: "Direct or indirect" }, ...DEPENDENCIES.map((d) => ({ value: d, label: DEPENDENCY_LABELS[d] }))];
+const REACHABILITY_OPTIONS: Option[] = [{ value: "", label: "Any" }, ...REACHABILITIES.map((r) => ({ value: r, label: REACHABILITY_LABELS[r] }))];
+const CONFIDENCE_NOTE = "How sure the rule is. Issues whose rule states none aren't in any of these.";
+const REACHABILITY_NOTE = "Dependencies only, and only where Warden can tell. Not imported in code isn't a proof that an issue is harmless.";
 
 type GroupBy = "severity" | "none";
 const GROUP_KEY = "warden.issues.groupBy";
@@ -122,7 +141,7 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
   const apiQuery = useMemo(() => issueFiltersToApiQuery(filters, fixedProject?.id), [filters, fixedProject?.id]);
   const issues = useIssues(orgId, apiQuery);
   // v0.2: a count on every saved view, for the project in scope.
-  const viewCounts = useIssueCounts(orgId, fixedProject?.id ?? (filters.project || undefined));
+  const viewCounts = useIssueCounts(orgId, fixedProject?.id ?? (filters.project || undefined), qualityQuery(filters));
   const projects = useProjects(orgId);
   const members = useOrgMembers(orgId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -278,7 +297,11 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
     (filters.source ? 1 : 0) +
     (filters.epssMin !== null ? 1 : 0) +
     (filters.target ? 1 : 0) +
-    (filters.externalTool ? 1 : 0);
+    (filters.externalTool ? 1 : 0) +
+    (filters.confidence.length ? 1 : 0) +
+    (filters.owasp ? 1 : 0) +
+    (filters.dependency ? 1 : 0) +
+    (filters.reachability ? 1 : 0);
   // v0.4: the Image filter picks from the image repositories scanned in the project in scope
   // (GET …/projects/{p}/targets). v0.5 wave 2: without a project in scope, from every visible
   // project's (GET /orgs/{org}/targets?kind=image), grouped by project. A target already in the
@@ -341,6 +364,32 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
             ? [...EPSS_OPTIONS, { value: String(filters.epssMin), label: epssMinText(filters.epssMin) }]
             : EPSS_OPTIONS
         }
+      />
+      <fieldset className="field">
+        <legend>Confidence</legend>
+        <div className="confidence-checks">
+          {CONFIDENCES.map((c) => (
+            <label key={c} className="checkbox-card">
+              <input type="checkbox" checked={filters.confidence.includes(c)} onChange={() => update(toggleConfidence(filters, c))} />
+              <span>{CONFIDENCE_LABELS[c]}</span>
+            </label>
+          ))}
+        </div>
+        <span className="hint">{CONFIDENCE_NOTE}</span>
+      </fieldset>
+      <Select label="OWASP category" value={filters.owasp} onChange={(e) => update({ ...filters, owasp: e.target.value })} options={OWASP_OPTIONS} />
+      <Select
+        label="Dependency"
+        value={filters.dependency}
+        onChange={(e) => update({ ...filters, dependency: e.target.value as DependencyKind | "" })}
+        options={DEPENDENCY_OPTIONS}
+      />
+      <Select
+        label="Reachability"
+        hint={REACHABILITY_NOTE}
+        value={filters.reachability}
+        onChange={(e) => update({ ...filters, reachability: e.target.value as Reachability | "" })}
+        options={REACHABILITY_OPTIONS}
       />
       <Select label="Source" value={filters.source} onChange={(e) => update({ ...filters, source: e.target.value as IssueSourceFilter | "" })} options={SOURCE_OPTIONS} />
       {targetGroups.length > 0 && (
@@ -768,7 +817,23 @@ function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (q:
 
 // ---- Filter chips ("Severity is Critical, High ×") and the "+ Filter" menu ----
 
-type Field = "severity" | "status" | "project" | "assignee" | "tool" | "pastSla" | "kind" | "kev" | "epss" | "source" | "target" | "externalTool";
+type Field =
+  | "severity"
+  | "status"
+  | "project"
+  | "assignee"
+  | "tool"
+  | "pastSla"
+  | "kind"
+  | "kev"
+  | "epss"
+  | "confidence"
+  | "owasp"
+  | "dependency"
+  | "reachability"
+  | "source"
+  | "target"
+  | "externalTool";
 const FIELD_LABELS: Record<Field, string> = {
   severity: "Severity",
   status: "Status",
@@ -779,6 +844,10 @@ const FIELD_LABELS: Record<Field, string> = {
   kind: "Type",
   kev: "Known exploited",
   epss: "Exploit probability",
+  confidence: "Confidence",
+  owasp: "OWASP category",
+  dependency: "Dependency",
+  reachability: "Reachability",
   source: "Source",
   target: "Image",
   externalTool: "Imported from",
@@ -826,12 +895,34 @@ function FilterChips(ctx: ChipCtx) {
   if (f.kev) chips.push({ field: "kev", k: "", v: "Known exploited", clear: { ...f, kev: false } });
   if (f.epssMin !== null) chips.push({ field: "epss", k: "", v: epssMinText(f.epssMin), clear: { ...f, epssMin: null } });
   if (f.kind) chips.push({ field: "kind", k: "Type is", v: KIND_LABELS[f.kind], clear: { ...f, kind: "" } });
+  if (f.confidence.length)
+    chips.push({ field: "confidence", k: "Confidence is", v: f.confidence.map((c) => CONFIDENCE_LABELS[c]).join(", "), clear: { ...f, confidence: [] } });
+  if (f.owasp) chips.push({ field: "owasp", k: "OWASP is", v: owaspLabel(f.owasp), clear: { ...f, owasp: "" } });
+  if (f.dependency) chips.push({ field: "dependency", k: "Dependency is", v: DEPENDENCY_LABELS[f.dependency], clear: { ...f, dependency: "" } });
+  if (f.reachability) chips.push({ field: "reachability", k: "", v: REACHABILITY_LABELS[f.reachability], clear: { ...f, reachability: "" } });
   if (f.source) chips.push({ field: "source", k: "Source is", v: SOURCE_LABELS[f.source], clear: { ...f, source: "" } });
   if (f.target) chips.push({ field: "target", k: "Image is", v: f.target, clear: { ...f, target: "" } });
   if (f.externalTool) chips.push({ field: "externalTool", k: "Imported from", v: importToolLabel(f.externalTool), clear: { ...f, externalTool: "" } });
 
   const available: Field[] = (
-    ["severity", "status", "project", "assignee", "tool", "pastSla", "kev", "epss", "kind", "source", "target", "externalTool"] as Field[]
+    [
+      "severity",
+      "status",
+      "project",
+      "assignee",
+      "tool",
+      "pastSla",
+      "kind",
+      "confidence",
+      "owasp",
+      "kev",
+      "epss",
+      "dependency",
+      "reachability",
+      "source",
+      "target",
+      "externalTool",
+    ] as Field[]
   ).filter(
     (x) =>
       !(x === "project" && !projects) &&
@@ -1056,6 +1147,52 @@ function FieldEditor({ field, ctx, close, onBack }: { field: Field; ctx: ChipCtx
         (v) => ({ ...f, kind: v as IssueKindFilter }),
       );
       break;
+    case "confidence":
+      body = (
+        <>
+          {CONFIDENCES.map((c) => (
+            <label key={c} className="menu-check">
+              <input type="checkbox" checked={f.confidence.includes(c)} onChange={() => update(toggleConfidence(f, c))} />
+              {CONFIDENCE_LABELS[c]}
+            </label>
+          ))}
+          <p className="faint small menu-note">{CONFIDENCE_NOTE}</p>
+        </>
+      );
+      break;
+    case "owasp":
+      body = radio(
+        OWASP_2021.map((c) => ({
+          value: c.id,
+          label: (
+            <>
+              <span className="mono faint">{c.id}</span> {c.name}
+            </>
+          ),
+        })),
+        f.owasp,
+        (v) => ({ ...f, owasp: v }),
+      );
+      break;
+    case "dependency":
+      body = radio(
+        DEPENDENCIES.map((d) => ({ value: d, label: DEPENDENCY_LABELS[d] })),
+        f.dependency,
+        (v) => ({ ...f, dependency: v as DependencyKind }),
+      );
+      break;
+    case "reachability":
+      body = (
+        <>
+          {radio(
+            REACHABILITIES.map((r) => ({ value: r, label: REACHABILITY_LABELS[r] })),
+            f.reachability,
+            (v) => ({ ...f, reachability: v as Reachability }),
+          )}
+          <p className="faint small menu-note">{REACHABILITY_NOTE}</p>
+        </>
+      );
+      break;
     case "source":
       body = radio(
         ISSUE_SOURCES.map((k) => ({ value: k, label: SOURCE_LABELS[k] })),
@@ -1195,6 +1332,15 @@ function IntelMarks({ issue: i }: { issue: IssueSummary }) {
   );
 }
 
+/** v0.8 wave 2: at most one more tag beside the title. Only what should change the order of work
+ *  is said: a low-confidence rule (high and medium stay quiet), or how a vulnerable package is
+ *  used. Narrow rows leave it out; the issue has both in full. */
+function QualityMarks({ issue: i }: { issue: IssueSummary }) {
+  const dep = dependencyTag(i);
+  if (!dep && i.confidence !== "low") return null;
+  return <span className="intel-marks quality-marks">{dep ? <DependencyTag {...dep} /> : <LowConfidenceTag />}</span>;
+}
+
 function Due({ dueAt }: { dueAt: string | null }) {
   const d = dueShort(dueAt);
   return (
@@ -1265,6 +1411,7 @@ function IssueRow(p: RowProps & { showSource: boolean }) {
             {i.title}
           </Link>
           <IntelMarks issue={i} />
+          <QualityMarks issue={i} />
           {where && <span className="where">{where}</span>}
           {p.project && <span className="where where-project">{p.project.name}</span>}
         </span>
@@ -1300,6 +1447,7 @@ function QueueGroup({ head, collapsed, children }: { head: (bodyId: string) => R
 function QueueItem(p: RowProps & { showSeverity: boolean; phone: boolean }) {
   const i = p.issue;
   const where = whereText(i);
+  const dep = dependencyTag(i);
   return (
     <li data-row={i.id} className={rowClass("queue-row", p)}>
       {p.selectable && !p.phone && (
@@ -1320,6 +1468,14 @@ function QueueItem(p: RowProps & { showSeverity: boolean; phone: boolean }) {
           {where && <span className="mono">{where}</span>}
           <span>{issueToolLabel(i)}</span>
           <span>{i.assignee ? userName(i.assignee) : "Unassigned"}</span>
+          {/* v0.8 wave 2: as words here, so the line above keeps its room. */}
+          {i.confidence === "low" && <span>Low confidence</span>}
+          {dep && (
+            <span>
+              <span aria-hidden="true">{dep.short}</span>
+              <span className="visually-hidden">{dep.long}</span>
+            </span>
+          )}
         </span>
       </Link>
     </li>

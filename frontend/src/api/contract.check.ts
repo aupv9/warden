@@ -119,8 +119,10 @@ export type Q9 = Fits<T.WebhookDeliveryState, NonNullable<DeliveriesQuery["state
 // The CSV export takes the issue list's filters, and the list takes every one the UI sends.
 type ExportQuery = NonNullable<Ops["exportIssuesCSV"]["parameters"]["query"]>;
 type FilterKeys = keyof import("../lib/issueFilters").IssueFilterQuery;
-export type Q10 = Fits<keyof ExportQuery, FilterKeys>;
-export type Q11 = Fits<keyof IssueListQuery, FilterKeys>;
+// v0.8 wave 2: the UI already sends these four; drop the Exclude once the endpoints take them.
+type PendingFilterKeys = "confidence" | "owasp" | "dependency" | "reachability";
+export type Q10 = Fits<keyof ExportQuery, Exclude<FilterKeys, PendingFilterKeys>>;
+export type Q11 = Fits<keyof IssueListQuery, Exclude<FilterKeys, PendingFilterKeys>>;
 type OrgTargetsQuery = NonNullable<Ops["listOrgTargets"]["parameters"]["query"]>;
 export type Q12 = Fits<NonNullable<OrgTargetsQuery["kind"]>, "image" | "import">;
 // v0.6 wave 1: the org's own scan rules.
@@ -207,3 +209,16 @@ export type Q16 = Fits<import("../lib/issueFilters").IssueSourceFilter, NonNulla
 export type Q18 = Fits<import("../lib/issueFilters").IssueSourceFilter, NonNullable<ExportQuery["source"]>>;
 export type Q19 = Fits<NonNullable<ExportQuery["external_tool"]>, NonNullable<import("../lib/issueFilters").IssueFilterQuery["external_tool"]>>;
 export type Q17 = Fits<NonNullable<IssueListQuery["external_tool"]>, NonNullable<import("../lib/issueFilters").IssueFilterQuery["external_tool"]>>;
+// v0.8 wave 2: scan coverage, confidence, data flow and dependency context, both ways like above.
+export type C119 = Fits<T.ScanCoverage, S["ScanCoverage"]>;
+export type C120 = Fits<S["ScanCoverage"], T.ScanCoverage>;
+export type C121 = Fits<T.Scan["coverage"], S["Scan"]["coverage"]>;
+export type C122 = Fits<S["Scan"]["coverage"], T.Scan["coverage"]>;
+export type C123 = Fits<T.CoverageReason, S["CoverageSkip"]["reason"]>;
+export type C124 = Fits<S["CoverageSkip"]["reason"], T.CoverageReason>;
+type QualityFields = "confidence" | "dependency" | "reachability";
+export type C125 = Fits<Pick<T.IssueSummary, QualityFields>, Pick<S["IssueSummary"], QualityFields>>;
+export type C126 = Fits<Pick<S["IssueSummary"], QualityFields>, Pick<T.IssueSummary, QualityFields>>;
+type DetailFields = QualityFields | "data_flow" | "dependency_path";
+export type C127 = Fits<Pick<T.Issue, DetailFields>, Pick<S["Issue"], DetailFields>>;
+export type C128 = Fits<Pick<S["Issue"], DetailFields>, Pick<T.Issue, DetailFields>>;

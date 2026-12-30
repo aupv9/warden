@@ -9,6 +9,7 @@ import type {
   AuditEntry,
   Comment,
   ExceptionRequest,
+  FlowStep,
   Issue,
   IssueEvent,
   LicenseCategory,
@@ -26,6 +27,7 @@ import type {
   RegistryCredential,
   RuleTest,
   Scan,
+  ScanCoverage,
   ScanRule,
   ScanRuleTool,
   ScanRuleVersion,
@@ -300,6 +302,7 @@ function scan(p: Project, partial: Partial<Scan>, createdAgo: number): Scan {
     org_rules: [],
     pulled: false,
     import: null,
+    coverage: null,
     ...partial,
   };
   // Like the server: an SBOM exists when Trivy ran to the end (and hasn't expired).
@@ -523,6 +526,12 @@ function issue(s: IssueSeed): Issue {
     org_rule: s.orgRule ?? null,
     image_layer: s.imageLayer ?? null,
     external_tool: s.externalTool ?? null,
+    // v0.8 wave 2: set on some issues below.
+    confidence: null,
+    dependency: null,
+    reachability: null,
+    data_flow: [],
+    dependency_path: [],
   };
 }
 
@@ -1893,3 +1902,159 @@ for (const i of IMPORTED_ISSUES) {
   events[i.id] = [{ id: uuid(), type: "created", actor: null, from_value: null, to_value: "open", note: null, created_at: from.finished_at! }];
   comments[i.id] = [];
 }
+
+// ---- v0.8 wave 2: scan coverage, confidence, data flow and how packages are used ----
+
+/** What a scan of source code finished with, when nothing went wrong. */
+export function sourceCoverage(tools: Scan["tools"]): ScanCoverage {
+  return {
+    files: 1204,
+    skipped: [{ tool: "", reason: "excluded_dir", count: 18_420, examples: ["node_modules/react/index.js", "web/dist/app.js"] }],
+    languages: [
+      { name: "TypeScript", files: 612, rules: tools.includes("opengrep") ? 214 : 0 },
+      { name: "Go", files: 288, rules: tools.includes("opengrep") ? 131 : 0 },
+    ],
+    rule_errors: 0,
+  };
+}
+
+const coverageWithGaps: ScanCoverage = {
+  files: 1318,
+  skipped: [
+    { tool: "", reason: "excluded_dir", count: 18_420, examples: ["node_modules/react/index.js", "web/dist/app.js", "vendor/github.com/jackc/pgx/v5/conn.go"] },
+    { tool: "", reason: "nested_archive", count: 2, examples: ["fixtures/orders.zip", "tools/legacy/report.jar"] },
+    { tool: "", reason: "not_regular", count: 1, examples: ["web/public/latest"] },
+    { tool: "opengrep", reason: "too_large", count: 2, examples: ["web/src/generated/schema.ts", "internal/geo/tables.go"] },
+    { tool: "opengrep", reason: "parse_error", count: 7, examples: ["web/src/legacy/cart.jsx", "web/src/legacy/coupon.jsx", "api/reports.py", "api/templates/mail.py", "internal/http/routes_gen.go"] },
+    { tool: "checkov", reason: "parse_error", count: 1, examples: ["deploy/chart/templates/ingress.yaml"] },
+    { tool: "opengrep", reason: "timeout", count: 1, examples: ["web/src/vendor-shim/editor.js"] },
+    { tool: "trivy", reason: "unresolved_dependencies", count: 1, examples: ["tools/notify/package.json"] },
+  ],
+  languages: [
+    { name: "TypeScript", files: 612, rules: 214 },
+    { name: "Go", files: 288, rules: 131 },
+    { name: "Python", files: 97, rules: 163 },
+    { name: "JavaScript", files: 41, rules: 198 },
+    { name: "Dart", files: 38, rules: 0 },
+    { name: "YAML", files: 30, rules: 46 },
+    { name: "Dockerfile", files: 6, rules: 39 },
+    { name: "Terraform", files: 5, rules: 88 },
+    { name: "Lua", files: 3, rules: 0 },
+    { name: "Bash", files: 2, rules: 11 },
+  ],
+  rule_errors: 1,
+};
+
+/** WEB's latest scan finished with gaps, the one before it is incomplete (Trivy timed out); PAY's
+ *  has none; older ones (storefront-2.2.zip) recorded no coverage. */
+export const GAPS_SCAN = scans[0]!;
+export const PARTIAL_SCAN = scans[1]!;
+export const CLEAN_SCAN = scans[6]!;
+export const NO_COVERAGE_SCAN = scans[5]!;
+GAPS_SCAN.coverage = coverageWithGaps;
+PARTIAL_SCAN.coverage = { ...sourceCoverage(PARTIAL_SCAN.tools), files: 1311 };
+CLEAN_SCAN.coverage = sourceCoverage(CLEAN_SCAN.tools);
+
+// Four more vulnerable packages in PAY, so Upgrades has a package with three issues (one without a
+// fix) and a package that nothing fixes.
+issues.push(
+  issue({
+    p: PAY,
+    title: "axios: credential leak on cross-origin redirect",
+    severity: "medium",
+    status: "open",
+    tool: "trivy",
+    rule_id: "CVE-2026-10411",
+    file_path: "web/package-lock.json",
+    pkg: ["axios", "1.12.2", "1.12.5"],
+    dueIn: 48 * DAY,
+    cve: ["CVE-2026-10411"],
+    epss: [0.0031, 0.52],
+    description: "Authorization headers are kept when a redirect changes the origin.",
+    remediation: "Upgrade axios to 1.12.5 or later.",
+  }),
+  issue({
+    p: PAY,
+    title: "axios: unbounded response size",
+    severity: "low",
+    status: "open",
+    tool: "trivy",
+    rule_id: "CVE-2026-10977",
+    file_path: "web/package-lock.json",
+    pkg: ["axios", "1.12.2", "1.13.0"],
+    dueIn: 140 * DAY,
+    cve: ["CVE-2026-10977"],
+    epss: [0.0008, 0.24],
+    description: "A server can exhaust memory because the default response limit isn't applied to streams.",
+    remediation: "Upgrade axios to 1.13.0 or later.",
+  }),
+  issue({
+    p: PAY,
+    title: "axios: proxy settings ignored for some hosts",
+    severity: "low",
+    status: "open",
+    tool: "trivy",
+    rule_id: "CVE-2026-11240",
+    file_path: "web/package-lock.json",
+    pkg: ["axios", "1.12.2", null],
+    dueIn: 150 * DAY,
+    cve: ["CVE-2026-11240"],
+    epss: [0.0004, 0.11],
+    description: "NO_PROXY entries with a port are not matched.",
+    remediation: "No fixed version yet.",
+  }),
+  issue({
+    p: PAY,
+    title: "follow-redirects: proxy headers sent to the wrong host",
+    severity: "medium",
+    status: "open",
+    tool: "trivy",
+    rule_id: "CVE-2026-11802",
+    file_path: "web/package-lock.json",
+    pkg: ["follow-redirects", "1.15.11", null],
+    dueIn: 60 * DAY,
+    cve: ["CVE-2026-11802"],
+    epss: [0.0012, 0.31],
+    description: "Proxy-Authorization is forwarded after a redirect to another host.",
+    remediation: "No fixed version yet. Turn redirects off for requests that carry proxy credentials.",
+  }),
+);
+
+function byRule(rule: string): Issue[] {
+  return issues.filter((i) => i.rule_id === rule);
+}
+const flow = (...at: string[]): FlowStep[] =>
+  at.map((s, n) => {
+    const c = s.lastIndexOf(":");
+    return { kind: n === 0 ? "source" : n === at.length - 1 ? "sink" : "step", file_path: s.slice(0, c), line: Number(s.slice(c + 1)) };
+  });
+
+Object.assign(byRule("go.lang.security.sqli")[0]!, {
+  confidence: "high",
+  data_flow: flow("internal/http/orders.go:41", "internal/http/orders.go:44", "internal/order/service.go:112", "internal/order/repo.go:88"),
+} satisfies Partial<Issue>);
+Object.assign(byRule("go.jwt.unverified")[0]!, { confidence: "medium" } satisfies Partial<Issue>);
+for (const i of byRule("go.http.csrf")) Object.assign(i, { confidence: "low", cwe: ["CWE-352"] } satisfies Partial<Issue>);
+/** A path long enough to open folded. */
+export const LONG_FLOW_ISSUE = ORG_RULE_ISSUE;
+LONG_FLOW_ISSUE.data_flow = flow(
+  "web/src/admin/routes.js:18",
+  ...Array.from({ length: 12 }, (_, n) => `web/src/admin/pipeline/stage_${n + 1}.js:${20 + n * 7}`),
+  "web/src/admin/console.js:42",
+);
+
+Object.assign(byRule("CVE-2023-44487")[0]!, { dependency: "direct", reachability: "imported", dependency_path: ["golang.org/x/net@v0.17.0"] } satisfies Partial<Issue>);
+export const INDIRECT_ISSUE = byRule("CVE-2020-8203")[0]!;
+Object.assign(INDIRECT_ISSUE, {
+  file_path: "web/package-lock.json",
+  dependency: "indirect",
+  reachability: "not_imported",
+  dependency_path: ["@acme/pdf-render@0.9.4", "archiver-utils@2.1.0", "lodash@4.17.15"],
+} satisfies Partial<Issue>);
+for (const rule of ["CVE-2026-10411", "CVE-2026-10977", "CVE-2026-11240"])
+  Object.assign(byRule(rule)[0]!, { dependency: "direct", reachability: "imported", dependency_path: ["axios@1.12.2"] } satisfies Partial<Issue>);
+Object.assign(byRule("CVE-2026-11802")[0]!, {
+  dependency: "indirect",
+  reachability: "not_imported",
+  dependency_path: ["axios@1.12.2", "follow-redirects@1.15.11"],
+} satisfies Partial<Issue>);
