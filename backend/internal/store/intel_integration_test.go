@@ -137,21 +137,22 @@ func TestIssueIntelReadPath(t *testing.T) {
 		ownerExec(t, f.id, `INSERT INTO occurrence (org_id, issue_id, scan_id, raw) VALUES ($1, $2, $3, '{}')`, f.id, id, f.scan)
 	}
 	ownerExec(t, f.id, `UPDATE scan SET status = 'completed', finished_at = now() WHERE id = $1`, f.scan)
-	g := must(w.svc.Gate(ctx, lead, f.scan, "critical", ""))
+	toolRunsSucceeded(t, f)
+	g := must(w.svc.Gate(ctx, lead, f.scan, service.GateOptions{FailOn: "critical", FailOnKEV: ""}))
 	if !g.Pass || g.KEV != 1 || len(g.Blocking) != 0 {
 		t.Fatalf("%+v", g)
 	}
-	g = must(w.svc.Gate(ctx, lead, f.scan, "critical", "true"))
+	g = must(w.svc.Gate(ctx, lead, f.scan, service.GateOptions{FailOn: "critical", FailOnKEV: "true"}))
 	if g.Pass || !g.FailOnKEV || g.KEV != 1 || len(g.Blocking) != 1 || g.Blocking[0].ID != kevID || !g.Blocking[0].KEV || *g.Blocking[0].EPSS != 0.9 {
 		t.Fatalf("%+v", g)
 	}
-	g = must(w.svc.Gate(ctx, lead, f.scan, "high", "true"))
+	g = must(w.svc.Gate(ctx, lead, f.scan, service.GateOptions{FailOn: "high", FailOnKEV: "true"}))
 	if g.Pass || len(g.Blocking) != 2 || g.Blocking[0].ID != epssID {
 		t.Fatalf("%+v", g)
 	}
 	// An accepted KEV issue doesn't block.
 	ownerExec(t, f.id, `UPDATE issue SET status = 'risk_accepted' WHERE id = $1`, kevID)
-	if g = must(w.svc.Gate(ctx, lead, f.scan, "critical", "true")); !g.Pass || g.KEV != 0 {
+	if g = must(w.svc.Gate(ctx, lead, f.scan, service.GateOptions{FailOn: "critical", FailOnKEV: "true"})); !g.Pass || g.KEV != 0 {
 		t.Fatalf("%+v", g)
 	}
 }

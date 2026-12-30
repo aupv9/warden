@@ -87,6 +87,10 @@ type Input struct {
 	// findings then can't be external and which never touches an external
 	// issue.
 	Import *Import
+	// RulesLoaded and Unscanned: which rules ran and which files they didn't
+	// reach, by tool (PlanInput).
+	RulesLoaded map[string]map[string]bool
+	Unscanned   map[string]map[string][]string
 	// Coverage is recorded on the scan (scan.coverage); nil when unknown.
 	Coverage *coverage.Report
 }
@@ -237,7 +241,7 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 	}
 	refs, ran := orgRulesRun(in)
 	plan, err := BuildPlan(PlanInput{ScanID: in.ScanID, Runs: in.Runs, Findings: findings, Existing: existing, GuardRatio: in.GuardRatio,
-		OrgRulesRun: ran, Import: in.Import != nil})
+		OrgRulesRun: ran, RulesLoaded: in.RulesLoaded, Unscanned: in.Unscanned, Import: in.Import != nil})
 	if err != nil {
 		return Plan{}, err
 	}
@@ -288,7 +292,7 @@ func checkImport(in Input) error {
 // only the external issues of its import tool: the target ('(import) <tool>
 // [<category>]') already names it, and the filter makes sure.
 func loadIssues(ctx context.Context, db DB, projectID uuid.UUID, target string, imp *Import) ([]ExistingIssue, error) {
-	q := `SELECT id, fingerprint, tool, rule_id, status, severity, severity_overridden, last_seen_scan_id
+	q := `SELECT id, fingerprint, tool, rule_id, coalesce(file_path, ''), status, severity, severity_overridden, last_seen_scan_id
 		FROM issue WHERE project_id = $1 AND target = $2`
 	args := []any{projectID, target}
 	if imp != nil {
@@ -302,7 +306,7 @@ func loadIssues(ctx context.Context, db DB, projectID uuid.UUID, target string, 
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ExistingIssue, error) {
 		var e ExistingIssue
 		var st, sev string
-		err := r.Scan(&e.ID, &e.Fingerprint, &e.Tool, &e.RuleID, &st, &sev, &e.SeverityOverridden, &e.LastSeenScanID)
+		err := r.Scan(&e.ID, &e.Fingerprint, &e.Tool, &e.RuleID, &e.FilePath, &st, &sev, &e.SeverityOverridden, &e.LastSeenScanID)
 		e.Status, e.Severity = issuestate.Status(st), severity.Severity(sev)
 		return e, err
 	})

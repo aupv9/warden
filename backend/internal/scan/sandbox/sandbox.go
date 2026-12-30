@@ -82,6 +82,11 @@ var trivyArtifacts = map[string]ArtifactSpec{
 	ArtifactSPDX:      {File: "sbom.spdx.json", MaxBytes: 64 << 20},
 }
 
+// OpengrepMaxTargetBytes is the size of the largest file Opengrep scans (its
+// default). It leaves larger ones out without reporting them, so
+// the orchestrator counts them (scan.coverage).
+const OpengrepMaxTargetBytes = 1_000_000
+
 // Tools is the fixed scanner set. Uploaded code can't configure its own scan: every
 // config path is explicit, and scanners don't read config or ignore files
 // from the scanned directory.

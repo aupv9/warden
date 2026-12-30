@@ -5,6 +5,7 @@ package store_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aupv9/warden/backend/internal/db"
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 	"github.com/aupv9/warden/backend/internal/ids"
@@ -124,5 +126,78 @@ func TestGateBlockingNewFollowsProcessing(t *testing.T) {
 	if _, listed := titles[injected]; !listed || len(g2.BlockingNew) != 2 || slices.Contains(g2.BlockingNew, injected) ||
 		slices.Contains(g2.BlockingNew, known) {
 		t.Fatalf("%+v", g2)
+	}
+}
+
+// Coverage goes through the database to the API as it was recorded, and the
+// gate tells a scan whose scanner failed from a clean one.
+func TestCoverageAndIncompleteGateThroughTheAPI(t *testing.T) {
+	w := newHTTPWorld(t)
+	f := w.org("COV")
+	tok := w.newToken("COVowner", f.id, f.project, "scan:write").Secret
+	rep := &coverage.Report{Files: 42, RuleErrors: 2,
+		Languages: []coverage.Language{{Name: "java", Files: 40, Rules: 0}, {Name: "typescript (not scanned)", Files: 1, Rules: 0}},
+		Skipped: []coverage.Skip{{Tool: "", Reason: coverage.ExcludedDir, Count: 7, Examples: []string{"node_modules/<b>é.js"}},
+			{Tool: "opengrep", Reason: coverage.Timeout, Count: 1, Examples: []string{}}}}
+	scan := func(status string, c *coverage.Report, runs map[string]sandbox.ToolStatus) uuid.UUID {
+		t.Helper()
+		id := must(w.svc.CreateScan(ctx, w.actor("COVdev", f.id), f.project,
+			service.CreateScanInput{FileName: "s.zip", FileSize: 10, SHA256: strings.Repeat("a", 64)})).Scan.ID
+		ownerExec(t, f.id, `UPDATE scan SET status = 'running', tools = '{opengrep,trivy}' WHERE id = $1`, id)
+		var trs []sandbox.ToolRun
+		for tool, st := range runs {
+			trs = append(trs, sandbox.ToolRun{Tool: tool, Status: st})
+			ownerExec(t, f.id, `INSERT INTO scan_tool_run (id, org_id, scan_id, tool, tool_version, image_digest, status) VALUES ($1, $2, $3, $4, '1', 'x', $5)`,
+				ids.New(), f.id, id, tool, string(st))
+		}
+		if err := db.WithOrg(ctx, w.pool, f.id, func(tx pgx.Tx) error {
+			_, err := results.Process(ctx, tx, results.Input{OrgID: f.id, ProjectID: f.project, ScanID: id, Status: status,
+				Runs: trs, GuardRatio: 0.5, Now: time.Now().UTC(), Coverage: c})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	get := func(path string, into any) {
+		t.Helper()
+		r := w.call("GET", "/orgs/"+f.id.String()+"/scans/"+path, tok, nil)
+		w.expect(r, 200, "")
+		if err := json.Unmarshal(r.Data, into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ok := scan("completed", rep, map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded, "trivy": sandbox.Succeeded})
+	partial := scan("partial", nil, map[string]sandbox.ToolStatus{"opengrep": sandbox.Timeout, "trivy": sandbox.Succeeded})
+
+	var s struct {
+		Coverage json.RawMessage `json:"coverage"`
+	}
+	get(ok.String(), &s)
+	var got, want any
+	raw, _ := json.Marshal(rep)
+	_ = json.Unmarshal(raw, &want)
+	if err := json.Unmarshal(s.Coverage, &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %s\nwant %s", s.Coverage, raw)
+	}
+	get(partial.String(), &s)
+	if string(s.Coverage) != "null" {
+		t.Fatalf("%s", s.Coverage)
+	}
+
+	type gate struct {
+		Pass            bool     `json:"pass"`
+		Complete        bool     `json:"complete"`
+		IncompleteTools []string `json:"incomplete_tools"`
+	}
+	for path, want := range map[string]gate{
+		ok.String() + "/gate":                               {Pass: true, Complete: true, IncompleteTools: []string{}},
+		partial.String() + "/gate":                          {IncompleteTools: []string{"opengrep"}},
+		partial.String() + "/gate?fail_on_incomplete=false": {Pass: true, IncompleteTools: []string{"opengrep"}},
+	} {
+		var g gate
+		if get(path, &g); !reflect.DeepEqual(g, want) {
+			t.Errorf("%s: %+v", path, g)
+		}
 	}
 }
