@@ -286,7 +286,8 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-// Input made to be slow takes about as long as any other of its size.
+// Input made to be slow takes about as long as any other of its size: under half
+// a second here, where anything quadratic in a megabyte takes many minutes.
 func TestHostileTime(t *testing.T) {
 	n := int(maxFileBytes) - 10
 	fill := func(s string) string { return strings.Repeat(s, n/len(s)) }
@@ -302,7 +303,7 @@ func TestHostileTime(t *testing.T) {
 			nil, npm("lodash"), pypi("requests"), gomod("a.b/c"))
 		d := time.Since(start)
 		t.Log(name, d)
-		if d > 5*time.Second {
+		if d > raceFactor*5*time.Second {
 			t.Errorf("%s: %s", name, d)
 		}
 	}
