@@ -12,6 +12,7 @@ func (h handlers) v04Routes(o *gin.RouterGroup) {
 	o.GET("/components/usage", h.componentUsage)
 	o.GET("/projects/:project_id/components", h.projectComponents)
 	o.GET("/projects/:project_id/targets", h.projectTargets)
+	o.GET("/projects/:project_id/upgrades", h.projectUpgrades)
 }
 
 func componentFilter(c *gin.Context) service.ComponentFilter {

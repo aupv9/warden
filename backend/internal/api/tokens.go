@@ -41,6 +41,7 @@ var tokenRoutes = map[string][]string{
 	// The project's own inventory and targets; the org-wide component search
 	// spans projects, so no token may call it.
 	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/components": {service.ScopeIssuesRead},
+	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/upgrades":   {service.ScopeIssuesRead},
 	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/targets":    {service.ScopeIssuesRead},
 }
 

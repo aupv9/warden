@@ -148,6 +148,12 @@ func issueWhere(a *args, q service.IssueQuery) string {
 		// them have an '(import) …' target (issue_external_tool/_target).
 		w = append(w, `i.tool = `+a.add(service.ToolExternal))
 	}
+	if q.Dependency != "" {
+		w = append(w, `i.dependency = `+a.add(q.Dependency))
+	}
+	if q.Reachability != "" {
+		w = append(w, `i.reachability = `+a.add(q.Reachability))
+	}
 	if q.Target != "" {
 		w = append(w, `i.target = `+a.add(q.Target))
 	}

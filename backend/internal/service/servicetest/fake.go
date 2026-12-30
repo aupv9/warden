@@ -73,6 +73,8 @@ type IssueRow struct {
 	// ExternalTool: imported issues (Tool external) only.
 	ExternalTool *string
 	Confidence   *string
+	// Dependency and Reachability, "" for none.
+	Dependency, Reachability string
 }
 
 type eventRow struct {
@@ -158,6 +160,8 @@ type Fake struct {
 	AuditBadID int64
 	// Now is the fake database clock.
 	Now time.Time
+	// upgrades is what ProjectUpgrades returns (upgrades.go).
+	upgrades map[uuid.UUID][]service.UpgradeGroup
 }
 
 func New() *Fake {
@@ -821,6 +825,12 @@ func (f *Fake) summary(id uuid.UUID, now time.Time) service.IssueSummary {
 	out := service.IssueSummary{ID: id, Key: f.st.Projects[i.ProjectID].Key + "-" + itoa(i.Number), ProjectID: i.ProjectID,
 		Title: i.Title, Severity: i.Severity, Status: i.Status, Tool: i.Tool, RuleID: i.RuleID, FilePath: i.FilePath,
 		Assignee: f.refp(i.AssigneeID), UpdatedAt: service.Time(i.UpdatedAt), Target: i.Target, ExternalTool: i.ExternalTool, Confidence: i.Confidence}
+	if i.Dependency != "" {
+		out.Dependency = &i.Dependency
+	}
+	if i.Reachability != "" {
+		out.Reachability = &i.Reachability
+	}
 	in := f.intel(i.CVE)
 	out.KEV, out.EPSS = in.KEVAdded != nil, in.EPSS
 	if i.DueAt != nil {
@@ -851,6 +861,7 @@ func (f *Fake) match(q service.IssueQuery, id uuid.UUID, i IssueRow) bool {
 		q.PastSLA && (i.DueAt == nil || !i.DueAt.Before(q.Now) || !active(i.Status)),
 		q.KeyProject != "" && (f.st.Projects[i.ProjectID].Key != q.KeyProject || i.Number != q.KeyNumber),
 		!f.matchIntel(q, i),
+		!matchDependency(q, i),
 		!matchCompliance(q, i),
 		q.Text != "" && !strings.Contains(strings.ToLower(i.Title+" "+i.RuleID), strings.ToLower(q.Text)):
 		return false

@@ -135,7 +135,7 @@ func (r *Repo) Metrics(ctx context.Context, q service.MetricsQuery) (service.Met
 	return d, mapErr(err)
 }
 
-func (r *Repo) IssueTotals(ctx context.Context, q service.TotalsQuery) (service.IssueTotals, error) {
+func (r *Repo) IssueTotals(ctx context.Context, q service.IssueQuery) (service.IssueTotals, error) {
 	var a args
 	sql := `SELECT count(*)::int,
 			count(*) FILTER (WHERE i.assignee_id = ` + a.add(q.Vis.UserID) + `)::int,
@@ -144,8 +144,7 @@ func (r *Repo) IssueTotals(ctx context.Context, q service.TotalsQuery) (service.
 			count(*) FILTER (WHERE ` + kevExists + `)::int,
 			count(*) FILTER (WHERE i.tool = 'trivy' AND ` + licenseRule + `)::int,
 			count(*) FILTER (WHERE i.tool = 'trivy' AND ` + maliciousRule + `)::int
-		FROM issue i JOIN project p ON p.id = i.project_id
-		WHERE ` + metricsScope(&a, q.Vis, q.ProjectID) + ` AND i.status IN ` + activeStatuses
+		FROM issue i JOIN project p ON p.id = i.project_id` + issueWhere(&a, q)
 	var t service.IssueTotals
 	err := r.tx.QueryRow(ctx, sql, a...).Scan(&t.Active, &t.Mine, &t.PastSLA, &t.Secrets, &t.KEV, &t.Licenses, &t.Malicious)
 	return t, mapErr(err)

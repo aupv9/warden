@@ -163,7 +163,7 @@ func TestRepoMetrics(t *testing.T) {
 		}
 	}
 	all := service.Visibility{OrgID: org, UserID: user, All: true}
-	if tot, err := r.IssueTotals(ctx, service.TotalsQuery{Vis: all, Now: now}); err != nil || tot != (service.IssueTotals{Active: 5, Mine: 1, PastSLA: 2, Secrets: 3, KEV: 1, Licenses: 2, Malicious: 1}) {
+	if tot, err := r.IssueTotals(ctx, service.IssueQuery{Vis: all, Now: now}); err != nil || tot != (service.IssueTotals{Active: 5, Mine: 1, PastSLA: 2, Secrets: 3, KEV: 1, Licenses: 2, Malicious: 1}) {
 		t.Fatal(tot, err)
 	}
 	if q := tx.sqls[len(tx.sqls)-1]; !strings.Contains(q, "p.archived_at IS NULL") || strings.Contains(q, "project_member vm") {
@@ -182,7 +182,7 @@ func TestRepoMetrics(t *testing.T) {
 		}
 	}
 	bad, _ := repoWith(failing)
-	if _, err := bad.IssueTotals(ctx, service.TotalsQuery{Vis: v, Now: now}); !errors.Is(err, errDB) {
+	if _, err := bad.IssueTotals(ctx, service.IssueQuery{Vis: v, Now: now}); !errors.Is(err, errDB) {
 		t.Fatal(err)
 	}
 }

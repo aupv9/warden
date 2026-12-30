@@ -121,7 +121,7 @@ func TestIssueIntelReadPath(t *testing.T) {
 		t.Fatalf("%+v", iss)
 	}
 
-	tot := must(w.svc.IssueTotals(ctx, lead, ""))
+	tot := must(w.svc.IssueTotals(ctx, lead, service.IssueFilter{}))
 	if tot.KEV != 2 || tot.Licenses != 1 || tot.Active != 7 {
 		t.Fatalf("%+v", tot)
 	}

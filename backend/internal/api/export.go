@@ -32,6 +32,7 @@ func issueFilter(c *gin.Context) service.IssueFilter {
 		Assignee: c.Query("assignee"), Tool: c.Query("tool"), PastSLA: c.Query("past_sla"), Q: c.Query("q"),
 		Kind: c.Query("kind"), KEV: c.Query("kev"), EPSSMin: c.Query("epss_min"), Source: c.Query("source"), Target: c.Query("target"),
 		Confidence: c.QueryArray("confidence"), OWASP: c.Query("owasp"),
+		Dependency: c.Query("dependency"), Reachability: c.Query("reachability"),
 		ExternalTool: c.Query("external_tool"), Sort: c.Query("sort"), PageParams: page(c),
 	}
 }

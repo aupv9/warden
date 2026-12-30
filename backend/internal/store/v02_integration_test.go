@@ -525,11 +525,11 @@ func TestMetricsOnSeededHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tot := must(w.svc.IssueTotals(ctx, w.actor("METlead", f.id), ""))
+	tot := must(w.svc.IssueTotals(ctx, w.actor("METlead", f.id), service.IssueFilter{}))
 	if tot.Active != 3 || tot.PastSLA != 1 || tot.Mine != 0 || tot.Secrets != 0 {
 		t.Fatalf("%+v", tot)
 	}
-	if tot := must(w.svc.IssueTotals(ctx, w.actor("METdev", f.id), f.project.String())); tot.Active != 2 {
+	if tot := must(w.svc.IssueTotals(ctx, w.actor("METdev", f.id), service.IssueFilter{ProjectID: f.project.String()})); tot.Active != 2 {
 		t.Fatalf("%+v", tot)
 	}
 }

@@ -108,6 +108,9 @@ type Package struct {
 	PURL string
 	// Licenses are the License values of the package's licenses, deduplicated.
 	Licenses []string
+	// Standalone: the lockfile says no other package depends on this one, so
+	// only the project's own code can use it. False when it doesn't say.
+	Standalone bool
 	// FilePath is as in License: set by the caller.
 	FilePath string
 }
@@ -119,6 +122,9 @@ type Report struct {
 	Licenses []License
 	// Packages has one entry per (target, ecosystem, name, version).
 	Packages []Package
+
+	// graphs is each target's dependency graph, for Annotate.
+	graphs map[string]*graph
 }
 
 // The subset of Trivy's schema that is read. A field of the wrong type fails
@@ -134,12 +140,14 @@ type document struct {
 		Class    string `json:"Class"`
 		Type     string `json:"Type"`
 		Packages []struct {
+			ID         string `json:"ID"`
 			Name       string `json:"Name"`
 			Version    string `json:"Version"`
 			Identifier struct {
 				PURL string `json:"PURL"`
 			} `json:"Identifier"`
 			Relationship string   `json:"Relationship"`
+			DependsOn    []string `json:"DependsOn"`
 			Licenses     []string `json:"Licenses"`
 		} `json:"Packages"`
 		Licenses []struct {
@@ -184,9 +192,12 @@ func Parse(r io.Reader) (*Report, error) {
 
 	// Trivy classifies each license name once; the packages refer to names.
 	categories := map[string]licensepolicy.Category{}
-	packages := 0
+	packages, edges := 0, 0
 	for _, res := range doc.Results {
 		packages += len(res.Packages)
+		for _, p := range res.Packages {
+			edges += len(p.DependsOn)
+		}
 		for _, l := range res.Licenses {
 			if _, ok := categories[l.Name]; !ok && len(l.Name) <= MaxLicenseName {
 				categories[l.Name] = licensepolicy.ParseCategory(l.Category)
@@ -197,7 +208,7 @@ func Parse(r io.Reader) (*Report, error) {
 		return nil, reportErr("more than %d packages", MaxPackages)
 	}
 
-	out := &Report{}
+	out := &Report{graphs: map[string]*graph{}}
 	if m := doc.Metadata.OS; m != nil && osFamily.MatchString(m.Family) {
 		out.OSFamily = m.Family
 	}
@@ -205,11 +216,19 @@ func Parse(r io.Reader) (*Report, error) {
 	type pkgKey struct{ target, eco, name, version string }
 	seen := map[key]bool{}
 	pkgIndex := map[pkgKey]int{}
+	inGraph := map[*graph][]int{} // the packages of lockfiles that list dependencies
 	for _, res := range doc.Results {
 		if res.Class != ClassOSPackages && res.Class != ClassLangPackages {
 			continue
 		}
 		target := clean(res.Target, MaxTarget)
+		// Dependency context only ranks issues, so an absurd graph costs the
+		// chains, never the report.
+		g := out.graphs[target]
+		if g == nil && res.Class == ClassLangPackages {
+			g = newGraph(edges <= maxEdges)
+			out.graphs[target] = g
+		}
 		for _, p := range res.Packages {
 			if len(p.Licenses) > MaxLicensesPerPackage {
 				return nil, reportErr("a package declares more than %d licenses", MaxLicensesPerPackage)
@@ -219,6 +238,9 @@ func Parse(r io.Reader) (*Report, error) {
 				continue
 			}
 			version := clean(p.Version, MaxPkgVersion)
+			if g != nil {
+				g.add(p.ID, name, version, p.Relationship, p.DependsOn)
+			}
 			pi := -1
 			if p.Relationship != "root" && p.Relationship != "workspace" {
 				pu := ""
@@ -233,6 +255,9 @@ func Parse(r io.Reader) (*Report, error) {
 					pkgIndex[pk] = pi
 					out.Packages = append(out.Packages, Package{Target: target, Class: res.Class, Ecosystem: eco,
 						Name: name, MatchName: pk.name, Version: version, MatchVersion: ecosystem.MatchVersion(eco, version), PURL: pu})
+					if g != nil && slices.Contains(listsDependencies, res.Type) {
+						inGraph[g] = append(inGraph[g], pi)
+					}
 				}
 			}
 			for _, declared := range p.Licenses {
@@ -255,6 +280,13 @@ func Parse(r io.Reader) (*Report, error) {
 				seen[k] = true
 				out.Licenses = append(out.Licenses, l)
 			}
+		}
+	}
+	for g, pkgs := range inGraph {
+		needed := g.needed()
+		for _, pi := range pkgs {
+			p := &out.Packages[pi]
+			p.Standalone = g.chains && !needed[nameVersion{p.Name, p.Version}]
 		}
 	}
 	return out, nil

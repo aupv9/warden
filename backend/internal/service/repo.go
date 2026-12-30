@@ -137,6 +137,9 @@ type IssueQuery struct {
 	// OWASP: an OWASP Top 10 2021 category id; compliance.EffectiveCWEs says
 	// which CWEs an issue counts under.
 	OWASP string
+	// Dependency and Reachability: vulnerable packages with this value.
+	Dependency   string
+	Reachability string
 	// Text search (title, rule_id, file_path), or an issue key.
 	Text       string
 	KeyProject string
@@ -310,6 +313,7 @@ type Repo interface {
 	SignInRepo
 	LicensePolicyRepo // licenses.go
 	ComponentRepo     // components.go (v0.4)
+	UpgradeRepo       // upgrades.go (v0.8)
 	WebhookRepo       // webhooks.go (v0.4 wave 2)
 	ScanRuleRepo      // scanrules.go (v0.6)
 	RegistryRepo      // registries.go (v0.7 wave 2)

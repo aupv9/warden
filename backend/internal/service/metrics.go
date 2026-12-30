@@ -14,7 +14,8 @@ import (
 // MetricsRepo: aggregates over issue and issue_event, restricted to visible projects.
 type MetricsRepo interface {
 	Metrics(ctx context.Context, q MetricsQuery) (MetricsData, error)
-	IssueTotals(ctx context.Context, q TotalsQuery) (IssueTotals, error)
+	// IssueTotals counts the issues that q matches; its order and page don't count.
+	IssueTotals(ctx context.Context, q IssueQuery) (IssueTotals, error)
 }
 
 // MetricsQuery covers the UTC days [Start, Now].
@@ -72,12 +73,6 @@ type Metrics struct {
 	SLA        SLAStats      `json:"sla"`
 	NewByDay   []DayCount    `json:"new_by_day"`
 	FixedByDay []DayCount    `json:"fixed_by_day"`
-}
-
-type TotalsQuery struct {
-	Vis       Visibility
-	ProjectID *uuid.UUID
-	Now       time.Time
 }
 
 type IssueTotals struct {
@@ -254,18 +249,19 @@ func addCounts(a, b SeverityCounts) SeverityCounts {
 }
 
 // IssueTotals counts for the saved views: active, assigned to the caller,
-// past SLA, and active secrets (Gitleaks).
-func (s *Service) IssueTotals(ctx context.Context, a *Actor, projectID string) (IssueTotals, error) {
-	project, err := optionalProject(projectID)
-	if err != nil {
-		return IssueTotals{}, err
-	}
+// past SLA, and active secrets (Gitleaks). The filter is the issue list's, so
+// that the counts agree with it.
+func (s *Service) IssueTotals(ctx context.Context, a *Actor, f IssueFilter) (IssueTotals, error) {
 	var out IssueTotals
-	err = s.inOrg(ctx, a, func(r Repo) error {
-		if err := scope(ctx, r, a, project, rbac.ViewResults); err != nil {
+	err := s.inOrg(ctx, a, func(r Repo) error {
+		q, err := s.issueQuery(a, f) // here: inOrg loads what a can see
+		if err != nil {
 			return err
 		}
-		out, err = r.IssueTotals(ctx, TotalsQuery{Vis: a.vis(), ProjectID: project, Now: s.now()})
+		if err := scope(ctx, r, a, q.ProjectID, rbac.ViewResults); err != nil {
+			return err
+		}
+		out, err = r.IssueTotals(ctx, q)
 		return err
 	})
 	return out, err

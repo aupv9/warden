@@ -214,7 +214,7 @@ func TestIssueIntelFieldsAndEPSSSort(t *testing.T) {
 
 func TestIssueTotalsKEVAndLicenses(t *testing.T) {
 	w := newIntelWorld(t)
-	tot, err := w.s.IssueTotals(context.Background(), w.actor(), "")
+	tot, err := w.s.IssueTotals(context.Background(), w.actor(), service.IssueFilter{})
 	if err != nil || tot.KEV != 2 || tot.Licenses != 1 || tot.Active != 7 {
 		t.Fatalf("%+v %v", tot, err)
 	}

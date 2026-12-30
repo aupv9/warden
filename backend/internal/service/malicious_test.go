@@ -35,7 +35,7 @@ func TestIssueKindMalicious(t *testing.T) {
 	if _, err := x.s.Issues(ctx, x.actor(), service.IssueFilter{Kind: "malware"}); status(err) != http.StatusUnprocessableEntity {
 		t.Fatal(err)
 	}
-	tot, err := x.s.IssueTotals(ctx, x.actor(), "")
+	tot, err := x.s.IssueTotals(ctx, x.actor(), service.IssueFilter{})
 	if err != nil || tot.Malicious != 1 || tot.Licenses != 1 || tot.Active != 4 {
 		t.Fatalf("%+v %v", tot, err)
 	}
