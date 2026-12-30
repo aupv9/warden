@@ -1,8 +1,10 @@
 import type { QueryParams } from "../api/client";
 import { ISSUE_STATUSES, SEVERITIES, TOOLS } from "../api/types";
-import type { IssueSort, IssueStatus, ScannerTool, Severity } from "../api/types";
+import type { Confidence, DependencyKind, IssueSort, IssueStatus, Reachability, ScannerTool, Severity } from "../api/types";
 import { importToolLabel, isImportTool } from "./imports";
 import { formatEpss, isImageTarget } from "./intel";
+import { isOwaspId, owaspLabel } from "./owasp";
+import { CONFIDENCE_LABELS, CONFIDENCES, DEPENDENCIES, DEPENDENCY_LABELS, REACHABILITIES, REACHABILITY_LABELS } from "./quality";
 
 // Issue list filters live in the URL (shareable, back button works). The URL is untrusted
 // input: every value is checked against the contract's enums before it reaches the API.
@@ -39,6 +41,14 @@ export interface IssueFilters {
   target: string;
   /** v0.8: issues imported from this tool (an ImportTool; "" = any). Implies tool external. */
   externalTool: string;
+  /** v0.8 wave 2: the rule's confidence; empty = any, issues whose rule states none included. */
+  confidence: Confidence[];
+  /** v0.8 wave 2: one OWASP Top 10 2021 category id ("A03:2021"; "" = any). */
+  owasp: string;
+  /** v0.8 wave 2: whether the project asks for the vulnerable package itself. */
+  dependency: DependencyKind | "";
+  /** v0.8 wave 2: whether the project's code imports the vulnerable package. */
+  reachability: Reachability | "";
 }
 
 export const DEFAULT_FILTERS: IssueFilters = {
@@ -56,6 +66,10 @@ export const DEFAULT_FILTERS: IssueFilters = {
   source: "",
   target: "",
   externalTool: "",
+  confidence: [],
+  owasp: "",
+  dependency: "",
+  reachability: "",
 };
 
 export const SORTS: IssueSort[] = ["due_at", "-severity", "-updated_at", "-epss"];
@@ -84,6 +98,8 @@ export function parseIssueFilters(sp: URLSearchParams): IssueFilters {
   const severities = new Set(sp.getAll("severity"));
   const target = sp.get("target") ?? "";
   const externalTool = sp.get("external_tool") ?? "";
+  const confidences = new Set(sp.getAll("confidence"));
+  const owasp = sp.get("owasp");
   return {
     q: (sp.get("q") ?? "").trim().slice(0, MAX_Q),
     project: UUID_RE.test(project) ? project : "",
@@ -101,6 +117,10 @@ export function parseIssueFilters(sp: URLSearchParams): IssueFilters {
     source: oneOf(sp.get("source"), ISSUE_SOURCES) ?? "",
     target: isImageTarget(target) ? target : "",
     externalTool: isImportTool(externalTool) ? externalTool : "",
+    confidence: CONFIDENCES.filter((c) => confidences.has(c)),
+    owasp: isOwaspId(owasp) ? owasp : "",
+    dependency: oneOf(sp.get("dependency"), DEPENDENCIES) ?? "",
+    reachability: oneOf(sp.get("reachability"), REACHABILITIES) ?? "",
   };
 }
 
@@ -120,6 +140,10 @@ export function issueFiltersToSearch(f: IssueFilters): URLSearchParams {
   if (f.source) sp.set("source", f.source);
   if (f.target) sp.set("target", f.target);
   if (f.externalTool) sp.set("external_tool", f.externalTool);
+  for (const c of f.confidence) sp.append("confidence", c);
+  if (f.owasp) sp.set("owasp", f.owasp);
+  if (f.dependency) sp.set("dependency", f.dependency);
+  if (f.reachability) sp.set("reachability", f.reachability);
   if (f.sort !== DEFAULT_FILTERS.sort) sp.set("sort", f.sort);
   return sp;
 }
@@ -139,6 +163,10 @@ export type IssueFilterQuery = {
   source: IssueSourceFilter | undefined;
   target: string | undefined;
   external_tool: string | undefined;
+  confidence: Confidence[] | undefined;
+  owasp: string | undefined;
+  dependency: DependencyKind | undefined;
+  reachability: Reachability | undefined;
   q: string | undefined;
   sort: IssueSort | undefined;
 };
@@ -164,8 +192,22 @@ export function issueFilterQuery(f: IssueFilters, fixedProject?: string): IssueF
     source: f.source || undefined,
     target: f.target || undefined,
     external_tool: f.externalTool || undefined,
+    ...qualityQuery(f),
     q: f.q || undefined,
     sort: f.sort === DEFAULT_FILTERS.sort ? undefined : f.sort,
+  };
+}
+
+/** v0.8 wave 2: the filters that narrow every saved view instead of being part of one: they are
+ *  kept when the view changes, and GET /issues/counts takes them too, so a view's count is the
+ *  number of issues it opens. */
+export type QualityQuery = Pick<IssueFilterQuery, "confidence" | "owasp" | "dependency" | "reachability">;
+export function qualityQuery(f: IssueFilters): QualityQuery {
+  return {
+    confidence: f.confidence.length ? f.confidence : undefined,
+    owasp: f.owasp || undefined,
+    dependency: f.dependency || undefined,
+    reachability: f.reachability || undefined,
   };
 }
 
@@ -217,6 +259,11 @@ export function toggleSeverity(f: IssueFilters, s: Severity): IssueFilters {
   return { ...f, severity: SEVERITIES.filter((x) => next.has(x)) };
 }
 
+export function toggleConfidence(f: IssueFilters, c: Confidence): IssueFilters {
+  const next = f.confidence.includes(c) ? f.confidence.filter((x) => x !== c) : [...f.confidence, c];
+  return { ...f, confidence: CONFIDENCES.filter((x) => next.includes(x)) };
+}
+
 const STATUS_WORDS: Record<string, string> = {
   active: "Active",
   all: "All statuses",
@@ -251,6 +298,10 @@ export function describeFilters(f: IssueFilters, names: { project?: string; assi
   if (f.source) words.push(SOURCE_LABELS[f.source]);
   if (f.target) words.push(`Image ${f.target}`);
   if (f.externalTool) words.push(`Imported from ${importToolLabel(f.externalTool)}`);
+  for (const c of f.confidence) words.push(`${CONFIDENCE_LABELS[c]} confidence`);
+  if (f.owasp) words.push(owaspLabel(f.owasp));
+  if (f.dependency) words.push(`${DEPENDENCY_LABELS[f.dependency]} dependencies`);
+  if (f.reachability) words.push(REACHABILITY_LABELS[f.reachability]);
   if (f.assignee) words.push(names.assignee ?? "One assignee");
   if (names.project) words.push(names.project);
   if (f.q) words.push(`“${f.q}”`);
@@ -285,9 +336,11 @@ const VIEW_PRESETS: Record<SavedView, Partial<IssueFilters>> = {
   licenses: { kind: "license" },
 };
 
-/** The filters for a saved view. The search text, sort and project scope are kept. */
+/** The filters for a saved view. The search text, sort and project scope are kept, and (v0.8 wave
+ *  2) so are confidence, OWASP category, dependency and reachability. */
 export function applyView(f: IssueFilters, view: SavedView): IssueFilters {
-  return { ...DEFAULT_FILTERS, q: f.q, sort: f.sort, project: f.project, ...VIEW_PRESETS[view] };
+  const { confidence, owasp, dependency, reachability } = f;
+  return { ...DEFAULT_FILTERS, q: f.q, sort: f.sort, project: f.project, confidence, owasp, dependency, reachability, ...VIEW_PRESETS[view] };
 }
 
 /** The saved view these filters are exactly, or null for a custom set of filters. */

@@ -10,9 +10,11 @@ import type {
   AssignRule,
   ComponentSummary,
   ComponentUsage,
+  ComplianceStandard,
   CreateScanBody,
   CreateTokenBody,
   ExceptionRequest,
+  Gate,
   Issue,
   IssueStatus,
   LicensePolicy,
@@ -29,13 +31,16 @@ import type {
   ScanRule,
   ScanRuleTool,
   ScanRuleVersion,
+  Severity,
   SeverityCounts,
   UpdatePolicyBody,
   Webhook,
   WebhookDelivery,
 } from "../types";
 import * as db from "./fixtures";
+import { COMPLIANCE_STANDARDS, complianceOf, owaspOf, upgradesOf } from "./quality";
 import { fakeTest, parseRule } from "./rules";
+import { isOwaspId } from "../../lib/owasp";
 import { IMPORT_TARGET_PREFIX, IMPORT_TOOL_RE } from "../../lib/imports";
 
 const LATENCY = import.meta.env.MODE === "test" ? 0 : 250;
@@ -101,6 +106,7 @@ function issueView(i: Issue): Issue {
   if (i.status === "false_positive") t.push("open");
   return {
     ...i,
+    owasp: owaspOf(i),
     allowed_transitions: t,
     can_assign: true,
     can_request_exception: ACTIVE.includes(i.status) && !i.pending_exception_id,
@@ -175,6 +181,8 @@ function advance(s: Scan): Scan {
         : s.kind === "image" && s.file_name.includes("invalid")
           ? "IMAGE_INVALID"
           : null;
+    // v0.8 wave 2: what a finished scan of source code looked at.
+    if (!reject && s.kind === "source") s.coverage = db.sourceCoverage(s.tools);
     if (reject) {
       s.status = "failed";
       s.error_code = reject;
@@ -765,7 +773,9 @@ const routes: [string, RegExp, Handler][] = [
     new RegExp(`^${O}/issues/counts$`),
     (m, url) => {
       const pid = url.searchParams.get("project_id");
-      const active = db.issues.filter((i) => ACTIVE.includes(i.status) && inOrg(m[1]!, i.project_id) && (!pid || i.project_id === pid));
+      const active = db.issues.filter(
+        (i) => ACTIVE.includes(i.status) && inOrg(m[1]!, i.project_id) && (!pid || i.project_id === pid) && qualityFilter(url.searchParams)(i),
+      );
       return {
         active: active.length,
         mine: active.filter((i) => i.assignee?.id === db.me.id).length,
@@ -775,6 +785,64 @@ const routes: [string, RegExp, Handler][] = [
         licenses: active.filter((i) => i.tool === "trivy" && i.rule_id.startsWith("license:")).length,
         malicious: active.filter((i) => i.tool === "trivy" && i.rule_id.startsWith("malicious:")).length,
       };
+    },
+  ],
+  // ---- v0.8 wave 2: compliance, upgrades and the gate's completeness ----
+  [
+    "GET",
+    new RegExp(`^${O}/compliance$`),
+    (m, url) => {
+      const standard = url.searchParams.get("standard");
+      if (!standard || !COMPLIANCE_STANDARDS.includes(standard)) throw new Fail(422, "VALIDATION_FAILED", { standard: "owasp-2021, cwe-top25 or pci-dss-4" });
+      const pid = url.searchParams.get("project_id");
+      if (pid) orgProject(m[1]!, pid);
+      return complianceOf(
+        standard as ComplianceStandard,
+        db.issues.filter((i) => ACTIVE.includes(i.status) && inOrg(m[1]!, i.project_id) && (!pid || i.project_id === pid)),
+      );
+    },
+  ],
+  [
+    "GET",
+    new RegExp(`^${O}/projects/([^/]+)/upgrades$`),
+    (m) => {
+      const p = orgProject(m[1]!, m[2]!);
+      return { items: upgradesOf(db.issues.filter((i) => i.project_id === p.id && ACTIVE.includes(i.status) && i.tool === "trivy" && kindOf(i.rule_id) === "vulnerability")) };
+    },
+  ],
+  [
+    "GET",
+    new RegExp(`^${O}/scans/([^/]+)/gate$`),
+    (m, url) => {
+      const s = db.scans.find((x) => x.id === m[2]);
+      if (!s) throw NOT_FOUND();
+      advance(s);
+      const failOn = (url.searchParams.get("fail_on") ?? "high") as Severity;
+      if (!SEVERITIES.includes(failOn) || failOn === "info") throw new Fail(422, "VALIDATION_FAILED", { fail_on: "critical, high, medium or low" });
+      const failOnIncomplete = url.searchParams.get("fail_on_incomplete") ?? "true";
+      if (!["true", "false"].includes(failOnIncomplete)) throw new Fail(422, "VALIDATION_FAILED", { fail_on_incomplete: "true or false" });
+      const failOnKev = url.searchParams.get("fail_on_kev") === "true";
+      const active = db.issues.filter((i) => i.project_id === s.project_id && i.target === s.target && ACTIVE.includes(i.status));
+      const blocking = active.filter((i) => SEVERITIES.indexOf(i.severity) <= SEVERITIES.indexOf(failOn) || (failOnKev && i.kev));
+      const finished = !["pending_upload", "queued", "running"].includes(s.status);
+      const incomplete = s.tools.filter((t) => s.tool_runs?.find((r) => r.tool === t)?.status !== "succeeded");
+      const complete = incomplete.length === 0;
+      const gate: Gate = {
+        scan_id: s.id,
+        status: s.status,
+        finished,
+        fail_on: failOn,
+        pass: finished && ["completed", "partial"].includes(s.status) && blocking.length === 0 && (complete || failOnIncomplete === "false"),
+        counts: counts(active),
+        blocking: blocking.slice(0, 100).map(summary),
+        fail_on_kev: failOnKev,
+        kev: active.filter((i) => i.kev).length,
+        blocking_new: [],
+        complete,
+        incomplete_tools: incomplete,
+        fail_on_incomplete: failOnIncomplete === "true",
+      };
+      return gate;
     },
   ],
   // ---- v0.3 license policy (any member reads, security lead writes) and vulnerability data ----
@@ -1591,6 +1659,7 @@ const routes: [string, RegExp, Handler][] = [
         org_rules: kind === "image" ? [] : orgRulesFor(p, tools),
         pulled: false,
         import: null,
+        coverage: null,
         tool_runs: tools.map((tool) => ({ tool, tool_version: "mock", status: "queued", findings_count: null, duration_ms: null, error: null })),
       };
       db.scans.unshift(scan);
@@ -1647,6 +1716,7 @@ const routes: [string, RegExp, Handler][] = [
         org_rules: [],
         pulled: false,
         import: { tool: tool as string, category: category as string, format: format as "sarif" | "gitlab-sast", tool_version: null, results: null, dropped: null, screened: null },
+        coverage: null,
         tool_runs: [{ tool: "external", tool_version: "", status: "queued", findings_count: null, duration_ms: null, error: null }],
       };
       db.scans.unshift(scan);
@@ -1700,6 +1770,7 @@ const routes: [string, RegExp, Handler][] = [
         org_rules: [],
         pulled: true,
         import: null,
+        coverage: null,
         tool_runs: tools.map((tool) => ({ tool, tool_version: "mock", status: "queued", findings_count: null, duration_ms: null, error: null })),
       };
       const outcome = pullOutcome(m[1]!, imageRef);
@@ -1944,6 +2015,22 @@ function sourceOf(i: Issue): "code" | "image" | "history" | "import" {
   return "image";
 }
 
+/** v0.8 wave 2: confidence (repeatable, like severity), owasp, dependency and reachability, taken by
+ *  the list, the export and the counts. An unknown value is a 422. */
+function qualityFilter(sp: URLSearchParams): (i: Issue) => boolean {
+  const confidence = sp.getAll("confidence");
+  const [owasp, dependency, reachability] = [sp.get("owasp"), sp.get("dependency"), sp.get("reachability")];
+  if (confidence.some((c) => !["high", "medium", "low"].includes(c))) throw new Fail(422, "VALIDATION_FAILED", { confidence: "high, medium or low" });
+  if (owasp !== null && !isOwaspId(owasp)) throw new Fail(422, "VALIDATION_FAILED", { owasp: "an OWASP Top 10 2021 category id" });
+  if (dependency !== null && !["direct", "indirect"].includes(dependency)) throw new Fail(422, "VALIDATION_FAILED", { dependency: "direct or indirect" });
+  if (reachability !== null && !["imported", "not_imported"].includes(reachability)) throw new Fail(422, "VALIDATION_FAILED", { reachability: "imported or not_imported" });
+  return (i) =>
+    (confidence.length === 0 || (i.confidence !== null && confidence.includes(i.confidence))) &&
+    (owasp === null || owaspOf(i).includes(owasp)) &&
+    (dependency === null || i.dependency === dependency) &&
+    (reachability === null || i.reachability === reachability);
+}
+
 /** GET /issues and (v0.5 wave 2) GET /issues/export.csv: the same filters and order. */
 function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorted: Issue[] } {
   const ext = sp.get("external_tool");
@@ -1953,8 +2040,10 @@ function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorte
   const statuses = sp.getAll("status");
   const want = statuses.length === 0 || statuses.includes("active") ? ACTIVE : (statuses as IssueStatus[]);
   const q = (sp.get("q") ?? "").toLowerCase();
+  const quality = qualityFilter(sp);
   const base = db.issues.filter(
     (i) =>
+      quality(i) &&
       want.includes(i.status) &&
       inOrg(orgId, i.project_id) &&
       (!sp.get("project_id") || i.project_id === sp.get("project_id")) &&
@@ -2054,7 +2143,7 @@ function kindOf(ruleId: string): "license" | "malicious" | "vulnerability" {
 }
 
 function summary(i: Issue) {
-  const { description: _d, remediation: _r, snippet: _s, end_line: _e, cwe: _c, cve: _v, first_seen_scan: _f, last_seen_scan: _l, occurrences: _o, version: _ver, allowed_transitions: _a, can_assign: _ca, can_request_exception: _cr, pending_exception_id: _p, epss_percentile: _ep, kev_added: _ka, kev_ransomware: _kr, commit: _cm, org_rule: _or, image_layer: _il, ...rest } = i;
+  const { description: _d, remediation: _r, snippet: _s, end_line: _e, cwe: _c, cve: _v, first_seen_scan: _f, last_seen_scan: _l, occurrences: _o, version: _ver, allowed_transitions: _a, can_assign: _ca, can_request_exception: _cr, pending_exception_id: _p, epss_percentile: _ep, kev_added: _ka, kev_ransomware: _kr, commit: _cm, org_rule: _or, image_layer: _il, data_flow: _df, dependency_path: _dp, owasp: _ow, ...rest } = i;
   return rest;
 }
 
