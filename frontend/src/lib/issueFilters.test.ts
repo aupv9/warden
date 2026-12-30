@@ -41,6 +41,10 @@ describe("issue filters ↔ URL", () => {
       source: "image",
       target: "ghcr.io/acme/api",
       externalTool: "codeql",
+      confidence: ["high", "low"],
+      owasp: "A03:2021",
+      dependency: "direct",
+      reachability: "not_imported",
     };
     const sp = issueFiltersToSearch(f);
     expect(parseIssueFilters(new URLSearchParams(sp.toString()))).toEqual(f);
@@ -149,9 +153,13 @@ describe("issue filters → API query", () => {
       source: "image",
       target: "ghcr.io/acme/api",
       externalTool: "external.bandit",
+      confidence: ["high", "medium"],
+      owasp: "A06:2021",
+      dependency: "indirect",
+      reachability: "imported",
     });
     expect(buildQuery(q)).toBe(
-      `?project_id=${P1}&status=fixed&severity=critical&severity=high&assignee=me&tool=trivy&past_sla=true&kind=license&kev=true&epss_min=0.5&source=image&target=ghcr.io%2Facme%2Fapi&external_tool=external.bandit&q=aws&sort=-updated_at&limit=50`,
+      `?project_id=${P1}&status=fixed&severity=critical&severity=high&assignee=me&tool=trivy&past_sla=true&kind=license&kev=true&epss_min=0.5&source=image&target=ghcr.io%2Facme%2Fapi&external_tool=external.bandit&confidence=high&confidence=medium&owasp=A06%3A2021&dependency=indirect&reachability=imported&q=aws&sort=-updated_at&limit=50`,
     );
   });
 

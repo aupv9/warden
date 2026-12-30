@@ -133,6 +133,10 @@ type IssueQuery struct {
 	Target string
 	// ExternalTool: imported issues of this tool (Tool is then "external").
 	ExternalTool string
+	Confidences  []string
+	// OWASP: an OWASP Top 10 2021 category id; compliance.EffectiveCWEs says
+	// which CWEs an issue counts under.
+	OWASP string
 	// Dependency and Reachability: vulnerable packages with this value.
 	Dependency   string
 	Reachability string
@@ -301,6 +305,7 @@ type Repo interface {
 	AuditEntries(ctx context.Context, q AuditQuery) ([]AuditEntry, error)
 	AuditRepo  // audit.go (v0.5)
 	ExportRepo // export.go (v0.5)
+	ComplianceRepo
 
 	TokenRepo
 	GateRepo

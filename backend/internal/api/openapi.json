@@ -1456,6 +1456,13 @@
               "type": "string"
             },
             "description": "The packages that bring the vulnerable one in, from the direct dependency to it."
+          },
+          "owasp": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OWASPCategory"
+            },
+            "description": "OWASP Top 10 2021 categories, from the issue's CWEs by OWASP's own lists. A tool that names no CWE implies one: Gitleaks CWE-798 (A07), Trivy vulnerabilities and malicious packages CWE-1035 (A06), Checkov CWE-16 (A05)."
           }
         },
         "required": [
@@ -1505,7 +1512,8 @@
           "dependency",
           "reachability",
           "data_flow",
-          "dependency_path"
+          "dependency_path",
+          "owasp"
         ],
         "additionalProperties": false
       },
@@ -4930,6 +4938,91 @@
         ],
         "additionalProperties": false
       },
+      "OWASPCategory": {
+        "type": "string",
+        "enum": [
+          "A01:2021",
+          "A02:2021",
+          "A03:2021",
+          "A04:2021",
+          "A05:2021",
+          "A06:2021",
+          "A07:2021",
+          "A08:2021",
+          "A09:2021",
+          "A10:2021"
+        ],
+        "description": "An OWASP Top 10 2021 category."
+      },
+      "ComplianceReport": {
+        "type": "object",
+        "properties": {
+          "standard": {
+            "type": "string",
+            "enum": [
+              "owasp-2021",
+              "cwe-top25",
+              "pci-dss-4"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "description": "The standard's edition, e.g. 2021."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComplianceCategory"
+            },
+            "description": "Every category of the standard, in its order (the CWE Top 25 by rank), those without issues too."
+          },
+          "unmapped": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SeverityCounts"
+              }
+            ],
+            "description": "Active issues in none of the categories."
+          }
+        },
+        "required": [
+          "standard",
+          "name",
+          "version",
+          "categories",
+          "unmapped"
+        ],
+        "additionalProperties": false
+      },
+      "ComplianceCategory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "A03:2021, CWE-79 or 6.2.4-injection."
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SeverityCounts"
+              }
+            ],
+            "description": "Active issues in the category."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "open"
+        ],
+        "additionalProperties": false
+      },
       "Upgrade": {
         "type": "object",
         "properties": {
@@ -8167,6 +8260,33 @@
             "description": "Imported issues of this tool (implies tool=external)."
           },
           {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              }
+            },
+            "description": "Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value.",
+            "explode": true
+          },
+          {
+            "name": "owasp",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OWASPCategory"
+            },
+            "description": "Issues in this OWASP Top 10 2021 category (see Issue.owasp)."
+          },
+          {
             "name": "dependency",
             "in": "query",
             "required": false,
@@ -8448,8 +8568,62 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              }
+            },
+            "description": "Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value.",
+            "explode": true
+          },
+          {
+            "name": "owasp",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OWASPCategory"
+            },
+            "description": "Issues in this OWASP Top 10 2021 category (see Issue.owasp)."
+          },
+          {
+            "name": "dependency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "direct",
+                "indirect"
+              ]
+            },
+            "description": "Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither."
+          },
+          {
+            "name": "reachability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "imported",
+                "not_imported"
+              ]
+            },
+            "description": "Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither."
           }
-        ]
+        ],
+        "description": "Active issues the caller can see; the filters mean what they mean for the issue list. Without project_id archived projects are left out."
       }
     },
     "/orgs/{org_id}/issues/assign": {
@@ -12591,7 +12765,7 @@
         ],
         "operationId": "exportIssuesCSV",
         "summary": "The issue list as CSV (same filters and visibility)",
-        "description": "Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at. An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.",
+        "description": "Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, confidence, owasp (space-separated category ids). An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.",
         "parameters": [
           {
             "name": "project_id",
@@ -12731,6 +12905,33 @@
               "$ref": "#/components/schemas/ImportTool"
             },
             "description": "Imported issues of this tool (implies tool=external)."
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              }
+            },
+            "description": "Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value.",
+            "explode": true
+          },
+          {
+            "name": "owasp",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OWASPCategory"
+            },
+            "description": "Issues in this OWASP Top 10 2021 category (see Issue.owasp)."
           },
           {
             "name": "dependency",
@@ -14632,6 +14833,131 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ImportScanRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/compliance": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        }
+      ],
+      "get": {
+        "tags": [
+          "issues"
+        ],
+        "operationId": "getComplianceReport",
+        "summary": "Active issues per category of a security standard (view_results)",
+        "description": "Issues are mapped by CWE, when read. owasp-2021 and cwe-top25 use the publishers' own lists; the CWE lists of pci-dss-4 (the attack classes of requirement 6.2.4) are Warden's, and its last class counts High and Critical issues whatever their CWE. An aid for a review, not an assessment. An issue counts once in every category it maps to, so categories may add up to more than the issues there are. Same visibility as the issue list; without project_id archived projects are left out. A project_id the caller can't see is a 404. Not available to API tokens.",
+        "parameters": [
+          {
+            "name": "standard",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "owasp-2021",
+                "cwe-top25",
+                "pci-dss-4"
+              ]
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "One project, which may be archived."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ComplianceReport"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown standard, or project_id is not a UUID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
               }
             }
           }

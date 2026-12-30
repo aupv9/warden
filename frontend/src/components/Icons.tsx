@@ -422,3 +422,24 @@ export function RegistryIcon({ size = 15 }: P) {
     </Svg>
   );
 }
+
+/** v0.8 wave 2: more about a value (InfoTip): an i in a circle. */
+export function InfoIcon({ size = 14 }: P) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </Svg>
+  );
+}
+
+/** v0.8 wave 2: Compliance: a clipboard with ticked lines. */
+export function ComplianceIcon({ size = 15 }: P) {
+  return (
+    <Svg size={size}>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <path d="M9 4V3h6v1" />
+      <path d="M8.5 10.5l1 1 1.8-2M13.5 10.5H16M8.5 15.5l1 1 1.8-2M13.5 15.5H16" />
+    </Svg>
+  );
+}

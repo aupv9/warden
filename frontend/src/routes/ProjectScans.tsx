@@ -21,6 +21,7 @@ import {
   TOOL_LABELS,
   userName,
 } from "../lib/format";
+import { scanHealth } from "../lib/coverage";
 import { commitsText, HISTORY_TARGET } from "../lib/history";
 import { IMPORT_FORMAT_LABELS, importCountsText, importSourceText, isImportTool, scanToolLabel } from "../lib/imports";
 import { isImageTarget } from "../lib/intel";
@@ -31,6 +32,7 @@ import { ranRules, SCAN_RULE_TOOL_LABELS } from "../lib/scanRules";
 import { showToast } from "../lib/toast";
 import { NewScan, useLimits } from "./NewScan";
 import type { NewScanMode } from "./NewScan";
+import { CoverageSection } from "./ScanCoverage";
 import { useProjectCtx } from "./projectCtx";
 
 export function ProjectScansTab() {
@@ -184,7 +186,16 @@ function historyStatus(s: Scan, limits: Limits): { pill: React.ReactNode; note?:
     return { pill: <DotMark tone="danger">Failed</DotMark>, note: s.error_code ? scanErrorMessages(s.error_code, limits).short : undefined };
   if (s.status === "queued") return { pill: <ScanStatusMark status="queued">Queued · waiting for a worker</ScanStatusMark> };
   if (s.status === "partial") return { pill: <ScanStatusMark status="partial">Partial · a scanner failed</ScanStatusMark> };
-  return { pill: <ScanStatusMark status={s.status} /> };
+  return { pill: <FinishedMark scan={s} /> };
+}
+
+/** v0.8 wave 2: "Completed" is green only when nothing says otherwise: a scan with a scanner that
+ *  didn't finish, or with gaps in what it could analyze, is amber and says so. */
+function FinishedMark({ scan: s }: { scan: Scan }) {
+  const health = scanHealth(s);
+  if (health === "incomplete") return <DotMark tone="warn">Incomplete</DotMark>;
+  if (health === "gaps") return <DotMark tone="warn">Completed · coverage gaps</DotMark>;
+  return <ScanStatusMark status={s.status} />;
 }
 
 /** v0.3: an image scan's kind and the image it scanned (the reference given at upload, else the
@@ -417,7 +428,7 @@ function ScanPanel({
       {`Partial · ${scanToolLabel(s, failedTool.tool)} ${failedTool.status === "timeout" ? "timed out" : "failed"}`}
     </ScanStatusMark>
   ) : (
-    <ScanStatusMark status={s.status} />
+    <FinishedMark scan={s} />
   );
 
   return (
@@ -529,6 +540,7 @@ function ScanPanel({
             findings in total
           </p>
         )}
+        <CoverageSection scan={s} />
         {s.org_rules.length > 0 && !rejected && <OrgRulesRan scan={s} />}
         {s.sbom && (s.status === "completed" || s.status === "partial") && <SbomRow scan={s} sbom={s.sbom} />}
         {(rejected || pullFailed) && <p className="muted">Nothing was scanned and no issues changed.</p>}

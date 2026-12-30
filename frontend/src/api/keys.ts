@@ -32,7 +32,9 @@ export const qk = {
   metricsAll: (orgId: string) => ["org", orgId, "metrics"] as const,
   metrics: (orgId: string, query: QueryParams) => ["org", orgId, "metrics", query] as const,
   // Under the issue-list prefix, so every issue change refreshes the saved-view counts too.
-  issueCounts: (orgId: string, projectId: string | undefined) => ["org", orgId, "issues", "counts", projectId ?? null] as const,
+  // v0.8 wave 2: the filters that narrow every view are part of the key (none: the key is as before).
+  issueCounts: (orgId: string, projectId: string | undefined, narrow: QueryParams = {}) =>
+    ["org", orgId, "issues", "counts", projectId ?? null, ...(Object.values(narrow).some((v) => v !== undefined) ? [narrow] : [])] as const,
   // v0.3
   licensePolicy: (orgId: string) => ["org", orgId, "license-policy"] as const,
   vulnData: (orgId: string) => ["org", orgId, "vuln-data"] as const,
@@ -59,6 +61,10 @@ export const qk = {
   // v0.7 wave 2: registry credentials. No key holds a password (registries.test.ts); the server
   // never returns one.
   registries: (orgId: string) => ["org", orgId, "registries"] as const,
+  // v0.8 wave 2. Compliance counts are issue counts: under the issue-list prefix, so every issue
+  // change refreshes them.
+  compliance: (orgId: string, query: QueryParams) => ["org", orgId, "issues", "compliance", query] as const,
+  upgrades: (orgId: string, projectId: string) => ["org", orgId, "projects", projectId, "upgrades"] as const,
   // Notifications belong to the user, not to an org.
   notificationsAll: ["notifications"] as const,
   unreadCount: ["notifications", "unread-count"] as const,

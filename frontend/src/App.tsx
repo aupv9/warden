@@ -29,6 +29,8 @@ const ProjectSettingsTab = lazyRoute(() => import("./routes/ProjectSettings"), "
 const IssuesPage = lazyRoute(() => import("./routes/IssueList"), "IssuesPage");
 const ComponentsPage = lazyRoute(() => import("./routes/Components"), "ComponentsPage");
 const ProjectComponentsTab = lazyRoute(() => import("./routes/ProjectComponents"), "ProjectComponentsTab");
+const CompliancePage = lazyRoute(() => import("./routes/Compliance"), "CompliancePage");
+const ProjectUpgradesTab = lazyRoute(() => import("./routes/ProjectUpgrades"), "ProjectUpgradesTab");
 const ExceptionsPage = lazyRoute(() => import("./routes/Exceptions"), "ExceptionsPage");
 const MembersPage = lazyRoute(() => import("./routes/Members"), "MembersPage");
 const AuditLogPage = lazyRoute(() => import("./routes/AuditLog"), "AuditLogPage");
@@ -106,6 +108,8 @@ export const appRoutes: RouteObject[] = [
               { path: "issues", element: <ProjectIssuesTab /> },
               { path: "scans", element: <ProjectScansTab /> },
               { path: "components", element: <ProjectComponentsTab /> },
+              // v0.8 wave 2: the version each vulnerable package should move to.
+              { path: "upgrades", element: <ProjectUpgradesTab /> },
               { path: "members", element: <ProjectMembersTab /> },
               { path: "settings", element: <ProjectSettingsTab /> },
             ],
@@ -115,6 +119,8 @@ export const appRoutes: RouteObject[] = [
           // split view (≥ 1200 px) and the issue as its own page.
           { path: "issues", element: <IssuesPage />, children: [{ path: ":issueId", element: null }] },
           { path: "components", element: <ComponentsPage /> },
+          // v0.8 wave 2: open issues per category of a standard.
+          { path: "compliance", element: <CompliancePage /> },
           { path: "exceptions", element: <ExceptionsPage /> },
           { path: "members", element: <MembersPage /> },
           { path: "audit-log", element: <AuditLogPage /> },

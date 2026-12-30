@@ -69,6 +69,7 @@ export function ProjectLayout() {
             <NavLink to={`${base}/issues`}>Issues</NavLink>
             <NavLink to={`${base}/scans`}>Scans</NavLink>
             <NavLink to={`${base}/components`}>Components</NavLink>
+            <NavLink to={`${base}/upgrades`}>Upgrades</NavLink>
             <NavLink to={`${base}/members`}>Members</NavLink>
             <NavLink to={`${base}/settings`}>Settings</NavLink>
           </Segmented>

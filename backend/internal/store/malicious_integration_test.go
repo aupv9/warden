@@ -43,7 +43,7 @@ func TestMaliciousAndLicenseCategoryReadPath(t *testing.T) {
 			t.Errorf("list license_category: %v", p.Items[0].LicenseCategory)
 		}
 	}
-	tot, err := w.svc.IssueTotals(ctx, lead, "")
+	tot, err := w.svc.IssueTotals(ctx, lead, service.IssueFilter{})
 	if err != nil || tot.Malicious != 1 || tot.Licenses != 1 {
 		t.Fatalf("%+v %v", tot, err)
 	}

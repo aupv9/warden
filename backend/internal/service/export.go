@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/aupv9/warden/backend/internal/domain/compliance"
 )
 
 const (
@@ -49,6 +51,9 @@ type IssueExportRow struct {
 	DueAt        *Time
 	CreatedAt    Time
 	UpdatedAt    Time
+	Confidence   *string
+	CWE          []string
+	OWASP        []string // set by the service, from CWE
 }
 
 // IssueExport describes an export that was checked and recorded and is about
@@ -113,7 +118,10 @@ func (s *Service) ExportIssues(ctx context.Context, a *Actor, f IssueFilter, sta
 		// as it is now.
 		q.Vis = a.vis()
 		q.Limit = MaxExportRows
-		return r.ExportIssues(ctx, q, row)
+		return r.ExportIssues(ctx, q, func(e IssueExportRow) error {
+			e.OWASP = compliance.OWASP(e.Tool, e.RuleID, e.CWE)
+			return row(e)
+		})
 	})
 }
 
@@ -127,6 +135,9 @@ func exportSummary(q IssueQuery, ex IssueExport) map[string]any {
 	if len(q.Severities) > 0 {
 		d["severity"] = q.Severities
 	}
+	if len(q.Confidences) > 0 {
+		d["confidence"] = q.Confidences
+	}
 	switch {
 	case q.AssigneeNone:
 		d["assignee"] = "none"
@@ -134,7 +145,7 @@ func exportSummary(q IssueQuery, ex IssueExport) map[string]any {
 		d["assignee"] = q.AssigneeID.String()
 	}
 	for k, v := range map[string]string{"tool": q.Tool, "kind": q.Kind, "source": q.Source, "target": q.Target, "external_tool": q.ExternalTool,
-		"dependency": q.Dependency, "reachability": q.Reachability} {
+		"owasp": q.OWASP, "dependency": q.Dependency, "reachability": q.Reachability} {
 		if v != "" {
 			d[k] = v
 		}

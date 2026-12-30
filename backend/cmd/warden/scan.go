@@ -18,6 +18,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/aupv9/warden/backend/internal/domain/coverage"
 )
 
 const maxResponse = 4 << 20
@@ -26,6 +28,11 @@ type scanResp struct {
 	ID        string  `json:"id"`
 	Status    string  `json:"status"`
 	ErrorCode *string `json:"error_code"`
+	// Tools, ToolRuns and Coverage say how complete the scan is (coverage.go);
+	// older servers don't send coverage.
+	Tools    []string         `json:"tools"`
+	ToolRuns []toolRun        `json:"tool_runs"`
+	Coverage *coverage.Report `json:"coverage"`
 }
 
 type createdScan struct {
@@ -63,6 +70,12 @@ type gate struct {
 	FailOnKEV   bool     `json:"fail_on_kev"`
 	KEV         int      `json:"kev"`
 	BlockingNew []string `json:"blocking_new"`
+	// Complete is nil from servers before fail_on_incomplete; settle fills it.
+	Complete        *bool    `json:"complete"`
+	IncompleteTools []string `json:"incomplete_tools"`
+	// From the scan, not the gate (settle).
+	runs    []toolRun
+	noRules []coverage.Language
 }
 
 // apiError is a failed API call, as the server described it.
@@ -246,10 +259,14 @@ func scan(ctx context.Context, o options, d deps) (int, error) {
 	if o.failOnKEV {
 		gatePath += "&fail_on_kev=true"
 	}
+	// Older servers ignore this parameter (settle makes up for it).
+	gatePath += "&fail_on_incomplete=" + strconv.FormatBool(!o.allowIncomplete)
 	var g gate
 	if err := c.call(ctx, "GET", gatePath, nil, &g); err != nil {
 		return exitError, err
 	}
+	g.settle(final, o.allowIncomplete)
+	c.printCoverage(final.Coverage)
 	code := c.report(g, scanID)
 	c.comment(ctx, g, scanID) // best effort: never changes code
 	return code, nil
@@ -440,12 +457,18 @@ func (c client) cancelScan(scanPath string) {
 
 func (c client) report(g gate, scanID string) int {
 	counts := fmt.Sprintf("critical %d, high %d, medium %d, low %d", g.Counts["critical"], g.Counts["high"], g.Counts["medium"], g.Counts["low"])
+	c.printGaps(g)
 	if g.Pass {
 		c.printf("PASS: scan %s (%s); no active issues at or above %s (%s)\n", clean(scanID), clean(g.Status), clean(g.FailOn), counts)
 		return exitPass
 	}
 	if !g.Finished { // not expected: the CLI waits for the scan to finish
 		c.printf("FAIL: scan %s hasn't finished (%s)\n", clean(scanID), clean(g.Status))
+		return exitGateFailed
+	}
+	if g.incomplete() && len(g.Blocking) == 0 {
+		c.printf("FAIL: scan %s (%s): no blocking issues found, but the scan is incomplete (%s); run it again, or accept incomplete scans with --allow-incomplete\n",
+			clean(scanID), clean(g.Status), counts)
 		return exitGateFailed
 	}
 	tw := tabwriter.NewWriter(c.o.stdout, 2, 4, 2, ' ', 0)

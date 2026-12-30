@@ -15,7 +15,9 @@ an exported CSV is complete before saving it and links a scan's org rules by id;
 lets Warden pull an image by digest from a registry (with the org's registry credentials, or
 anonymously) and finds secrets in an image's layers; see "v0.7 screens". v0.8 wave 1 shows results
 imported from another tool (CodeQL, GitLab SAST, any SARIF file) that CI uploads with `warden
-import`; see "v0.8 screens: imported results". The images below are screenshots of the app running on its
+import`; see "v0.8 screens: imported results". Its second wave says what a scan did and didn't
+cover, how sure a finding is and how a vulnerable package is used, and adds the Compliance page and
+the Upgrades tab; see "v0.8 screens: coverage, finding quality, compliance, upgrades". The images below are screenshots of the app running on its
 mock data (`npm run dev:mock`), so names and numbers are examples. Earlier wireframes and the
 design concepts live on a canvas that only maintainers can open; this file is the source of
 truth for contributors.
@@ -58,6 +60,8 @@ enforces them anyway.
 | 13 | Integrations (v0.4) | org admins and security leads (`manage_integrations`); hidden from members | Under Organization in the navigation. Webhooks and Slack channels: add (a generic webhook's signing secret shown once), events, projects and minimum severity, send a test, turn off / on, rotate the secret, delete; a delivery log per webhook, filtered by state (v0.5) |
 | 14 | Scan rules (v0.6) | everyone reads (`view_results`); org admins and security leads edit (`manage_rules`) | Under Organization in the navigation. The org's own Opengrep and Gitleaks rules: a list per scanner with an on/off switch; a rule page with a plain editor, a live check with problems at their lines, the canonical body, project scope, a snippet test and delete; its versions with a line diff. Issues from these rules carry an Org rule tag and card; the scan panel lists the rules a scan ran |
 | 15 | Registries (v0.7) | org admins and security leads (`manage_registries`); hidden from everyone else | Org settings › Registries. The credentials Warden pulls images with, one per host: list (host, username, last used, last error), add, change the username or password, test, delete. New scan gains "Image from a registry"; issue pages gain "Found in image layer" |
+| 16 | Compliance (v0.8) | everyone (their projects; org admins and security leads all) | After Components in the navigation. Active issues per category of a standard (OWASP Top 10 2021, CWE Top 25, PCI DSS 4) and severity, for all projects or one; OWASP categories link to the filtered issue list; what maps to no category has its own row |
+| 17 | Upgrades (v0.8) | everyone on the project | A project tab. Per vulnerable package: current → recommended version, direct or indirect, imported or not, KEV, and its open issues |
 
 Members without `view_audit_log` don't see "Audit log" in the navigation, and members don't see
 "Integrations" or the Registries card in Settings.
@@ -196,6 +200,18 @@ navigation items or the bell; 01 and 03 are current.
 ### 36. Dark theme and phone (v0.4 wave 2)
 ![Integrations and the delivery log in the dark theme](design/60-dark-integrations.png)
 <img src="design/61-phone-integrations.png" alt="Phone: Integrations" width="260"> <img src="design/62-phone-delivery-log.png" alt="Phone: delivery log as a full-screen sheet" width="260"> <img src="design/63-phone-issue-history.png" alt="Phone: issue found in git history" width="260">
+
+### 37. Coverage, finding quality, compliance and upgrades (v0.8 wave 2)
+![Scan panel: coverage gaps, languages without rules, what was left out and why](design/64-scan-coverage.png)
+![An incomplete scan: Trivy timed out](design/65-scan-incomplete.png)
+![Issue page: data flow from source to sink, confidence and OWASP category](design/66-issue-data-flow.png)
+![Issue page: Dependency card with the reachability note open](design/67-issue-dependency.png)
+![Issue list filtered by OWASP category and reachability](design/68-issue-filters.png)
+![Compliance: OWASP Top 10 categories by severity](design/69-compliance.png)
+![A project's Upgrades tab with one row open](design/70-upgrades.png)
+![Compliance in the dark theme](design/71-dark-compliance.png)
+![Data flow in the dark theme](design/72-dark-data-flow.png)
+<img src="design/73-phone-scan-coverage.png" alt="Phone: scan coverage" width="260"> <img src="design/74-phone-compliance.png" alt="Phone: Compliance" width="260"> <img src="design/75-phone-upgrades.png" alt="Phone: Upgrades" width="260">
 
 ## Issue triage
 
@@ -1153,6 +1169,91 @@ patterns (a Warden scanner as the tool is a 422) and the import finishes a few s
 started; name the file `…invalid…`, `…toolarge…` or `…screenfail…` to see each `IMPORT_*` code.
 `external` as a chosen scan tool, `kind: import` on `POST …/scans`, and a malformed
 `external_tool` or `source` on the issue list are 422s.
+
+## v0.8 screens: coverage, finding quality, compliance, upgrades
+
+Wave 2 answers "can I trust this result?". Two rules run through all of it: **a scan that didn't
+look at everything is never green**, and **confidence, dependency and reachability only rank**. They
+never change severity, status or SLA, and never hide or close an issue; the UI says so where it
+shows them. Paths, package, language and category names come from scanned code: `PathText` renders
+them as text in a `<bdi>`, wraps them anywhere, and shows direction overrides, zero-width and
+control characters as U+FFFD. None becomes a link (`src/test/wave2.test.tsx` renders hostile ones).
+
+### Scan panel: Coverage
+
+- Shown for a finished scan (`scan.coverage`), between the results and the org rules
+  (`src/lib/coverage.ts`, `src/routes/ScanCoverage.tsx`). Its state is one of **Incomplete** (a
+  selected scanner didn't succeed, or the scan is `partial`), **n gaps**, **No gaps found** (the only
+  green one) and **Not recorded** (neutral).
+- **Incomplete** opens with a warning that names the scanners ("Trivy timed out"), says that what
+  they would have found is missing, and that the CI gate fails unless the job runs with
+  `--allow-incomplete`.
+- **Languages**: files and SAST rules per language, those without rules first and never folded
+  away, with "No SAST rules for Dart, Lua" under the table. If Opengrep wasn't selected the column
+  says "not run" and a line says no code got static analysis.
+- **Left out**, grouped by reason in plain words. "Not fully scanned" (syntax errors, time limit,
+  too large, scanner errors, no lockfile, duplicate names, a reason this UI doesn't know) are gaps;
+  "Left out on purpose" (dependency and build folders, nested archives, large binaries, links) are
+  not. Counts stay per scanner, because two scanners may mean the same file. Example paths (at most
+  five per scanner) open under each reason.
+- The status in the panel and in Scan history follows it: "Completed · coverage gaps" and
+  "Incomplete" are amber. A scan without coverage keeps its status, and the panel says that Warden
+  can't tell what it left out.
+
+### Issue page: data flow, confidence, OWASP, dependency
+
+- **Data flow** (after Where): an ordered list of Source, Step and Sink with `file:line`, no code,
+  because nothing redacts those lines. Over 10 locations the middle folds behind "Show n more
+  steps"; opening it moves focus to the first step it reveals.
+- **Dependency**: direct or indirect, the chain that brings the package in, and reachability.
+  "Imported in code" / "Not imported in code" always say *in code*, since "Imported" alone means
+  another tool's result. An (i) button explains both values and that they only rank. It is a
+  popover, not a `title`, so keyboard and touch reach it; "Not imported" also says beside it that
+  it isn't a proof.
+- **Details** gains Confidence (with an (i)) and OWASP Top 10, whose known categories link to the
+  filtered issue list.
+
+### Issue list
+
+- Four filters, in the URL like the others: `confidence` (repeatable), `owasp`, `dependency`,
+  `reachability`. Values outside the contract are dropped. The CSV export takes them too.
+- They narrow every saved view instead of belonging to one: changing the view keeps them, and
+  `GET /issues/counts` gets them, so a view's number is what it opens.
+- A row gets at most one quiet tag: "Indirect · not imported", or "Low confidence" (high and medium
+  stay unsaid). It is hidden on a narrow line, sooner beside KEV or EPSS tags. Beside the open issue
+  and on phones it is part of the grey text line.
+
+### Compliance
+
+`/orgs/:org/compliance?standard=&project=`, also in the command palette. A table of categories by
+severity with a total. OWASP categories link to the issue list; the other standards have no filter
+there, and the page says so. "Not mapped to any category" is a row of the table and a sentence under
+it. The page never says that anything complies: zero open means Warden found none that map to the
+category. For PCI DSS it says that the mapping is Warden's own. On phones a row lists only the
+severities it has.
+
+### Upgrades
+
+`/orgs/:org/projects/:id/upgrades`, most severe first. The recommended version fixes
+every issue *that has a fix*, so the page never says that an upgrade fixes them all: the issue count
+opens the row, and an issue without a fix says that it stays open. Those issues load ten at a time,
+because the endpoint returns only ids (at most 50, which the row says). An indirect package names the
+dependency it comes through, since that is what to upgrade.
+"No version to recommend" is explained above the table when a package has none. At 200 packages the
+foot says that the list is cut.
+
+### CI setup
+
+The text under the snippets says that a scan where a scanner crashed or timed out fails the job,
+and that `--allow-incomplete` accepts it. The snippets stay strict.
+
+### Mock mode (v0.8 wave 2)
+
+WEB's `storefront-release-2.3.zip` finished with six coverage gaps, `storefront-main.zip` is
+incomplete (Trivy timed out) and `storefront-2.2.zip` has no coverage. WEB-42 has a data flow of four
+locations and "Request data passed to eval" one of 14 (folded). PAY has direct and indirect packages
+and one that nothing fixes. Compliance is computed from the mock issues with a cut-down CWE list.
+Unknown filter values and standards are 422s.
 
 ## Audit log
 

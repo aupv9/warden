@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/domain/compliance"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/ids"
@@ -43,6 +44,9 @@ type IssueFilter struct {
 	Target    string
 	// ExternalTool: imported issues of this tool (implies tool external).
 	ExternalTool string
+	Confidence   []string
+	// OWASP: one OWASP Top 10 2021 category (A03:2021).
+	OWASP        string
 	Dependency   string
 	Reachability string
 	Q            string
@@ -83,6 +87,19 @@ func (s *Service) issueQuery(a *Actor, f IssueFilter) (IssueQuery, error) {
 			continue
 		}
 		q.Severities = appendUnique(q.Severities, sv)
+	}
+	for _, c := range splitValues(f.Confidence) {
+		if !slices.Contains(confidences, c) {
+			fe.add("confidence", "unknown confidence "+strconv.Quote(c))
+			continue
+		}
+		q.Confidences = appendUnique(q.Confidences, c)
+	}
+	if f.OWASP != "" {
+		if !knownOWASP(f.OWASP) {
+			fe.add("owasp", "must be an OWASP Top 10 2021 category, e.g. A03:2021")
+		}
+		q.OWASP = f.OWASP
 	}
 	switch f.Assignee {
 	case "":
@@ -356,6 +373,7 @@ func decorate(ctx context.Context, r Repo, a *Actor, role rbac.Role, iss *Issue)
 	if iss.CVE == nil {
 		iss.CVE = []string{}
 	}
+	iss.OWASP = compliance.OWASP(iss.Tool, iss.RuleID, iss.CWE)
 	return nil
 }
 

@@ -161,3 +161,66 @@ func TestDependencyFilterSQL(t *testing.T) {
 		}
 	}
 }
+
+// The saved views' counts agree with the filtered list, for every caller.
+func TestIssueTotalsMatchList(t *testing.T) {
+	w := newWorld(t)
+	f, g := w.org("CNT"), w.org("CNU")
+	lead := w.actor("CNTlead", f.id)
+	hidden := must(w.svc.CreateProject(ctx, lead, service.CreateProjectInput{Key: "HID", Name: "Hidden"}))
+	n := 0
+	for _, p := range []struct {
+		org     orgFixture
+		project uuid.UUID
+	}{{f, f.project}, {f, hidden.ID}, {g, g.project}} {
+		for _, q := range []qualityIssue{
+			{severity: "high", status: "open", tool: "opengrep", rule: "a", cwes: []string{"CWE-89"}, confidence: ptr("high")},
+			{severity: "low", status: "assigned", tool: "opengrep", rule: "a", cwes: []string{"CWE-89"}, confidence: ptr("low")},
+			{severity: "low", status: "fixed", tool: "opengrep", rule: "a", cwes: []string{"CWE-89"}, confidence: ptr("high")},
+			{severity: "high", status: "open", tool: "gitleaks", rule: "aws"},
+		} {
+			n++
+			addQuality(t, p.org, p.project, n, q)
+		}
+		for _, x := range [][3]string{{"direct", "imported", "open"}, {"direct", "not_imported", "open"}, {"indirect", "", "reopened"}, {"direct", "imported", "fixed"}} {
+			n++
+			vulnIssue(t, p.org, p.project, n, vulnRow{pkg: "p", version: "1", path: "l", severity: "medium", dependency: x[0], reachability: x[1], status: x[2]})
+		}
+	}
+	for _, tc := range []struct {
+		f    service.IssueFilter
+		want int // in one project
+	}{
+		{service.IssueFilter{}, 6},
+		{service.IssueFilter{Confidence: []string{"high"}}, 1},
+		{service.IssueFilter{Confidence: []string{"high", "low"}}, 2},
+		{service.IssueFilter{Confidence: []string{"medium"}}, 0},
+		{service.IssueFilter{OWASP: "A03:2021"}, 2},
+		{service.IssueFilter{OWASP: "A07:2021"}, 1},
+		{service.IssueFilter{OWASP: "A06:2021", Dependency: "direct"}, 2},
+		{service.IssueFilter{Dependency: "indirect"}, 1},
+		{service.IssueFilter{Reachability: "imported"}, 1},
+		{service.IssueFilter{Dependency: "direct", Reachability: "not_imported"}, 1},
+		{service.IssueFilter{Dependency: "indirect", Confidence: []string{"high"}}, 0},
+	} {
+		for _, who := range []struct {
+			name     string
+			a        *service.Actor
+			project  string
+			projects int
+		}{
+			{"lead", lead, "", 2}, {"lead, one project", lead, f.project.String(), 1}, {"dev", w.actor("CNTdev", f.id), "", 1},
+			{"other org", w.actor("CNUlead", g.id), "", 1},
+		} {
+			tc.f.ProjectID = who.project
+			tot := must(w.svc.IssueTotals(ctx, who.a, tc.f))
+			c := must(w.svc.Issues(ctx, who.a, tc.f)).CountsBySeverity
+			if listed := c.Critical + c.High + c.Medium + c.Low + c.Info; tot.Active != listed || tot.Active != tc.want*who.projects {
+				t.Errorf("%s %+v: %d active, %d listed, want %d", who.name, tc.f, tot.Active, listed, tc.want*who.projects)
+			}
+		}
+	}
+	if _, err := w.svc.IssueTotals(ctx, w.actor("CNUlead", g.id), service.IssueFilter{ProjectID: f.project.String()}); code(err) != "NOT_FOUND" {
+		t.Fatal(err)
+	}
+}

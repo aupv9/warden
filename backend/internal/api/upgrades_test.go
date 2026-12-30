@@ -99,4 +99,49 @@ func TestDependencyFilters(t *testing.T) {
 		e.expect(e.do("GET", "/issues?"+q, viewer, nil), 422, "VALIDATION_FAILED")
 		e.expect(e.do("GET", "/issues/export.csv?"+q, viewer, nil), 422, "VALIDATION_FAILED")
 	}
+	if rows := readCSV(t, e.export("?dependency=direct&reachability=imported", lead)); len(rows) != 1 {
+		t.Fatal(rows)
+	}
+	log := e.f.AuditLog()
+	if d := log[len(log)-1].Data; d["dependency"] != "direct" || d["reachability"] != "imported" {
+		t.Fatal(d)
+	}
+}
+
+// The saved views' counts take the list's finding filters and agree with it.
+func TestIssueCountsFilters(t *testing.T) {
+	e := newEnv(t)
+	high, low := "high", "low"
+	for _, x := range []servicetest.IssueRow{
+		{Tool: "opengrep", Confidence: &high, CWE: []string{"CWE-89"}}, {Tool: "opengrep", Confidence: &low, CWE: []string{"CWE-89"}},
+		{Tool: "gitleaks"}, {Tool: "trivy", Dependency: "direct", Reachability: "imported"}, {Tool: "trivy", Dependency: "direct"},
+		{Tool: "trivy", Dependency: "indirect"},
+	} {
+		id := e.f.AddIssue(e.web, "high", "open", nil)
+		e.f.SetIssue(id, func(i *servicetest.IssueRow) {
+			i.Tool, i.Confidence, i.CWE, i.Dependency, i.Reachability = x.Tool, x.Confidence, x.CWE, x.Dependency, x.Reachability
+		})
+	}
+	seen := map[float64]bool{}
+	for _, q := range []string{"", "confidence=high", "confidence=low&confidence=high", "confidence=medium", "owasp=A03:2021", "owasp=A07:2021",
+		"dependency=direct", "dependency=indirect", "reachability=imported", "reachability=not_imported", "dependency=direct&reachability=imported",
+		"owasp=A03:2021&confidence=high", "owasp=A06:2021&dependency=direct"} {
+		q += "&project_id=" + e.web.String()
+		r := e.do("GET", "/issues/counts?"+q, viewer, nil)
+		e.expect(r, 200, "")
+		n := r.obj()["active"].(float64)
+		if list := e.do("GET", "/issues?"+q, viewer, nil).items(); float64(len(list)) != n {
+			t.Errorf("%s: %v active, %d listed", q, n, len(list))
+		}
+		seen[n] = true
+	}
+	if len(seen) < 4 {
+		t.Fatalf("the filters did nothing: %v", seen)
+	}
+	for _, q := range []string{"confidence=HIGH", "confidence=high,x", "owasp=A3", "dependency=transitive", "reachability=unknown", "project_id=x"} {
+		e.expect(e.do("GET", "/issues/counts?"+q, viewer, nil), 422, "VALIDATION_FAILED")
+		e.expect(e.do("GET", "/issues?"+q, viewer, nil), 422, "VALIDATION_FAILED")
+	}
+	e.expect(e.do("GET", "/issues/counts?dependency=direct&project_id="+e.api.String(), viewer, nil), 404, "NOT_FOUND")
+	e.expect(e.do("GET", "/issues/counts?dependency=direct", stranger, nil), 404, "NOT_FOUND")
 }
