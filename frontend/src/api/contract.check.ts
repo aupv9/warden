@@ -119,10 +119,8 @@ export type Q9 = Fits<T.WebhookDeliveryState, NonNullable<DeliveriesQuery["state
 // The CSV export takes the issue list's filters, and the list takes every one the UI sends.
 type ExportQuery = NonNullable<Ops["exportIssuesCSV"]["parameters"]["query"]>;
 type FilterKeys = keyof import("../lib/issueFilters").IssueFilterQuery;
-// v0.8 wave 2: the UI already sends these four; drop the Exclude once the endpoints take them.
-type PendingFilterKeys = "confidence" | "owasp" | "dependency" | "reachability";
-export type Q10 = Fits<keyof ExportQuery, Exclude<FilterKeys, PendingFilterKeys>>;
-export type Q11 = Fits<keyof IssueListQuery, Exclude<FilterKeys, PendingFilterKeys>>;
+export type Q10 = Fits<keyof ExportQuery, FilterKeys>;
+export type Q11 = Fits<keyof IssueListQuery, FilterKeys>;
 type OrgTargetsQuery = NonNullable<Ops["listOrgTargets"]["parameters"]["query"]>;
 export type Q12 = Fits<NonNullable<OrgTargetsQuery["kind"]>, "image" | "import">;
 // v0.6 wave 1: the org's own scan rules.
@@ -222,3 +220,18 @@ export type C126 = Fits<Pick<S["IssueSummary"], QualityFields>, Pick<T.IssueSumm
 type DetailFields = QualityFields | "data_flow" | "dependency_path";
 export type C127 = Fits<Pick<T.Issue, DetailFields>, Pick<S["Issue"], DetailFields>>;
 export type C128 = Fits<Pick<S["Issue"], DetailFields>, Pick<T.Issue, DetailFields>>;
+// The endpoints of v0.8 wave 2, and the filters that narrow the saved views' counts.
+// (owasp one way: the UI takes any category id, so that a newer list doesn't break it.)
+export type C130 = Fits<Pick<S["Issue"], "owasp">, Pick<T.Issue, "owasp">>;
+type GateFields = "complete" | "incomplete_tools" | "fail_on_incomplete";
+export type C131 = Fits<Pick<T.Gate, GateFields>, Pick<S["Gate"], GateFields>>;
+export type C132 = Fits<Pick<S["Gate"], GateFields>, Pick<T.Gate, GateFields>>;
+export type C133 = Fits<T.Compliance, Json<"getComplianceReport", 200>>;
+export type C134 = Fits<T.ItemList<T.Upgrade>, Json<"listProjectUpgrades", 200>>;
+type ComplianceQuery = NonNullable<Ops["getComplianceReport"]["parameters"]["query"]>;
+export type Q20 = Fits<ComplianceQuery["standard"], T.ComplianceStandard>;
+export type Q21 = Fits<T.ComplianceStandard, ComplianceQuery["standard"]>;
+type CountsQuery = NonNullable<Ops["countIssues"]["parameters"]["query"]>;
+export type Q22 = Fits<keyof CountsQuery, keyof import("../lib/issueFilters").QualityQuery | "project_id">;
+export type Q23 = Fits<NonNullable<IssueListQuery["dependency"]>, NonNullable<T.IssueSummary["dependency"]>>;
+export type Q24 = Fits<NonNullable<IssueListQuery["reachability"]>, NonNullable<T.IssueSummary["reachability"]>>;

@@ -65,7 +65,7 @@ export function complianceOf(standard: ComplianceStandard, active: Issue[]): Com
       : standard === "cwe-top25"
         ? CWE_TOP.map(([id, name]) => [id, name, [id]])
         : PCI;
-  const meta = { "owasp-2021": ["OWASP Top 10", "2021"], "cwe-top25": ["CWE Top 25", "2024"], "pci-dss-4": ["PCI DSS", "4.0.1"] }[standard] as [string, string];
+  const meta = { "owasp-2021": ["OWASP Top 10", "2021"], "cwe-top25": ["CWE Top 25", "2026"], "pci-dss-4": ["PCI DSS", "4.0.1"] }[standard] as [string, string];
   const inRow = (i: Issue, [id, , cwes]: [string, string, string[]]) =>
     effectiveCwes(i).some((c) => cwes.includes(c)) || (id === PCI_HIGH_RISK && (i.severity === "critical" || i.severity === "high"));
   return {

@@ -443,7 +443,7 @@ export interface Issue extends IssueSummary {
   dependency_path: string[];
   /** v0.8 wave 2: OWASP Top 10 2021 category ids ("A03:2021"), derived from the CWEs when read.
    *  Optional until the endpoint has it (contract.check.ts). */
-  owasp?: string[];
+  owasp: string[];
 }
 
 export interface IssueImageLayer {
@@ -661,11 +661,11 @@ export interface Gate {
   blocking_new: UUID[];
   /** v0.8 wave 2: every selected scanner succeeded. Optional until the endpoint has them
    *  (contract.check.ts), like the two below. */
-  complete?: boolean;
+  complete: boolean;
   /** Selected scanners whose run didn't succeed. */
-  incomplete_tools?: string[];
+  incomplete_tools: string[];
   /** Whether an incomplete scan fails the gate (default true; `warden scan --allow-incomplete`). */
-  fail_on_incomplete?: boolean;
+  fail_on_incomplete: boolean;
 }
 
 // ---- v0.8 wave 2: compliance and upgrades ----
@@ -701,7 +701,7 @@ export interface Upgrade {
   reachability: Reachability | null;
   /** `name@version` from the project's own dependency to the package; for an indirect one the first
    *  entry is what to upgrade. Not in the contract; the endpoint adds it. */
-  dependency_path?: string[];
+  dependency_path: string[];
   /** The lowest version that fixes every open issue that has a fix; null when none has one or no
    *  version is certain. Issues without a fix stay open after the upgrade. */
   recommended_version: string | null;

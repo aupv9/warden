@@ -532,6 +532,7 @@ function issue(s: IssueSeed): Issue {
     reachability: null,
     data_flow: [],
     dependency_path: [],
+    owasp: [], // the server derives it from the CWEs (quality.ts)
   };
 }
 
