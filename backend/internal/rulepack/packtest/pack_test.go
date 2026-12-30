@@ -275,12 +275,10 @@ func checkFindings(t *testing.T, bin string, pack map[string]rule, src, lang str
 	cmd.Dir = tmp
 	// No LANG: the scanner container has none either.
 	cmd.Env = []string{"HOME=" + src, "PATH=" + os.Getenv("PATH")}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("opengrep: %v\n%s", err, out)
-	}
+	out, runErr := cmd.CombinedOutput()
 	b, err := os.ReadFile(report)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("opengrep: %v\n%s", runErr, out)
 	}
 	var res struct {
 		Results []struct {
@@ -297,6 +295,9 @@ func checkFindings(t *testing.T, bin string, pack map[string]rule, src, lang str
 	}
 	if err := json.Unmarshal(b, &res); err != nil {
 		t.Fatal(err)
+	}
+	if runErr != nil && len(res.Errors) == 0 {
+		t.Errorf("opengrep: %v\n%s", runErr, out)
 	}
 	for _, e := range res.Errors {
 		t.Errorf("opengrep error in %q: %s", e.Path, e.Message)

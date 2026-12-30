@@ -1,0 +1,16 @@
+package auth
+
+import "crypto/rand"
+
+func newToken() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	// ok: insecure-random-token
+	return hex.EncodeToString(b)
+}
+
+func newSecret() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	// ok: insecure-random-token
+	return n.String(), err
+}
