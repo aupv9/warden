@@ -100,7 +100,7 @@ func LoadedOrgRules(doc map[string]any, tool string) map[string]bool {
 var targetRelativeTools = []string{"trivy"}
 
 var (
-	cweRe        = regexp.MustCompile(`CWE-\d+`)
+	cweRe        = regexp.MustCompile(`\bCWE-0*([1-9]\d{0,6})\b`)
 	cveRe        = regexp.MustCompile(`\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b`)
 	trivyFieldRe = regexp.MustCompile(`(?m)^(Package|Installed Version|Fixed Version|Severity):\s*(.*)$`)
 )
@@ -743,10 +743,14 @@ func parseResult(result map[string]any, rules map[string]map[string]any, tool st
 	return f, nil
 }
 
+// cwes reads the CWEs of a rule's tags, as "CWE-<n>" without leading zeros:
+// that is how they are looked up (domain/compliance).
 func cwes(tags []string) []string {
 	var out []string
 	for _, t := range tags {
-		out = append(out, cweRe.FindAllString(t, -1)...)
+		for _, m := range cweRe.FindAllStringSubmatch(t, -1) {
+			out = append(out, "CWE-"+m[1])
+		}
 	}
 	return sortedUnique(out)
 }

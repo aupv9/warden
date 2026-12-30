@@ -267,6 +267,15 @@ func TestOpengrepSecuritySeverityHostile(t *testing.T) {
 	}
 }
 
+// CWE tags are looked up by "CWE-<n>": leading zeros go, junk isn't one.
+func TestCWETagsNormalized(t *testing.T) {
+	doc := st.Doc([]any{st.M{"ruleId": "r", "message": st.M{"text": "m"}, "locations": []any{st.Loc("a.py", 1)}}},
+		st.M{"id": "r", "properties": st.M{"tags": []any{"CWE-089: SQL Injection", "CWE-89", "CWE-0", "CWE-", "xCWE-7", "CWE-12345678", "CWE-79 and CWE-22", 5}}})
+	if f := one(t, parse(t, doc, "opengrep", sarif.Options{})); !slices.Equal(f.CWE, []string{"CWE-22", "CWE-79", "CWE-89"}) {
+		t.Fatal(f.CWE)
+	}
+}
+
 // checkFlow is what FuzzParse asserts of every data flow: bounded, from a
 // source to a sink, inside the upload, storable, and no line twice in a row.
 func checkFlow(t *testing.T, f sarif.Finding) {
