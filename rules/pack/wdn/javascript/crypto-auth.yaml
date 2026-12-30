@@ -109,8 +109,6 @@ rules:
                   function $NAME(...) { ... }
               - pattern-inside: |
                   $NAME = (...) => { ... }
-              - pattern-inside: |
-                  class $CL { $NAME(...) { ... } }
           - metavariable-regex:
               metavariable: $NAME
               regex: (?i)^_*(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
@@ -198,8 +196,6 @@ rules:
               function $FUNC(...) { ... <... $L.verify(...) ...>; ... }
           - pattern-not-inside: |
               (...) => { ... <... $L.verify(...) ...>; ... }
-          - pattern-not-inside: |
-              class $CL { $FUNC(...) { ... <... $L.verify(...) ...>; ... } }
       - patterns:
           - pattern-either:
               - pattern: 'jwt.verify($X, $KEY, {..., algorithms: [..., "none", ...], ...}, ...)'

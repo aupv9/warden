@@ -1,0 +1,35 @@
+// Calls that only look like a sink.
+app.patch('/items/:id', async (req, res) => {
+  // ok: sql-injection
+  const range = /bytes=(\d*)/.exec(req.headers.range);
+  // ok: sql-injection
+  await registry.execute(req.body.name, req.body.args);
+  // ok: nosql-injection
+  await itemsService.updateOne(req.params.id, req.body);
+  // ok: nosql-injection
+  await Item.deleteOne(req.params);
+  // ok: mass-assignment
+  const query = new URLSearchParams(req.body);
+  const result = await render(req.body);
+  // ok: reflected-xss
+  res.send(result);
+});
+
+app.post('/items', async (req, res) => {
+  const item = new Item(req.body);
+  // ruleid: mass-assignment
+  const other = new Item(req.body);
+  await other.save();
+});
+
+class Sessions {
+  createToken() {
+    // ruleid: insecure-random-token
+    return Math.random().toString(36);
+  }
+
+  pick(list) {
+    // ok: insecure-random-token
+    return list[Math.floor(Math.random() * list.length)];
+  }
+}

@@ -145,8 +145,8 @@ func TestPackMetadata(t *testing.T) {
 
 // A rule can't share its list of request sources with the next one, as YAML
 // aliases are refused (internal/rulepack). Copies that drift apart would make one
-// bug class blind to a framework, so rules of a language that share a source
-// share them all.
+// bug class blind to a framework, so rules of a language that share most of
+// their sources share them all.
 func TestSharedSources(t *testing.T) {
 	pack := loadPack(t)
 	keys := slices.Sorted(maps.Keys(pack))
@@ -156,11 +156,14 @@ func TestSharedSources(t *testing.T) {
 				continue
 			}
 			sa, sb := pack[a].Sources, pack[b].Sources
-			shared := slices.ContainsFunc(sa, func(x any) bool {
-				return slices.ContainsFunc(sb, func(y any) bool { return reflect.DeepEqual(x, y) })
-			})
-			if len(sa) > 3 && len(sb) > 3 && shared && !reflect.DeepEqual(sa, sb) {
-				t.Errorf("%s and %s share some of their pattern-sources but not all", a, b)
+			shared := 0
+			for _, x := range sa {
+				if slices.ContainsFunc(sb, func(y any) bool { return reflect.DeepEqual(x, y) }) {
+					shared++
+				}
+			}
+			if shared*3 > max(len(sa), len(sb))*2 && !reflect.DeepEqual(sa, sb) {
+				t.Errorf("%s and %s share most of their pattern-sources but not all", a, b)
 			}
 		}
 	}

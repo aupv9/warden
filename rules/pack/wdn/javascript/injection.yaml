@@ -145,6 +145,12 @@ rules:
     pattern-sinks:
       - patterns:
           - pattern-either:
+              # knex, Prisma
+              - patterns:
+                  - pattern: $Q.$M($X, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(whereRaw|orWhereRaw|havingRaw|orderByRaw|groupByRaw|joinRaw|selectRaw|fromRaw|\$queryRawUnsafe|\$executeRawUnsafe)$
               - patterns:
                   - pattern-either:
                       - pattern: $DB.$M($X, ...)
@@ -152,11 +158,10 @@ rules:
                       - pattern: "$DB.$M({..., sql: $X, ...}, ...)"
                   - metavariable-regex:
                       metavariable: $M
-                      regex: ^(query|execute|raw|whereRaw|orWhereRaw|havingRaw|orderByRaw|groupByRaw|joinRaw|selectRaw|fromRaw|literal|unsafe|\$queryRawUnsafe|\$executeRawUnsafe|exec|prepare|one|none|oneOrNone|many|manyOrNone|any)$
+                      regex: ^(query|execute|raw|literal|unsafe|exec|prepare|one|none|oneOrNone|many|manyOrNone|any)$
                   - metavariable-regex:
                       metavariable: $DB
-                      regex: (?i)^(?!.*(axios|http|fetch|regex|child_process|cp|graphql|gql|re|pattern|promise|url|router|app)$)
-              # TypeORM query builder
+                      regex: (?i)^(await |\(await )?([\w.$()]*\.)?\w*(db|database|conn|connection|pool|client|sql|sqlite|sequelize|knex|prisma|dataSource|manager|runner|tx|trx|t|transaction|pg|mysql|postgres|orm|em|session|repo|repository|models)(\(.*\))?$|^(knex|db)\(
               - patterns:
                   - pattern: $QB.$M($X, ...)
                   - metavariable-regex:
@@ -313,6 +318,9 @@ rules:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
 
+      # Path parameters and headers are strings.
+      - pattern: $R.params
+      - pattern: $R.headers
       - pattern: String(...)
       - pattern: $X.toString()
       - pattern: $X.trim()
@@ -340,6 +348,9 @@ rules:
                   - metavariable-regex:
                       metavariable: $M
                       regex: ^(findOne|findOneAndUpdate|findOneAndDelete|findOneAndReplace|deleteOne|deleteMany|updateOne|updateMany|replaceOne|countDocuments|aggregate)$
+                  - metavariable-regex:
+                      metavariable: $MODEL
+                      regex: (?i)^(?!.*(service|repository|repo|store|manager|api|client|controller)$)
                   # Sequelize, Prisma and TypeORM take an options object there
                   - pattern-not: "$MODEL.$M({..., where: $W, ...}, ...)"
               - patterns:
@@ -769,6 +780,11 @@ rules:
       - pattern: $R.file.filename
       - pattern: $R.file.buffer
       - pattern: $F.filepath
+      - patterns:
+          - pattern: $F.path
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^\w*[fF]ile$
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -875,10 +891,6 @@ rules:
               (...) => { ... if (<... $R.startsWith(...) ...>) { ... } ... }
           - pattern-not-inside: |
               function (...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
-          - pattern-not-inside: |
-              class $CL { $FUNC(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... } }
-          - pattern-not-inside: |
-              class $CL { async $FUNC(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... } }
 
   - id: ssrf
     languages: [javascript, typescript]
@@ -1345,6 +1357,20 @@ rules:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
 
+      # The result of an asynchronous call isn't the value passed to it.
+      - exact: true
+        patterns:
+          - pattern: await $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!.*\b(json|text|formData|parseBody|body)$)
+      - patterns:
+          - pattern-either:
+              - pattern: $F(...)
+              - pattern: $O.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize)\w*(url|path|redirect)\w*)$
       # The request's own address
       - patterns:
           - pattern: $R.$PROP
@@ -1471,6 +1497,20 @@ rules:
       - pattern: $X.length
       - pattern: typeof $X
 
+      # The result of an asynchronous call isn't the value passed to it.
+      - exact: true
+        patterns:
+          - pattern: await $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!.*\b(json|text|formData|parseBody|body)$)
+      - patterns:
+          - pattern-either:
+              - pattern: $F(...)
+              - pattern: $O.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize)\w*(url|path|redirect)\w*)$
       - pattern: escape(...)
       - pattern: encodeURIComponent(...)
       - pattern: JSON.stringify(...)
@@ -1538,10 +1578,7 @@ rules:
               - patterns:
                   - pattern-either:
                       - pattern: $RES.send($X)
-                      - pattern: $RES.write($X)
-                      - pattern: $RES.end($X)
                       - pattern: $RES.status(...).send($X)
-                      - pattern: $RES.status(...).end($X)
                   - metavariable-regex:
                       metavariable: $RES
                       regex: ^(res|response|this\.res)$
@@ -1552,6 +1589,18 @@ rules:
                   - metavariable-regex:
                       metavariable: $X
                       regex: ^(?!(req|request)\.(body|query|params|headers|cookies|file|files|rawBody)$)
+              # write and end set no Content-Type: only markup is shown as HTML.
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RES.write($X)
+                      - pattern: $RES.end($X)
+                      - pattern: $RES.status(...).end($X)
+                  - metavariable-regex:
+                      metavariable: $RES
+                      regex: ^(res|response|this\.res)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: (?s).*["'`][^"'`]*<[a-zA-Z!/]
               - patterns:
                   - pattern: $C.html($X)
                   - metavariable-regex:
@@ -1952,9 +2001,15 @@ rules:
                       - pattern: '$MODEL.updateOne($ID, {$set: $X}, ...)'
                       - pattern: '$MODEL.create({data: $X, ...})'
                       - pattern: '$MODEL.update({..., data: $X, ...})'
-                      - pattern: new $MODEL($X)
+                      - pattern: new $MODEL($X).save(...)
+                      - patterns:
+                          - pattern: new $MODEL($X)
+                          - pattern-inside: |
+                              $O = new $MODEL($X)
+                              ...
+                              $O.save(...)
                       - pattern: '$MODEL.create({...$X, ...})'
-                      - pattern: 'new $MODEL({...$X, ...})'
+                      - pattern: 'new $MODEL({...$X, ...}).save(...)'
                   - metavariable-regex:
                       metavariable: $MODEL
                       regex: ^([\w.]*\.)?([A-Z]\w*(?<!Error|Date|Event|Client|Request)|prisma\.\w+|db\.\w+)$|^prisma
