@@ -1,0 +1,19 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+export async function GET(request: NextRequest) {
+  const target = request.nextUrl.searchParams.get('url');
+  // ruleid: ssrf
+  await fetch(target);
+  // ruleid: open-redirect
+  return NextResponse.redirect(target);
+}
+
+export async function POST(request: NextRequest) {
+  const { id } = await request.json();
+  // ruleid: sql-injection
+  await sql.unsafe(`DELETE FROM items WHERE id = '${id}'`);
+  // ok: sql-injection
+  await sql`DELETE FROM items WHERE id = ${id}`;
+  // ok: open-redirect
+  return NextResponse.redirect(new URL('/items', request.url));
+}

@@ -1,0 +1,76 @@
+const crypto = require('crypto');
+const https = require('https');
+const jwt = require('jsonwebtoken');
+const libxmljs = require('libxmljs');
+const cors = require('cors');
+
+// ruleid: tls-certificate-validation-disabled
+const agent = new https.Agent({ rejectUnauthorized: false });
+// ok: tls-certificate-validation-disabled
+const goodAgent = new https.Agent({ ca: internalCa });
+// ruleid: tls-certificate-validation-disabled
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
+function store(password, content) {
+  // ruleid: weak-password-hash
+  crypto.createHash('sha256').update(password).digest('hex');
+  // ruleid: weak-password-hash
+  crypto.createHash('md5').update(salt + password).digest('hex');
+  // ok: weak-password-hash
+  crypto.createHash('sha256').update(content).digest('hex');
+  // ok: weak-password-hash
+  crypto.scryptSync(password, salt, 64);
+}
+
+function codes() {
+  // ruleid: insecure-random-token
+  const resetToken = Math.random().toString(36).slice(2);
+  // ruleid: insecure-random-token
+  const otp = Math.floor(100000 + Math.random() * 900000);
+  // ok: insecure-random-token
+  const sessionToken = crypto.randomBytes(32).toString('hex');
+  // ok: insecure-random-token
+  const delay = Math.random() * 1000;
+}
+
+function generatePassword() {
+  // ruleid: insecure-random-token
+  return Math.random().toString(36);
+}
+
+app.get('/me', (req, res) => {
+  // ruleid: jwt-signature-not-verified
+  const claims = jwt.decode(req.headers.authorization);
+  res.json(claims);
+});
+
+app.get('/verified', (req, res) => {
+  // ok: jwt-signature-not-verified
+  const header = jwt.decode(req.headers.authorization, { complete: true });
+  const claims = jwt.verify(req.headers.authorization, keyFor(header), { algorithms: ['RS256'] });
+  res.json(claims);
+});
+
+// ruleid: xxe-external-entities
+libxmljs.parseXml(body, { noent: true });
+// ok: xxe-external-entities
+libxmljs.parseXml(body, { noent: false });
+
+// ruleid: cors-reflected-origin-with-credentials
+app.use(cors({ origin: true, credentials: true }));
+// ok: cors-reflected-origin-with-credentials
+app.use(cors({ origin: ['https://app.example.com'], credentials: true }));
+
+zip.on('entry', (entry) => {
+  // ruleid: zip-slip
+  entry.pipe(fs.createWriteStream(path.join(target, entry.path)));
+});
+
+zip.on('entry', (entry) => {
+  const file = path.resolve(target, entry.path);
+  if (!file.startsWith(target + path.sep)) {
+    return;
+  }
+  // ok: zip-slip
+  entry.pipe(fs.createWriteStream(file));
+});

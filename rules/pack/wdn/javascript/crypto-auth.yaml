@@ -1,0 +1,314 @@
+rules:
+  - id: tls-certificate-validation-disabled
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Certificate checks are switched off for this client, so anyone on the network path can read and change the
+      traffic. Leave them on; for a private CA, pass its certificate in the ca option or NODE_EXTRA_CA_CERTS.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: "new https.Agent({..., rejectUnauthorized: false, ...})"
+      - pattern: "tls.connect(..., {..., rejectUnauthorized: false, ...}, ...)"
+      - pattern: "https.$F(..., {..., rejectUnauthorized: false, ...}, ...)"
+      - pattern: "new $AGENT({..., connect: {..., rejectUnauthorized: false, ...}, ...})"
+      - pattern: "{..., ssl: {..., rejectUnauthorized: false, ...}, ...}"
+      - pattern: "{..., tls: {..., rejectUnauthorized: false, ...}, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = 0
+      - pattern: process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"
+
+  - id: weak-password-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A password is hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2), which can be brute-forced at
+      billions of guesses per second if the database leaks. Use a password hash: argon2, bcrypt or crypto.scrypt.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-916: Use of Password Hash With Insufficient Computational Effort"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME
+              - pattern: $OBJ.$NAME
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^((new|old|user|raw|plain|clear|login|account|current|confirm)_?)?(password|passwd|pwd|passphrase)(_?(str|string|bytes|plain|text))?$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: crypto.createHash("$ALG").update($X, ...)
+                      - pattern: createHash("$ALG").update($X, ...)
+                  - metavariable-regex:
+                      metavariable: $ALG
+                      regex: (?i)^(md5|sha-?1|sha-?224|sha-?256|sha-?384|sha-?512)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: CryptoJS.$F($X, ...)
+                      - pattern: $F($X)
+                  - metavariable-regex:
+                      metavariable: $F
+                      regex: ^(MD5|SHA1|SHA256|SHA512|md5|sha1|sha256|sha512)$
+          - focus-metavariable: $X
+
+  - id: insecure-random-token
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A secret value (token, password, one-time code, salt) is built with Math.random, which is predictable, so
+      an attacker can guess it. Use crypto.randomBytes, crypto.randomInt or crypto.randomUUID.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.0"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: Math.random()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = $X
+              - pattern: $O.$NAME = $X
+              - pattern: "{..., $NAME: $X, ...}"
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|reset\w*code|captcha|auth_?code|private_?key|secret_?key)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $NAME(...) { ... }
+              - pattern-inside: |
+                  $NAME = (...) => { ... }
+              - pattern-inside: |
+                  class $CL { $NAME(...) { ... } }
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^_*(gen|generate|create|new|random|make|build|get)\w*(token|passw(or)?d|passcode|secret|otp|csrf|nonce|salt|api_?key|session_?id|verif\w*code|auth_?code)$
+          - pattern: return $X
+          - focus-metavariable: $X
+
+  - id: jwt-signature-not-verified
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The token from the request is decoded without checking its signature, so anyone can forge its claims (user
+      id, roles). Use jwt.verify with the key and a fixed algorithms list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-347: Improper Verification of Cryptographic Signature"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx\.req|context\.request|\w+Req|\w+Request)$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|body|params|cookies|signedCookies|headers|rawHeaders|files|file|originalUrl|url|hostname|nextUrl|rawBody|querystring)$
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(this\.)?(req|request|ctx\.request|ctx)$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(param|header|json|formData|text)$
+      - patterns:
+          - pattern: $CTX.$PROP
+          - metavariable-regex:
+              metavariable: $CTX
+              regex: ^ctx$
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(query|params|querystring)$
+      - pattern: $C.req.query(...)
+      - pattern: $C.req.param(...)
+      - pattern: $C.req.json(...)
+      - pattern: $C.req.parseBody(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class $CL { $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+              - pattern-inside: |
+                  class $CL { async $METHOD(..., @$DECO(...) $P: $T, ...) { ... } }
+          - metavariable-regex:
+              metavariable: $DECO
+              regex: ^(Query|Param|Body|Headers|Cookies|UploadedFile)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(number|boolean)$)
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: jwt.decode($X, ...)
+              - pattern: jsonwebtoken.decode($X, ...)
+              - pattern: jwtDecode($X, ...)
+              - pattern: jwt_decode($X, ...)
+              - pattern: decodeJwt($X)
+          - focus-metavariable: $X
+          # jwt-simple's decode takes the key and checks the signature
+          - pattern-not: jwt.decode($TOKEN, $KEY)
+          # Reading the key id or issuer first, then verifying, is how JWKS works.
+          - pattern-not-inside: |
+              function $FUNC(...) { ... <... $L.verify(...) ...>; ... }
+          - pattern-not-inside: |
+              (...) => { ... <... $L.verify(...) ...>; ... }
+          - pattern-not-inside: |
+              class $CL { $FUNC(...) { ... <... $L.verify(...) ...>; ... } }
+      - patterns:
+          - pattern-either:
+              - pattern: 'jwt.verify($X, $KEY, {..., algorithms: [..., "none", ...], ...}, ...)'
+              - pattern: 'jwt.verify($X, null, ...)'
+          - focus-metavariable: $X
+
+  - id: xxe-external-entities
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      libxmljs replaces entities when noent is true, so a document from outside can read local files or make the
+      server send requests. Leave noent off.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: "libxmljs.parseXml($X, {..., noent: true, ...})"
+      - pattern: "libxmljs.parseXmlString($X, {..., noent: true, ...})"
+      - pattern: "libxml.parseXml($X, {..., noent: true, ...})"
+      - pattern: "libxmljs.parseXmlAsync($X, {..., noent: true, ...})"
+
+  - id: cors-reflected-origin-with-credentials
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The response allows whatever origin the request names and also allows credentials, so any website the user
+      visits can read this site's answers as that user. List the trusted origins.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-942: Permissive Cross-domain Policy with Untrusted Domains"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: "cors({..., origin: true, ..., credentials: true, ...})"
+      - pattern: "$APP.enableCors({..., origin: true, ..., credentials: true, ...})"
+      - pattern: |
+          $RES.$SET("Access-Control-Allow-Origin", $REQ.headers.origin);
+          ...
+          $RES.$SET("Access-Control-Allow-Credentials", $T);
+      - pattern: |
+          $RES.$SET("Access-Control-Allow-Origin", $REQ.header("Origin"));
+          ...
+          $RES.$SET("Access-Control-Allow-Credentials", $T);
+
+  - id: zip-slip
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The name of an archive entry is used as a file path without a check, so an archive with "../" names writes
+      outside the target directory (Zip Slip) and can overwrite code or configuration. Resolve the path and
+      require that it starts with the target directory plus a separator.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.1"
+      license: MIT
+      references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: $ENTRY.$NAME
+          - metavariable-regex:
+              metavariable: $ENTRY
+              regex: ^(\w*[eE]ntry|header|zipEntry)$
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: ^(fileName|entryName|path|name)$
+          - pattern-either:
+              - pattern-inside: |
+                  $Z.on("entry", $CB)
+              - pattern-inside: |
+                  for (const $ENTRY of $Z.getEntries()) { ... }
+              - pattern-inside: |
+                  $Z.getEntries().forEach($CB)
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.includes("..")
+              - pattern: $X.indexOf("..")
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fs.createWriteStream($X, ...)
+              - pattern: fs.writeFileSync($X, ...)
+              - pattern: fs.writeFile($X, ...)
+              - pattern: fs.promises.writeFile($X, ...)
+              - pattern: $E.pipe(fs.createWriteStream($X, ...))
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              (...) => { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              function (...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              for (const $E of $L) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
