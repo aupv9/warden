@@ -129,6 +129,56 @@ rules:
               - pattern: $RE.IsMatch($X)
               - pattern: $X.All(char.IsLetterOrDigit)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -286,6 +336,56 @@ rules:
               - pattern: $RE.IsMatch($X)
               - pattern: $X.All(char.IsLetterOrDigit)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -417,6 +517,65 @@ rules:
               - pattern: Regex.IsMatch($X, "...")
               - pattern: $RE.IsMatch($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.Contains("..", ...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.Contains("..", ...) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.Contains("..", ...) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.IndexOfAny(Path.GetInvalidFileNameChars()) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.IndexOfAny(Path.GetInvalidFileNameChars()) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.IndexOfAny(Path.GetInvalidFileNameChars()) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -576,6 +735,47 @@ rules:
               - pattern: $X.StartsWith("...", ...)
               - pattern: Regex.IsMatch($X, "...")
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X.Host) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X.Host) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X.Host) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+          - pattern: $X
       # var u = new Uri(target), and a test of u.Host further down
       - by-side-effect: true
         patterns:
@@ -739,6 +939,65 @@ rules:
               - pattern: $INTERACTION.IsValidReturnUrl($X)
               - pattern: $INTERACTION.GetAuthorizationContextAsync($X, ...)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $URL.IsLocalUrl($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $URL.IsLocalUrl($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $URL.IsLocalUrl($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... IsLocalUrl($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... IsLocalUrl($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... IsLocalUrl($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.StartsWith("...", ...) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $INTERACTION.IsValidReturnUrl($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $INTERACTION.IsValidReturnUrl($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $INTERACTION.IsValidReturnUrl($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $INTERACTION.GetAuthorizationContextAsync($X, ...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $INTERACTION.GetAuthorizationContextAsync($X, ...) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $INTERACTION.GetAuthorizationContextAsync($X, ...) ...>) $THEN;
+                      ...
+          - pattern: $X
       # var u = new Uri(target), and a test of u.Host further down
       - by-side-effect: true
         patterns:
@@ -1025,6 +1284,56 @@ rules:
               - pattern: $RE.IsMatch($X)
               - pattern: $X.All(char.IsLetterOrDigit)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1161,6 +1470,56 @@ rules:
               - pattern: $RE.IsMatch($X)
               - pattern: $X.All(char.IsLetterOrDigit)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1267,6 +1626,38 @@ rules:
               - pattern: Regex.IsMatch($X, "...")
               - pattern: $RE.IsMatch($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1397,6 +1788,56 @@ rules:
               - pattern: $RE.IsMatch($X)
               - pattern: $X.All(char.IsLetterOrDigit)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.Contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.ContainsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Regex.IsMatch($X, "...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.IsMatch($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.All(char.IsLetterOrDigit) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

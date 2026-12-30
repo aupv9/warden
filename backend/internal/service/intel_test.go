@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -213,7 +214,7 @@ func TestIssueIntelFieldsAndEPSSSort(t *testing.T) {
 
 func TestIssueTotalsKEVAndLicenses(t *testing.T) {
 	w := newIntelWorld(t)
-	tot, err := w.s.IssueTotals(context.Background(), w.actor(), "")
+	tot, err := w.s.IssueTotals(context.Background(), w.actor(), service.IssueFilter{})
 	if err != nil || tot.KEV != 2 || tot.Licenses != 1 || tot.Active != 7 {
 		t.Fatalf("%+v %v", tot, err)
 	}
@@ -228,11 +229,11 @@ func TestGateFailOnKEV(t *testing.T) {
 	w.f.AddOccurrence(w.ids["kev-no-score"], sc)
 	w.f.AddOccurrence(w.ids["epss-only"], w.f.AddScan(w.p, w.u, "completed", 10))
 
-	g, err := w.s.Gate(ctx, w.actor(), sc, "", "")
+	g, err := w.s.Gate(ctx, w.actor(), sc, service.GateOptions{FailOn: "", FailOnKEV: ""})
 	if err != nil || !g.Pass || g.FailOnKEV || g.KEV != 2 || len(g.Blocking) != 0 {
 		t.Fatalf("%+v %v", g, err)
 	}
-	g, err = w.s.Gate(ctx, w.actor(), sc, "high", "true")
+	g, err = w.s.Gate(ctx, w.actor(), sc, service.GateOptions{FailOn: "high", FailOnKEV: "true"})
 	if err != nil || g.Pass || !g.FailOnKEV || g.KEV != 2 || len(g.Blocking) != 2 ||
 		g.Blocking[0].ID != w.ids["kev-no-score"] || !g.Blocking[0].KEV || *g.Blocking[1].EPSS != 0.9 {
 		t.Fatalf("%+v %v", g, err)
@@ -240,16 +241,52 @@ func TestGateFailOnKEV(t *testing.T) {
 	// A KEV issue that is accepted or a false positive doesn't block.
 	w.f.SetIssue(w.ids["kev-high-epss"], func(r *servicetest.IssueRow) { r.Status = "risk_accepted" })
 	w.f.SetIssue(w.ids["kev-no-score"], func(r *servicetest.IssueRow) { r.Status = "false_positive" })
-	if g, err = w.s.Gate(ctx, w.actor(), sc, "high", "true"); err != nil || !g.Pass || g.KEV != 0 {
+	if g, err = w.s.Gate(ctx, w.actor(), sc, service.GateOptions{FailOn: "high", FailOnKEV: "true"}); err != nil || !g.Pass || g.KEV != 0 {
 		t.Fatalf("%+v %v", g, err)
 	}
 	for _, bad := range []string{"yes", "1", "TRUE"} {
-		if _, err := w.s.Gate(ctx, w.actor(), sc, "", bad); status(err) != http.StatusUnprocessableEntity {
+		if _, err := w.s.Gate(ctx, w.actor(), sc, service.GateOptions{FailOn: "", FailOnKEV: bad}); status(err) != http.StatusUnprocessableEntity {
 			t.Fatal(bad, err)
 		}
 	}
 	// Both invalid parameters are reported together.
-	if _, err := w.s.Gate(ctx, w.actor(), sc, "info", "x"); len(fields(err)) != 2 {
+	if _, err := w.s.Gate(ctx, w.actor(), sc, service.GateOptions{FailOn: "info", FailOnKEV: "x"}); len(fields(err)) != 2 {
+		t.Fatal(err)
+	}
+}
+
+// Each selected tool counts by its own run: anything but succeeded, or no
+// run at all, makes the scan incomplete, whatever the scan's status says.
+func TestGateIncompleteTools(t *testing.T) {
+	w := newIntelWorld(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		status string
+		runs   []service.ToolRun
+		want   []string
+	}{
+		{"completed", []service.ToolRun{{Tool: "gitleaks", Status: "succeeded"}}, []string{}},
+		{"partial", []service.ToolRun{{Tool: "gitleaks", Status: "failed"}, {Tool: "trivy", Status: "succeeded"}}, []string{"gitleaks"}},
+		{"partial", []service.ToolRun{{Tool: "gitleaks", Status: "timeout"}}, []string{"gitleaks"}},
+		{"partial", []service.ToolRun{{Tool: "gitleaks", Status: "skipped"}}, []string{"gitleaks"}},
+		{"running", []service.ToolRun{{Tool: "gitleaks", Status: "running"}}, []string{"gitleaks"}},
+		{"queued", []service.ToolRun{{Tool: "gitleaks", Status: "queued"}}, []string{"gitleaks"}},
+		// A run of a tool the scan didn't select doesn't stand in for one it did.
+		{"completed", []service.ToolRun{{Tool: "opengrep", Status: "succeeded"}}, []string{"gitleaks"}},
+		{"completed", nil, []string{"gitleaks"}},
+	} {
+		sc := w.f.AddScan(w.p, w.u, c.status, 10)
+		w.f.SetToolRuns(sc, c.runs)
+		g, err := w.s.Gate(ctx, w.actor(), sc, service.GateOptions{})
+		if err != nil || !slices.Equal(g.IncompleteTools, c.want) || g.Complete != (len(c.want) == 0) || g.Pass != g.Complete || !g.FailOnIncomplete {
+			t.Fatalf("%s %+v: %+v %v", c.status, c.runs, g, err)
+		}
+		g, err = w.s.Gate(ctx, w.actor(), sc, service.GateOptions{FailOnIncomplete: "false"})
+		if err != nil || g.Pass != (c.status == "completed" || c.status == "partial") {
+			t.Fatalf("%s %+v: %+v %v", c.status, c.runs, g, err)
+		}
+	}
+	if _, err := w.s.Gate(ctx, w.actor(), w.f.AddScan(w.p, w.u, "completed", 10), service.GateOptions{FailOn: "x", FailOnKEV: "x", FailOnIncomplete: "x"}); len(fields(err)) != 3 {
 		t.Fatal(err)
 	}
 }

@@ -100,6 +100,12 @@ func issueWhere(a *args, q service.IssueQuery) string {
 	if len(q.Severities) > 0 {
 		w = append(w, `i.severity = ANY(`+a.add(q.Severities)+`::severity[])`)
 	}
+	if len(q.Confidences) > 0 {
+		w = append(w, `i.confidence = ANY(`+a.add(q.Confidences)+`::text[])`)
+	}
+	if q.OWASP != "" {
+		w = append(w, effectiveCWEs+` && `+a.add(owaspCWEs(q.OWASP))+`::text[]`) // compliance.go
+	}
 	if q.AssigneeNone {
 		w = append(w, `i.assignee_id IS NULL`)
 	} else if q.AssigneeID != nil {
@@ -141,6 +147,12 @@ func issueWhere(a *args, q service.IssueQuery) string {
 		// Imported issues are exactly those of tool external, and all of
 		// them have an '(import) …' target (issue_external_tool/_target).
 		w = append(w, `i.tool = `+a.add(service.ToolExternal))
+	}
+	if q.Dependency != "" {
+		w = append(w, `i.dependency = `+a.add(q.Dependency))
+	}
+	if q.Reachability != "" {
+		w = append(w, `i.reachability = `+a.add(q.Reachability))
 	}
 	if q.Target != "" {
 		w = append(w, `i.target = `+a.add(q.Target))
@@ -230,7 +242,7 @@ func buildIssueExport(q service.IssueQuery) (string, args) {
 	var a args
 	q.After = nil
 	return `SELECT p.key || '-' || i.number, p.name, i.title, i.severity::text, i.status::text, i.tool, i.external_tool, i.rule_id,
-		i.file_path, i.start_line, i.target, i.cve, coalesce(vi.kev, false), vi.epss, au.email::text, i.due_at, i.created_at, i.updated_at` +
+		i.file_path, i.start_line, i.target, i.cve, coalesce(vi.kev, false), vi.epss, au.email::text, i.due_at, i.created_at, i.updated_at, i.confidence, i.cwe` +
 		issueFrom + issueWhere(&a, q) + issueOrder(q.Sort) + ` LIMIT ` + a.add(q.Limit), a
 }
 
@@ -246,7 +258,7 @@ func (r *Repo) ExportIssues(ctx context.Context, q service.IssueQuery, fn func(s
 	for rows.Next() {
 		var e service.IssueExportRow
 		if err := rows.Scan(&e.Key, &e.ProjectName, &e.Title, &e.Severity, &e.Status, &e.Tool, &e.ExternalTool, &e.RuleID, &e.FilePath, &e.Line,
-			&e.Target, &e.CVE, &e.KEV, &e.EPSS, &e.Assignee, &e.DueAt, &e.CreatedAt, &e.UpdatedAt); err != nil {
+			&e.Target, &e.CVE, &e.KEV, &e.EPSS, &e.Assignee, &e.DueAt, &e.CreatedAt, &e.UpdatedAt, &e.Confidence, &e.CWE); err != nil {
 			return err
 		}
 		if err := fn(e); err != nil {

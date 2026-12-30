@@ -173,8 +173,9 @@ export function CiSetupCard({ project, canManage }: { project: Project; canManag
       </div>
       <p className="muted small" style={{ marginTop: 10 }}>
         The job fails when the scan has active issues at or above <code>--fail-on</code> (exit code 1), or when the scan can't
-        finish (exit code 2). False positives and accepted risks never block. The CLI zips git-tracked and untracked, not-ignored
-        files only.
+        finish (exit code 2). A scan where one of the scanners crashed or timed out fails the job too (exit code 1), because what that scanner would have found is
+        missing; add <code>--allow-incomplete</code> to <code>warden scan</code> to let such a scan pass on the results it has. False positives and accepted risks never
+        block. The CLI zips git-tracked and untracked, not-ignored files only.
       </p>
     </Card>
   );

@@ -1,0 +1,19 @@
+class A
+  def a
+    t = params[:t]
+    if t && OK.include?(t)
+      # ok: open-redirect
+      redirect_to t
+    end
+  end
+  def b
+    t = params[:t]
+    return if t.nil? || !OK.include?(t)
+    # ok: open-redirect
+    redirect_to t
+  end
+  def c
+    # ruleid: open-redirect
+    redirect_to params[:t]
+  end
+end

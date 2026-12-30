@@ -1,0 +1,80 @@
+package api
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"os/exec"
+	"time"
+)
+
+// bench:begin cmdi-1
+func Ping(w http.ResponseWriter, r *http.Request) {
+	host := r.URL.Query().Get("host")
+	out, err := exec.CommandContext(r.Context(), "sh", "-c", "ping -c 3 "+host).CombinedOutput()
+	if err != nil {
+		http.Error(w, "ping failed", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = w.Write(out)
+}
+
+// bench:end cmdi-1
+
+// bench:begin cmdi-2
+func PingAddr(w http.ResponseWriter, r *http.Request) {
+	ip := net.ParseIP(r.URL.Query().Get("host"))
+	if ip == nil {
+		http.Error(w, "not an IP address", http.StatusBadRequest)
+		return
+	}
+	out, err := exec.CommandContext(r.Context(), "ping", "-c", "3", ip.String()).CombinedOutput()
+	if err != nil {
+		http.Error(w, "ping failed", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = w.Write(out)
+}
+
+// bench:end cmdi-2
+
+// bench:begin cmdi-3
+func runShell(ctx context.Context, line string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "/bin/bash", "-c", line).Output()
+}
+
+func ExportRepo(w http.ResponseWriter, r *http.Request) {
+	branch := r.PostFormValue("branch")
+	out, err := runShell(r.Context(), "git -C /srv/repo archive --format=tar "+branch+" | gzip")
+	if err != nil {
+		http.Error(w, "export failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	_, _ = w.Write(out)
+}
+
+// bench:end cmdi-3
+
+// bench:begin cmdi-4
+func ServiceStatus(w http.ResponseWriter, r *http.Request) {
+	var unit string
+	switch r.URL.Query().Get("service") {
+	case "web":
+		unit = "nginx.service"
+	case "queue":
+		unit = "rabbitmq-server.service"
+	default:
+		http.Error(w, "unknown service", http.StatusNotFound)
+		return
+	}
+	out, _ := exec.Command("systemctl", "status", "--no-pager", unit).Output()
+	w.Header().Set("Content-Type", "text/plain")
+	_, _ = w.Write(out)
+}
+
+// bench:end cmdi-4

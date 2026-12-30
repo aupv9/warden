@@ -1,0 +1,11 @@
+package a
+func a(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
+ // ok: open-redirect
+ if t != "" && isLocalURL(t) { http.Redirect(w, r, t, 302) } }
+func b(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
+ if t == "" || !isLocalURL(t) { return }
+ // ok: open-redirect
+ http.Redirect(w, r, t, 302) }
+func c(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
+ // ruleid: open-redirect
+ http.Redirect(w, r, t, 302) }

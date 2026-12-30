@@ -69,6 +69,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -111,6 +176,29 @@ rules:
               - pattern: $RE.MatchString($X)
               - pattern: regexp.MatchString("...", $X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -219,6 +307,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -257,6 +410,29 @@ rules:
               - pattern: $RE.MatchString($X)
               - pattern: regexp.MatchString("...", $X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -338,6 +514,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -391,6 +632,47 @@ rules:
               - pattern: slices.Contains($ALLOWED, $X)
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.ContainsAny($X, ...) ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.ContainsAny($X, ...) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -525,6 +807,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -618,6 +965,68 @@ rules:
                       regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                          ...
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                      ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                              ...
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                              ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -698,6 +1107,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -792,6 +1266,68 @@ rules:
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
 
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      - pattern-inside: |
+                          if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                          ...
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^\w+(\.\w+)*(?<!\.Host)$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Host) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X.Hostname()) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                  - pattern-inside: |
+                      if <... $ALLOWED[$X.Hostname()] ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasPrefix($X, "...") ...> { ... }
+                      ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $CHECK(..., $X, ...) ...> { ... }
+                              ...
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                          - pattern-inside: |
+                              if <... $M.$CHECK(..., $X, ...) ...> { ... }
+                              ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+          - pattern: $X
       - pattern: $R.URL.Path
       - pattern: $R.URL.RequestURI()
       - pattern: $R.RequestURI
@@ -871,6 +1407,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -1014,6 +1615,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -1052,6 +1718,29 @@ rules:
               - pattern: $RE.MatchString($X)
               - pattern: regexp.MatchString("...", $X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1128,6 +1817,71 @@ rules:
               - pattern: $C.QueryParser(&$X)
               - pattern: json.NewDecoder($R.Body).Decode(&$X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.ShouldBindUri(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindJSON(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BindQuery(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.Bind(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.BodyParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $C.QueryParser(&$X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                  - pattern-inside: |
+                      if <... json.NewDecoder($R.Body).Decode(&$X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-propagators:
       - pattern: $SB.WriteString($X)
         from: $X
@@ -1154,6 +1908,29 @@ rules:
               - pattern: $RE.MatchString($X)
               - pattern: regexp.MatchString("...", $X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... regexp.MatchString("...", $X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1208,6 +1985,41 @@ rules:
               - pattern: $CHECK($X)
               - pattern: $O.$CHECK($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                  - pattern-inside: |
+                      if <... slices.Contains($ALLOWED, $X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $RE.MatchString($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.HasSuffix($X, ...) ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.HasSuffix($X, ...) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $CHECK($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $CHECK($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $O.$CHECK($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... $O.$CHECK($X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1306,6 +2118,29 @@ rules:
               - pattern: strings.Contains($X, "..")
               - pattern: fs.ValidPath($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... filepath.IsLocal($X) ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                  - pattern-inside: |
+                      if <... strings.Contains($X, "..") ...> { ... }
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                  - pattern-inside: |
+                      if <... fs.ValidPath($X) ...> { ... }
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

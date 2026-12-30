@@ -18,7 +18,8 @@ import (
 
 // exportColumns are the CSV's columns, in order (see the OpenAPI document).
 var exportColumns = []string{"key", "project", "title", "severity", "status", "tool", "rule_id", "file_path", "line",
-	"target", "cve", "kev", "epss", "assignee", "due_at", "created_at", "updated_at"}
+	"target", "cve", "kev", "epss", "assignee", "due_at", "created_at", "updated_at",
+	"confidence", "owasp"}
 
 // exportHeaders are the response headers set for the CSV, removed again when
 // the export fails before anything was sent.
@@ -30,6 +31,8 @@ func issueFilter(c *gin.Context) service.IssueFilter {
 		ProjectID: c.Query("project_id"), Status: c.QueryArray("status"), Severity: c.QueryArray("severity"),
 		Assignee: c.Query("assignee"), Tool: c.Query("tool"), PastSLA: c.Query("past_sla"), Q: c.Query("q"),
 		Kind: c.Query("kind"), KEV: c.Query("kev"), EPSSMin: c.Query("epss_min"), Source: c.Query("source"), Target: c.Query("target"),
+		Confidence: c.QueryArray("confidence"), OWASP: c.Query("owasp"),
+		Dependency: c.Query("dependency"), Reachability: c.Query("reachability"),
 		ExternalTool: c.Query("external_tool"), Sort: c.Query("sort"), PageParams: page(c),
 	}
 }
@@ -146,7 +149,8 @@ func exportRecord(r service.IssueExportRow) []string {
 		tool += ":" + *r.ExternalTool
 	}
 	rec := []string{r.Key, r.ProjectName, r.Title, r.Severity, r.Status, tool, r.RuleID, opt(r.FilePath), line,
-		r.Target, strings.Join(r.CVE, " "), strconv.FormatBool(r.KEV), epss, opt(r.Assignee), at(r.DueAt), at(&r.CreatedAt), at(&r.UpdatedAt)}
+		r.Target, strings.Join(r.CVE, " "), strconv.FormatBool(r.KEV), epss, opt(r.Assignee), at(r.DueAt), at(&r.CreatedAt), at(&r.UpdatedAt),
+		opt(r.Confidence), strings.Join(r.OWASP, " ")}
 	for k, v := range rec {
 		rec[k] = csvCell(v)
 	}

@@ -91,6 +91,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -211,6 +271,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -335,6 +455,88 @@ rules:
               - pattern: $X.matches("...")
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -483,6 +685,66 @@ rules:
               - pattern: $X.matches("...")
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X.getHost()) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       # URI u = new URI(target), and a test of u.getHost() further down
       - by-side-effect: true
         patterns:
@@ -507,6 +769,55 @@ rules:
                   ...
                   if (<... $H ...>) { ... }
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -641,6 +952,55 @@ rules:
               - pattern: $X.matches("...")
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       # URI u = new URI(target), and a test of u.getHost() further down
       - by-side-effect: true
         patterns:
@@ -665,6 +1025,55 @@ rules:
                   ...
                   if (<... $H ...>) { ... }
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URL($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... new URI($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... UriComponentsBuilder.fromUriString($X) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -889,6 +1298,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -999,6 +1468,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -1203,6 +1732,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -1396,6 +1985,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -1489,6 +2138,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -1589,6 +2298,66 @@ rules:
               - pattern: Pattern.matches("...", $X)
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.containsKey($X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.matches("...") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... Pattern.matches("...", $X) ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $RE.matcher($X).matches() ...>) $THEN;
+                      ...
+          - pattern: $X
       - patterns:
           - pattern: $X.replaceAll("$RE", "...")
           - metavariable-regex:
@@ -1666,6 +2435,44 @@ rules:
               - pattern: $X.contains("../")
               - pattern: $ALLOWED.contains($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $X.contains("../") ...>) $THEN;
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN;
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

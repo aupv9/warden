@@ -1,0 +1,14 @@
+def a(request):
+    t = request.GET.get("t")
+    if t and t in OK:
+        # ok: open-redirect
+        return redirect(t)
+def b(request):
+    t = request.GET.get("t")
+    if not t or t not in OK:
+        return
+    # ok: open-redirect
+    return redirect(t)
+def c(request):
+    # ruleid: open-redirect
+    return redirect(request.GET.get("t"))

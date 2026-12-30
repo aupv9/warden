@@ -1,0 +1,27 @@
+package com.example.shop.data
+
+import org.springframework.jdbc.core.JdbcTemplate
+
+class InvoiceRepository(private val jdbc: JdbcTemplate) {
+    // bench:begin x-sqli-1
+    fun findByCustomer(customer: String): List<Map<String, Any>> =
+        jdbc.queryForList("SELECT * FROM invoices WHERE customer = '$customer'")
+    // bench:end x-sqli-1
+
+    // bench:begin x-sqli-2
+    fun findByState(state: String): List<Map<String, Any>> =
+        jdbc.queryForList("SELECT * FROM invoices WHERE state = '$state'")
+    // bench:end x-sqli-2
+}
+
+class Printer {
+    // bench:begin x-cmdi-1
+    fun print(queue: String): Int =
+        Runtime.getRuntime().exec(arrayOf("sh", "-c", "lp -d $queue /srv/invoices/latest.pdf")).waitFor()
+    // bench:end x-cmdi-1
+
+    // bench:begin x-cmdi-2
+    fun printOn(queue: String): Int =
+        Runtime.getRuntime().exec(arrayOf("sh", "-c", "lp -d $queue /srv/invoices/latest.pdf")).waitFor()
+    // bench:end x-cmdi-2
+}

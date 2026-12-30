@@ -247,10 +247,15 @@ services:
 
   # The offline scanner data: Trivy DB, Opengrep rules, Gitleaks config,
   # KEV/EPSS/OSV feeds. Same host-path rule as the worker: sync-mirror.sh
-  # runs the Trivy image with -v "$MIRROR/trivy:/data".
+  # runs the Trivy image with -v "$MIRROR/trivy:/data". The Opengrep rules are
+  # built by WARDEN_IMAGE's warden-rulepack from this checkout's rules/pack:
+  # keep the image and the checkout on the same version.
   mirror:
     profiles: [mirror]
-    build: ./mirror
+    build:
+      context: ./mirror
+      args:
+        WARDEN_IMAGE: ${WARDEN_IMAGE:?set WARDEN_IMAGE (pinned by digest)}
     image: warden-mirror:local
     restart: "no"
     user: "65532:65532"

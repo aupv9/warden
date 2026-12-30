@@ -98,4 +98,9 @@ if [ "${SMOKE_SCANNER:-}" = 1 ]; then
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q worker)")" = healthy ] || fail "worker not healthy"
   compose exec -T worker docker info -f '{{json .Runtimes}}' | grep -q '"runsc"' || fail "worker: no runsc"
 fi
+
+echo "==> mirror image: warden-rulepack from WARDEN_IMAGE, and what sync-mirror.sh reads"
+WARDEN_MIRROR_DIR="${SMOKE_MIRROR:-$SMOKE_DIR/mirror}" compose --profile mirror build -q mirror
+WARDEN_MIRROR_DIR="${SMOKE_MIRROR:-$SMOKE_DIR/mirror}" compose --profile mirror run --rm -T --entrypoint bash mirror -c \
+  'command -v curl jq warden-rulepack >/dev/null && [ -r /opt/warden/scanners/images.lock.json ] && [ -d /opt/warden/rules/pack ]' || fail "mirror image"
 echo "compose smoke OK"

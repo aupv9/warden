@@ -1,0 +1,170 @@
+# Detection benchmark
+
+Measures what Warden's Opengrep scan finds and what it flags wrongly, on code whose answers are
+known. CI runs it on every pull request (job `bench`) and fails when a result is worse than
+[`thresholds.json`](thresholds.json).
+
+## Run it
+
+```sh
+make bench                                    # fetch corpora and rules, build the image, run
+make bench BENCH_ARGS="-parallel 3"           # three corpora at a time, one CPU each
+MIRROR=.cache/mirror scripts/bench.sh         # measure the rules of an existing mirror
+scripts/bench.sh -corpus warden               # one corpus only
+scripts/bench.sh -local ~/bin/opengrep        # without Docker (and without the sandbox)
+scripts/bench.sh -extra-args "--some-flag"    # try a flag Warden doesn't pass yet
+scripts/bench.sh -update                      # accept the results: thresholds and the table below
+```
+
+It needs `git`, `jq`, `curl` and Docker. `reports/bench/` gets `results.md`, `results.json` (which
+also lists every missed case and false alarm) and the SARIF files; `-rescore` scores those again
+without a scan. Exit status: 0 passed, 1 a threshold was missed, 2 the run failed.
+
+After a rule change that moves the results, run `-update` and commit the diff of `thresholds.json`:
+it shows reviewers what the change costs and gains.
+
+## Corpora
+
+| Corpus | Code | Labels |
+|---|---|---|
+| `owasp-java` | [OWASP BenchmarkJava](https://github.com/OWASP-Benchmark/BenchmarkJava) 1.2, every second case of each category and label | its expected-results CSV |
+| `owasp-python` | [OWASP BenchmarkPython](https://github.com/OWASP-Benchmark/BenchmarkPython) 0.1, all of it | its expected-results CSV |
+| `warden/<language>` | [`corpus/`](corpus): C#, Go, Java, JavaScript/TypeScript, Kotlin, PHP, Python, Ruby | `manifest.json` per language |
+| `warden-interfile/<language>` | flows through two files, in the same directories | same; reported, never gated |
+
+The OWASP projects are GPL, so they aren't in this repository: `scripts/bench.sh` fetches the commits
+pinned in [`corpora.json`](corpora.json) into `.cache/bench` and checks the commit id of what it got.
+
+Warden's corpus pairs vulnerable code with safe code that looks like it: the same query with a bound
+parameter, an allowlist, an integer conversion. Kinds are `direct`, `helper` (the flow passes through
+a function of the same file), `sanitized` and `interfile`. `bench:begin <id>` / `bench:end <id>`
+comments delimit a case. The files end in `.txt` so that scanning this repository doesn't report
+them. A class needs a vulnerable and a safe case in each language it covers, or the tool refuses it.
+
+The corpus judges the rules, so it is written without looking at them, and a rule is never fitted to
+it: add a case because real code looks like that. Labels follow what an attacker can do, not what a
+scanner is expected to say.
+
+## Method
+
+- The command, the resource limits and the SARIF parser are the worker's own
+  (`sandbox.Tools["opengrep"]`, `sandbox.Run`, `sarif.Parse`), so they can't drift from production.
+- A case is detected when a finding starts inside it with a CWE of its class. Another CWE scores
+  nothing, and more findings in the same case add nothing. The accepted CWEs are in
+  `backend/cmd/warden-bench/score.go`.
+- Recall is TP/(TP+FN), the false positive rate (FPR) FP/(FP+TN), and Youden their difference: 0
+  for a tool that guesses, 100% for a perfect one. OWASP's published scores are the mean of the
+  classes, the last column.
+- Thresholds are 3 points below the measured recall and above the measured FPR per corpus and
+  language, and 5 points for a class with at least 10 vulnerable and 10 safe cases. In Warden's
+  corpus that means one lost case fails.
+
+The mirror may hold one rule file per rule or one per language: rule ids and scores are the same, only
+the load time differs. The results line says how many files there were.
+
+Opengrep's timeouts and errors stand next to the scores. A rule that ran out of its few seconds on a
+file finds nothing there, so on a busy machine recall drops for no real reason: `-update` refuses a run
+with a timeout, and one with a corpus without a single finding. A run that scans nothing is an error.
+A file that Opengrep could parse only in part isn't reported: its SARIF doesn't say so.
+
+## Limits
+
+- The OWASP cases are generated servlets and Flask handlers. They repeat a few patterns many times and
+  are full of dead branches, so a high score doesn't transfer to a real code base, and scores
+  aren't comparable with those of tools that ran the whole set or tuned rules for it.
+- An OWASP case is a whole file: a finding for the wrong line but the right CWE still counts. In
+  BenchmarkPython every handler sets a cookie, so one cookie rule flags all `securecookie` cases.
+- Warden's corpus is small. A language's number says whether a class is covered at all, and a point
+  of difference between two languages means nothing.
+- Flows across files are out of reach for Opengrep. `warden-interfile` shows that limit; a hit there
+  comes from a rule that flags the sink alone, which then flags the safe twin too.
+- The CWE has to be right. Some upstream rules find the bug and label it as another (a shell command as
+  CWE-94, `eval` as CWE-78, a tainted query as CWE-704). They count as missed, because Warden's filters
+  and compliance reports would file them wrongly as well.
+- Only code findings are measured: not secrets, dependencies or infrastructure code.
+
+## Results
+
+<!-- results:begin (written by warden-bench -update) -->
+2026-12-30, Opengrep 1.30.2, rules all upstream security rules in 23 files, `opengrep scan --taint-intrafile --config /data/rules --disable-nosem --sarif --output /out/result.sarif /src`
+
+Opengrep reported no timeouts or errors.
+
+| Corpus | TP | FN | FP | TN | Recall | FPR | Precision | Youden | Youden, mean of classes |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| owasp-java | 651 | 59 | 153 | 513 | 92% | 23% | 81% | 69% | 68% |
+| owasp-python | 145 | 307 | 106 | 672 | 32% | 14% | 58% | 18% | 16% |
+| warden-interfile/csharp (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
+| warden-interfile/go (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
+| warden-interfile/java (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
+| warden-interfile/javascript (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden-interfile/kotlin (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden-interfile/php (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden-interfile/python (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
+| warden-interfile/ruby (not gated) | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% | 0% |
+| warden/csharp | 6 | 16 | 0 | 22 | 27% | 0% | 100% | 27% | 24% |
+| warden/go | 9 | 8 | 6 | 12 | 53% | 33% | 60% | 20% | 28% |
+| warden/java | 6 | 7 | 0 | 14 | 46% | 0% | 100% | 46% | 50% |
+| warden/javascript | 16 | 7 | 6 | 17 | 70% | 26% | 73% | 44% | 47% |
+| warden/kotlin | 2 | 19 | 0 | 21 | 10% | 0% | 100% | 10% | 8% |
+| warden/php | 13 | 9 | 8 | 14 | 59% | 36% | 62% | 23% | 23% |
+| warden/python | 15 | 7 | 8 | 15 | 68% | 35% | 65% | 33% | 31% |
+| warden/ruby | 13 | 8 | 6 | 15 | 62% | 29% | 68% | 33% | 32% |
+
+| Corpus | Class | TP | FN | FP | TN | Recall | FPR | Precision | Youden |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| owasp-java | cmdi | 63 | 0 | 32 | 31 | 100% | 51% | 66% | 49% |
+| owasp-java | crypto | 65 | 0 | 0 | 58 | 100% | 0% | 100% | 100% |
+| owasp-java | hash | 47 | 18 | 0 | 54 | 72% | 0% | 100% | 72% |
+| owasp-java | ldapi | 14 | 0 | 7 | 9 | 100% | 44% | 67% | 56% |
+| owasp-java | pathtraver | 65 | 2 | 27 | 41 | 97% | 40% | 71% | 57% |
+| owasp-java | securecookie | 18 | 0 | 0 | 16 | 100% | 0% | 100% | 100% |
+| owasp-java | sqli | 132 | 4 | 60 | 56 | 97% | 52% | 69% | 45% |
+| owasp-java | trustbound | 20 | 22 | 6 | 16 | 48% | 27% | 77% | 20% |
+| owasp-java | weakrand | 109 | 0 | 0 | 138 | 100% | 0% | 100% | 100% |
+| owasp-java | xpathi | 8 | 0 | 2 | 8 | 100% | 20% | 80% | 80% |
+| owasp-java | xss | 110 | 13 | 19 | 86 | 89% | 18% | 85% | 71% |
+| owasp-python | cmdi | 13 | 0 | 7 | 0 | 100% | 100% | 65% | 0% |
+| owasp-python | codeinj | 20 | 0 | 33 | 0 | 100% | 100% | 38% | 0% |
+| owasp-python | deserialization | 18 | 0 | 12 | 24 | 100% | 33% | 60% | 67% |
+| owasp-python | hash | 54 | 17 | 0 | 80 | 76% | 0% | 100% | 76% |
+| owasp-python | ldapi | 0 | 16 | 0 | 13 | 0% | 0% | - | 0% |
+| owasp-python | pathtraver | 2 | 63 | 2 | 101 | 3% | 2% | 50% | 1% |
+| owasp-python | redirect | 1 | 12 | 1 | 20 | 8% | 5% | 50% | 3% |
+| owasp-python | securecookie | 24 | 0 | 15 | 0 | 100% | 100% | 62% | 0% |
+| owasp-python | sqli | 5 | 0 | 0 | 11 | 100% | 0% | 100% | 100% |
+| owasp-python | trustbound | 0 | 18 | 0 | 19 | 0% | 0% | - | 0% |
+| owasp-python | weakrand | 0 | 99 | 0 | 227 | 0% | 0% | - | 0% |
+| owasp-python | xpathi | 0 | 51 | 0 | 135 | 0% | 0% | - | 0% |
+| owasp-python | xss | 0 | 31 | 16 | 42 | 0% | 28% | 0% | -28% |
+| owasp-python | xxe | 8 | 0 | 20 | 0 | 100% | 100% | 29% | 0% |
+<!-- results:end -->
+
+## Baselines, 2026-12-30
+
+Where detection stood before v0.8's own rules, as recall / false positive rate:
+
+| Corpus | v0.7 mirror | all upstream | all upstream, `--taint-intrafile` |
+|---|--:|--:|--:|
+| owasp-java | 0% / 0% | not measured | 92% / 23% |
+| owasp-python | 32% / 14% | not measured | 32% / 14% |
+| warden/csharp | 0% / 0% | 27% / 0% | 27% / 0% |
+| warden/go | 59% / 33% | 47% / 33% | 53% / 33% |
+| warden/java | 0% / 0% | 38% / 0% | 46% / 0% |
+| warden/javascript | 61% / 26% | 61% / 26% | 70% / 26% |
+| warden/kotlin | 0% / 0% | 10% / 0% | 10% / 0% |
+| warden/php | 0% / 0% | 46% / 36% | 59% / 36% |
+| warden/python | 64% / 35% | 64% / 35% | 68% / 35% |
+| warden/ruby | 0% / 0% | 48% / 29% | 62% / 29% |
+
+- Opengrep 1.30.2, opengrep-rules at `f1d2b562b414`. "v0.7 mirror" is what `sync-mirror.sh` shipped: the
+  security rules of 8 directories and `rules/opengrep/warden.yml`. "All upstream" takes the same filter
+  over every language directory.
+- Two of the ten Go detections of the v0.7 mirror (`cmdi`) come from a guardrail for Warden's own code in
+  `warden.yml`. Two other rules of that file don't load ("invalid language generic").
+- Layout: one rule file per language (9 and 23 files). With one file per rule, "all upstream" with
+  `--taint-intrafile` scored the same on both OWASP sets.
+- All of these, and the generated table above when it says 2026-12-30, were measured with `-local` on a
+  machine under heavy load (load average 30 to 40 on 4 cores). Opengrep reported no timeout in any of
+  them, so the scores stand; scan times don't. `warden` with `--taint-intrafile` was repeated in the
+  sandbox image, with identical scores.

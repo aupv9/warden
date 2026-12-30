@@ -41,6 +41,7 @@ var tokenRoutes = map[string][]string{
 	// The project's own inventory and targets; the org-wide component search
 	// spans projects, so no token may call it.
 	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/components": {service.ScopeIssuesRead},
+	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/upgrades":   {service.ScopeIssuesRead},
 	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/targets":    {service.ScopeIssuesRead},
 }
 
@@ -182,6 +183,7 @@ func (h tokenHandlers) gate(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := h.svc.Gate(c.Request.Context(), actor(c), scanID, c.Query("fail_on"), c.Query("fail_on_kev"))
+	out, err := h.svc.Gate(c.Request.Context(), actor(c), scanID, service.GateOptions{
+		FailOn: c.Query("fail_on"), FailOnKEV: c.Query("fail_on_kev"), FailOnIncomplete: c.Query("fail_on_incomplete")})
 	reply(c, false, out, err)
 }

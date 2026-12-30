@@ -1,0 +1,162 @@
+package com.example.shop.web
+
+import jakarta.persistence.EntityManager
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.servlet.view.RedirectView
+import org.springframework.web.util.HtmlUtils
+import java.net.URI
+import java.sql.DriverManager
+
+@RestController
+@RequestMapping("/users")
+class UserController(
+    private val jdbc: JdbcTemplate,
+    private val em: EntityManager,
+    private val dbUrl: String,
+) {
+    // bench:begin sqli-1
+    @GetMapping("/by-name")
+    fun byName(@RequestParam name: String): List<Map<String, Any>> {
+        return jdbc.queryForList("SELECT id, name FROM users WHERE name = '$name'")
+    }
+    // bench:end sqli-1
+
+    // bench:begin sqli-2
+    @GetMapping("/by-name-bound")
+    fun byNameBound(@RequestParam name: String): List<Map<String, Any>> {
+        return jdbc.queryForList("SELECT id, name FROM users WHERE name = ?", name)
+    }
+    // bench:end sqli-2
+
+    // bench:begin sqli-3
+    @GetMapping("/count")
+    fun count(request: HttpServletRequest): Int {
+        val city = request.getParameter("city")
+        DriverManager.getConnection(dbUrl).use { conn ->
+            val stmt = conn.createStatement()
+            val rs = stmt.executeQuery("SELECT count(*) FROM users WHERE city = '" + city + "'")
+            rs.next()
+            return rs.getInt(1)
+        }
+    }
+    // bench:end sqli-3
+
+    // bench:begin sqli-4
+    @GetMapping("/count-bound")
+    fun countBound(request: HttpServletRequest): Int {
+        DriverManager.getConnection(dbUrl).use { conn ->
+            val stmt = conn.prepareStatement("SELECT count(*) FROM users WHERE city = ?")
+            stmt.setString(1, request.getParameter("city"))
+            val rs = stmt.executeQuery()
+            rs.next()
+            return rs.getInt(1)
+        }
+    }
+    // bench:end sqli-4
+
+    // bench:begin sqli-5
+    private fun searchSql(term: String): String {
+        val where = if (term.isBlank()) "1 = 1" else "name LIKE '%$term%'"
+        return "SELECT id, name FROM users WHERE $where"
+    }
+
+    @GetMapping("/search")
+    fun search(@RequestParam q: String): List<*> {
+        return em.createNativeQuery(searchSql(q)).resultList
+    }
+    // bench:end sqli-5
+
+    // bench:begin sqli-6
+    @GetMapping("/sorted")
+    fun sorted(@RequestParam sort: String): List<Map<String, Any>> {
+        val column = when (sort) {
+            "name" -> "name"
+            "created" -> "created_at"
+            else -> "id"
+        }
+        return jdbc.queryForList("SELECT id, name FROM users ORDER BY $column")
+    }
+    // bench:end sqli-6
+
+    // bench:begin sqli-7
+    @GetMapping("/team/{teamId}")
+    fun team(@PathVariable teamId: Long): List<Map<String, Any>> {
+        return jdbc.queryForList("SELECT id, name FROM users WHERE team_id = $teamId")
+    }
+    // bench:end sqli-7
+
+    // bench:begin xss-1
+    @GetMapping("/welcome")
+    fun welcome(request: HttpServletRequest, response: HttpServletResponse) {
+        response.contentType = "text/html"
+        response.writer.println("<h1>Welcome " + request.getParameter("name") + "</h1>")
+    }
+    // bench:end xss-1
+
+    // bench:begin xss-2
+    @GetMapping("/welcome-escaped")
+    fun welcomeEscaped(request: HttpServletRequest, response: HttpServletResponse) {
+        response.contentType = "text/html"
+        response.writer.println("<h1>Welcome " + HtmlUtils.htmlEscape(request.getParameter("name")) + "</h1>")
+    }
+    // bench:end xss-2
+
+    // bench:begin xss-3
+    private fun errorPage(message: String): String =
+        "<html><body><p class=\"error\">$message</p></body></html>"
+
+    @GetMapping("/error", produces = [MediaType.TEXT_HTML_VALUE])
+    fun error(@RequestParam message: String): ResponseEntity<String> {
+        return ResponseEntity.badRequest().contentType(MediaType.TEXT_HTML).body(errorPage(message))
+    }
+    // bench:end xss-3
+
+    // bench:begin xss-4
+    @GetMapping("/echo", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun echo(@RequestParam message: String): Map<String, String> {
+        return mapOf("message" to message)
+    }
+    // bench:end xss-4
+
+    // bench:begin redirect-1
+    @GetMapping("/login-done")
+    fun loginDone(request: HttpServletRequest, response: HttpServletResponse) {
+        response.sendRedirect(request.getParameter("next"))
+    }
+    // bench:end redirect-1
+
+    // bench:begin redirect-2
+    @GetMapping("/logout-done")
+    fun logoutDone(request: HttpServletRequest, response: HttpServletResponse) {
+        val target = if (request.getParameter("next") == "docs") "/docs" else "/"
+        response.sendRedirect(target)
+    }
+    // bench:end redirect-2
+
+    // bench:begin redirect-3
+    private fun redirectTo(target: String): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.FOUND).location(URI.create(target)).build()
+
+    @GetMapping("/checkout-done")
+    fun checkoutDone(@RequestParam returnUrl: String): ResponseEntity<Void> {
+        return redirectTo(returnUrl)
+    }
+    // bench:end redirect-3
+
+    // bench:begin redirect-4
+    @GetMapping("/o/{id}")
+    fun order(@PathVariable id: Long): RedirectView {
+        return RedirectView("/orders/$id")
+    }
+    // bench:end redirect-4
+}

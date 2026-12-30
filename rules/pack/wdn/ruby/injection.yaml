@@ -65,6 +65,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -167,6 +202,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -262,6 +332,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -350,6 +455,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -435,6 +575,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -462,6 +637,31 @@ rules:
               - pattern: $X.include?("..")
               - pattern: $X.start_with?(...)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.include?("..") ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.include?("..") ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.start_with?(...) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.start_with?(...) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -564,6 +764,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -623,6 +858,46 @@ rules:
                             ...
                           end
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.start_with?("...") ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.start_with?("...") ...>
+                        ...
+                      end
+                      ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $CHECK($X, ...) ...>
+                                ...
+                              end
+                          - pattern-inside: |
+                              if <... $CHECK($X, ...) ...>
+                                ...
+                              end
+                              ...
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $M.$CHECK($X, ...) ...>
+                                ...
+                              end
+                          - pattern-inside: |
+                              if <... $M.$CHECK($X, ...) ...>
+                                ...
+                              end
+                              ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -708,6 +983,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -768,6 +1078,46 @@ rules:
                           end
           - focus-metavariable: $X
 
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.start_with?("...") ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.start_with?("...") ...>
+                        ...
+                      end
+                      ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $CHECK($X, ...) ...>
+                                ...
+                              end
+                          - pattern-inside: |
+                              if <... $CHECK($X, ...) ...>
+                                ...
+                              end
+                              ...
+                      - pattern-either:
+                          - pattern-inside: |
+                              if <... $M.$CHECK($X, ...) ...>
+                                ...
+                              end
+                          - pattern-inside: |
+                              if <... $M.$CHECK($X, ...) ...>
+                                ...
+                              end
+                              ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+          - pattern: $X
       - pattern: url_from(...)
       - pattern: request.fullpath
       - pattern: request.original_url
@@ -869,6 +1219,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -1015,6 +1400,41 @@ rules:
               - pattern: $X.in?($ALLOWED)
               - pattern: $ALLOWED.key?($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.include?($X) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $X.in?($ALLOWED) ...>
+                        ...
+                      end
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                  - pattern-inside: |
+                      if <... $ALLOWED.key?($X) ...>
+                        ...
+                      end
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]

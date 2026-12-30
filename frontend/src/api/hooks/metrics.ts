@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../client";
 import { qk } from "../keys";
+import type { QualityQuery } from "../../lib/issueFilters";
 import type { IssueCounts, Metrics, MetricsDays } from "../types";
 
 const base = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}`;
@@ -17,11 +18,12 @@ export function useMetrics(orgId: string, days: MetricsDays, projectId: string |
   });
 }
 
-/** Counts for the saved views (Active, Assigned to me, Past SLA, Secrets). */
-export function useIssueCounts(orgId: string, projectId: string | undefined) {
+/** Counts for the saved views (Active, Assigned to me, Past SLA, Secrets), within the filters that
+ *  every view keeps (v0.8 wave 2). */
+export function useIssueCounts(orgId: string, projectId: string | undefined, narrow?: QualityQuery) {
   return useQuery({
-    queryKey: qk.issueCounts(orgId, projectId),
+    queryKey: qk.issueCounts(orgId, projectId, narrow),
     queryFn: ({ signal }) =>
-      api<IssueCounts>(`${base(orgId)}/issues/counts`, { signal, query: { project_id: projectId || undefined } }),
+      api<IssueCounts>(`${base(orgId)}/issues/counts`, { signal, query: { project_id: projectId || undefined, ...narrow } }),
   });
 }

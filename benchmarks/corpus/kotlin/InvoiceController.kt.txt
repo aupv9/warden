@@ -1,0 +1,31 @@
+package com.example.shop.web
+
+import com.example.shop.data.InvoiceRepository
+import com.example.shop.data.Printer
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+class InvoiceController(private val invoices: InvoiceRepository, private val printer: Printer) {
+    // bench:begin x-sqli-1
+    @GetMapping("/invoices")
+    fun byCustomer(@RequestParam customer: String) = invoices.findByCustomer(customer)
+    // bench:end x-sqli-1
+
+    // bench:begin x-sqli-2
+    @GetMapping("/invoices/overdue")
+    fun overdue() = invoices.findByState("overdue")
+    // bench:end x-sqli-2
+
+    // bench:begin x-cmdi-1
+    @PostMapping("/invoices/print")
+    fun print(@RequestParam queue: String) = printer.print(queue)
+    // bench:end x-cmdi-1
+
+    // bench:begin x-cmdi-2
+    @PostMapping("/invoices/print-front-desk")
+    fun printFrontDesk() = printer.printOn("front-desk")
+    // bench:end x-cmdi-2
+}

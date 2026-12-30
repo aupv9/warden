@@ -54,25 +54,96 @@ func Gitleaks(ruleID string) Severity {
 	return High
 }
 
-// Opengrep uses security-severity (CVSS-like) when ≥ 9.0, else the SARIF level.
-func Opengrep(level string, securitySeverity *float64) Severity {
-	if securitySeverity != nil && *securitySeverity >= 9.0 {
+// Opengrep rates a rule's finding. securitySeverity is the rule's
+// security-severity, on the CVSS scale (0 to 10) and in its bands: >= 9
+// Critical, >= 7 High, >= 4 Medium, else Low. Warden's rule mirror computes it
+// from the rule's own metadata (RuleScore). A rule without one, or with a value
+// off the scale, keeps its SARIF level.
+//
+// A rule that calls its own confidence low is at most Medium either way: it is
+// written to be reviewed, and must not fail a default gate (High) by itself.
+func Opengrep(level string, securitySeverity *float64, confidence string) Severity {
+	s := opengrepLevel(level)
+	if v := securitySeverity; v != nil && *v >= 0 && *v <= 10 { // false for NaN
+		s = scoreBand(*v)
+	}
+	if strings.EqualFold(confidence, "low") && Rank(s) < Rank(Medium) {
+		return Medium
+	}
+	return s
+}
+
+func scoreBand(v float64) Severity {
+	switch {
+	case v >= 9:
 		return Critical
+	case v >= 7:
+		return High
+	case v >= 4:
+		return Medium
 	}
-	if level == "" {
-		level = "warning"
-	}
+	return Low
+}
+
+func opengrepLevel(level string) Severity {
 	switch strings.ToLower(level) {
 	case "error":
 		return High
-	case "warning":
-		return Medium
 	case "note":
 		return Low
 	case "none":
 		return Info
 	}
-	return Medium
+	return Medium // warning, SARIF's default
+}
+
+// ruleScores is RuleScore's table: [impact][likelihood][confidence], each in
+// the order HIGH, MEDIUM, LOW. It is a table of CVSS-like scores rather than a
+// CVSS vector, which rule metadata doesn't have. How it was made:
+//
+//   - Impact weighs more than likelihood, so a rare but severe flaw ranks
+//     above a likely nuisance.
+//   - HIGH confidence takes the pair's score as it is, MEDIUM one point less.
+//     Only HIGH impact, likelihood and confidence together reach Critical.
+//   - LOW confidence takes 2.5 less and never reaches High (7.0): Opengrep's
+//     cap above, stated in the score too, for other readers of the SARIF.
+//
+// Bands, by confidence HIGH / MEDIUM / LOW (C >= 9, H >= 7, M >= 4, L):
+//
+//	impact \ likelihood   HIGH        MEDIUM      LOW
+//	HIGH                  C / H / M   H / H / M   H / M / M
+//	MEDIUM                H / H / M   M / M / M   M / M / L
+//	LOW                   M / M / L   M / L / L   L / L / L
+var ruleScores = [3][3][3]float64{
+	{{9.5, 8.5, 6.9}, {8.5, 7.5, 6.0}, {7.0, 6.0, 4.5}}, // impact HIGH
+	{{8.0, 7.0, 5.5}, {6.5, 5.5, 4.0}, {5.0, 4.0, 2.5}}, // impact MEDIUM
+	{{5.0, 4.0, 2.5}, {4.0, 3.0, 1.5}, {3.0, 2.0, 0.5}}, // impact LOW
+}
+
+// RuleScore is the security-severity of an Opengrep rule from its metadata's
+// impact, likelihood and confidence (HIGH, MEDIUM or LOW, in any case). It
+// reports false when one is missing or something else: the rule then has no
+// score, and Opengrep rates it by its level.
+func RuleScore(impact, likelihood, confidence string) (float64, bool) {
+	i, okI := ratingIndex(impact)
+	l, okL := ratingIndex(likelihood)
+	c, okC := ratingIndex(confidence)
+	if !okI || !okL || !okC {
+		return 0, false
+	}
+	return ruleScores[i][l][c], true
+}
+
+func ratingIndex(s string) (int, bool) {
+	switch strings.ToUpper(strings.TrimSpace(s)) {
+	case "HIGH":
+		return 0, true
+	case "MEDIUM":
+		return 1, true
+	case "LOW":
+		return 2, true
+	}
+	return 0, false
 }
 
 func Trivy(label string) Severity {

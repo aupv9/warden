@@ -1,0 +1,11 @@
+<?php
+// ok: open-redirect
+function a() { $t = $_GET['t']; if ($t && in_array($t, $ok)) { header("Location: " . $t); } }
+// ok: open-redirect
+function b() { $t = $_GET['t']; if (!$t || !in_array($t, $ok)) { exit; } header("Location: " . $t); }
+// ok: open-redirect
+function c() { $t = $_GET['t']; if (!$t || !in_array($t, $ok)) return; header("Location: " . $t); }
+// ok: open-redirect
+function d() { $t = $_GET['t']; if ($t && in_array($t, $ok)) header("Location: " . $t); }
+// ruleid: open-redirect
+function bad() { $t = $_GET['t']; header("Location: " . $t); }

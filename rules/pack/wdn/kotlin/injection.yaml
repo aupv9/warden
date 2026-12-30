@@ -114,6 +114,35 @@ rules:
               - pattern: $X.matches(...)
               - pattern: $RE.matches($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -248,6 +277,35 @@ rules:
               - pattern: $X.matches(...)
               - pattern: $RE.matches($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -363,6 +421,47 @@ rules:
               - pattern: $X.matches(...)
               - pattern: $RE.matches($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.contains("..") ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... ".." in $X ...>) $THEN
+                  - pattern-inside: |
+                      if (<... ".." in $X ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -521,6 +620,35 @@ rules:
               - pattern: $X.startsWith(...)
               - pattern: $X.matches(...)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+          - pattern: $X
       # val u = URI(target), and a test of u.host further down
       - by-side-effect: true
         patterns:
@@ -543,6 +671,35 @@ rules:
                   ...
                   if (<... $H ...>) $THEN
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URL($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... URL($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... URI($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Uri.parse($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Uri.parse($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -691,6 +848,35 @@ rules:
               - pattern: $X.startsWith(...)
               - pattern: $X.matches(...)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+          - pattern: $X
       # val u = URI(target), and a test of u.host further down
       - by-side-effect: true
         patterns:
@@ -713,6 +899,35 @@ rules:
                   ...
                   if (<... $H ...>) $THEN
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URL($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... URL($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... URI($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... URI.create($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Uri.parse($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Uri.parse($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -951,6 +1166,35 @@ rules:
               - pattern: $X.matches(...)
               - pattern: $RE.matches($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1066,6 +1310,35 @@ rules:
               - pattern: $X.matches(...)
               - pattern: $RE.matches($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.matches(...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.matches($X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

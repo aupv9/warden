@@ -112,6 +112,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -258,6 +282,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -415,6 +463,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -551,6 +623,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -692,6 +788,48 @@ rules:
               - pattern: $X.indexOf("..")
               - pattern: $RE.test($X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $RE.test($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $RE.test($X) ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -883,6 +1021,34 @@ rules:
                           $ALLOWED.includes(new URL(...).$HOST)
           - focus-metavariable: $X
 
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                      ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+          - pattern: $X
       # An allow-list or a full-match test of the value
       - by-side-effect: true
         patterns:
@@ -898,6 +1064,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -1081,6 +1271,34 @@ rules:
                           $ALLOWED.includes(new URL(...).$HOST)
           - focus-metavariable: $X
 
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...") ...>) $THEN
+                      ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                      - pattern-either:
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                          - pattern-inside: |
+                              if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                              ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+          - pattern: $X
       # An allow-list or a full-match test of the value
       - by-side-effect: true
         patterns:
@@ -1096,6 +1314,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -1260,6 +1502,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -1409,6 +1675,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -1541,6 +1831,30 @@ rules:
                       regex: ^[\w.]+(\[[^\]]*\])*$
               - pattern: $X in $ALLOWED
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                      - pattern-inside: |
+                          if (<... $ALLOWED.$HAS($X) ...>) $THEN
+                          ...
+                  - metavariable-regex:
+                      metavariable: $HAS
+                      regex: ^(includes|has|test|indexOf|hasOwnProperty)$
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+          - pattern: $X
       - exact: true
         patterns:
           - pattern: $ALLOWED[$KEY]
@@ -1555,6 +1869,17 @@ rules:
               - pattern: $X !== "__proto__"
               - pattern: Object.hasOwn($O, $X)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... Object.hasOwn($O, $X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... Object.hasOwn($O, $X) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

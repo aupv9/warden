@@ -1,0 +1,10 @@
+app.get('/', (req, res) => { const t = req.query.t;
+  // ok: open-redirect
+  if (t && isSafeUrl(t)) { return res.redirect(t); }
+  res.end(); });
+app.get('/', (req, res) => { const t = req.query.t;
+  if (!t || !allowed.includes(t)) { return res.end(); }
+  // ok: open-redirect
+  res.redirect(t); });
+// ruleid: open-redirect
+app.get('/', (req, res) => { const t = req.query.t; res.redirect(t); });

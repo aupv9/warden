@@ -1,0 +1,307 @@
+package com.example.shop.web;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.StringReader;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.SAXParserFactory;
+
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.view.RedirectView;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import jakarta.persistence.EntityManager;
+
+@RestController
+@RequestMapping("/accounts")
+public class AccountController {
+
+    private static final Path UPLOADS = Path.of("/var/lib/shop/uploads");
+    private static final Set<String> PREVIEW_HOSTS = Set.of("blog.example.com", "docs.example.com");
+
+    private final JdbcTemplate jdbc;
+    private final EntityManager em;
+    private final RestTemplate rest;
+    private final ObjectMapper mapper;
+
+    public AccountController(JdbcTemplate jdbc, EntityManager em, RestTemplate rest, ObjectMapper mapper) {
+        this.jdbc = jdbc;
+        this.em = em;
+        this.rest = rest;
+        this.mapper = mapper;
+    }
+
+    // bench:begin sqli-1
+    @GetMapping("/by-name")
+    public List<Map<String, Object>> byName(@RequestParam String name) {
+        return jdbc.queryForList("SELECT id, name FROM accounts WHERE name = '" + name + "'");
+    }
+    // bench:end sqli-1
+
+    // bench:begin sqli-2
+    @GetMapping("/by-name-bound")
+    public List<Map<String, Object>> byNameBound(@RequestParam String name) {
+        return jdbc.queryForList("SELECT id, name FROM accounts WHERE name = ?", name);
+    }
+    // bench:end sqli-2
+
+    // bench:begin sqli-3
+    private List<?> runSearch(String term) {
+        String jpql = "SELECT a FROM Account a WHERE a.name LIKE '%" + term + "%'";
+        return em.createQuery(jpql).getResultList();
+    }
+
+    @GetMapping("/search")
+    public List<?> search(@RequestParam("q") String q) {
+        return runSearch(q.trim());
+    }
+    // bench:end sqli-3
+
+    // bench:begin sqli-4
+    @GetMapping("/sorted")
+    public List<Map<String, Object>> sorted(@RequestParam String sort) {
+        String column = switch (sort) {
+            case "name" -> "name";
+            case "created" -> "created_at";
+            default -> "id";
+        };
+        return jdbc.queryForList("SELECT id, name FROM accounts ORDER BY " + column);
+    }
+    // bench:end sqli-4
+
+    // bench:begin sqli-5
+    @GetMapping("/team/{teamId}")
+    public List<Map<String, Object>> team(@PathVariable long teamId) {
+        return jdbc.queryForList("SELECT id, name FROM accounts WHERE team_id = " + teamId);
+    }
+    // bench:end sqli-5
+
+    // bench:begin cmdi-1
+    @GetMapping("/ping")
+    public int ping(@RequestParam String host) throws Exception {
+        return new ProcessBuilder("sh", "-c", "ping -c 3 " + host).start().waitFor();
+    }
+    // bench:end cmdi-1
+
+    // bench:begin cmdi-2
+    @GetMapping("/service")
+    public int service(@RequestParam String name) throws Exception {
+        String unit = "web".equals(name) ? "nginx" : "redis";
+        return new ProcessBuilder("systemctl", "status", unit).start().waitFor();
+    }
+    // bench:end cmdi-2
+
+    // bench:begin pathtraver-1
+    @GetMapping("/files")
+    public byte[] file(@RequestParam String name) throws IOException {
+        return Files.readAllBytes(UPLOADS.resolve(name));
+    }
+    // bench:end pathtraver-1
+
+    // bench:begin pathtraver-2
+    private static Path insideUploads(String name) {
+        Path full = UPLOADS.resolve(name).normalize();
+        if (!full.startsWith(UPLOADS)) {
+            throw new IllegalArgumentException("outside the upload directory");
+        }
+        return full;
+    }
+
+    @GetMapping("/files/checked")
+    public byte[] checkedFile(@RequestParam String name) throws IOException {
+        return Files.readAllBytes(insideUploads(name));
+    }
+    // bench:end pathtraver-2
+
+    // bench:begin ssrf-1
+    @PostMapping("/preview")
+    public int preview(@RequestParam String url) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        return conn.getResponseCode();
+    }
+    // bench:end ssrf-1
+
+    // bench:begin ssrf-2
+    @PostMapping("/preview-trusted")
+    public int previewTrusted(@RequestParam String url) throws IOException {
+        URI target = URI.create(url);
+        if (!"https".equals(target.getScheme()) || !PREVIEW_HOSTS.contains(target.getHost())) {
+            throw new IllegalArgumentException("host not allowed");
+        }
+        HttpURLConnection conn = (HttpURLConnection) target.toURL().openConnection();
+        conn.setInstanceFollowRedirects(false);
+        return conn.getResponseCode();
+    }
+    // bench:end ssrf-2
+
+    // bench:begin ssrf-3
+    private String fetch(String target) {
+        return rest.getForObject(target, String.class);
+    }
+
+    @GetMapping("/import")
+    public int importFeed(@RequestParam String feed) {
+        return fetch(feed).length();
+    }
+    // bench:end ssrf-3
+
+    // bench:begin ssrf-4
+    @GetMapping("/rates")
+    public String rates(@RequestParam String currency) {
+        return rest.getForObject("https://rates.example.com/latest?c={currency}", String.class, currency);
+    }
+    // bench:end ssrf-4
+
+    // bench:begin xss-1
+    private static String errorPage(String message) {
+        return "<html><body><p class=\"error\">" + message + "</p></body></html>";
+    }
+
+    @GetMapping(value = "/error", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> error(@RequestParam String message) {
+        return ResponseEntity.badRequest().body(errorPage(message));
+    }
+    // bench:end xss-1
+
+    // bench:begin xss-2
+    @GetMapping(value = "/echo", produces = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, String> echo(@RequestParam String message) {
+        return Map.of("message", message);
+    }
+    // bench:end xss-2
+
+    // bench:begin redirect-1
+    @GetMapping("/login-done")
+    public RedirectView loginDone(@RequestParam String next) {
+        return new RedirectView(next);
+    }
+    // bench:end redirect-1
+
+    // bench:begin redirect-2
+    @GetMapping("/o/{id}")
+    public RedirectView order(@PathVariable long id) {
+        return new RedirectView("/orders/" + id);
+    }
+    // bench:end redirect-2
+
+    // bench:begin redirect-3
+    private static ModelAndView redirectTo(String returnUrl) {
+        return new ModelAndView("redirect:" + (returnUrl.isBlank() ? "/dashboard" : returnUrl));
+    }
+
+    @PostMapping("/checkout-done")
+    public ModelAndView checkoutDone(@RequestParam String returnUrl) {
+        return redirectTo(returnUrl);
+    }
+    // bench:end redirect-3
+
+    // bench:begin redirect-4
+    @GetMapping("/logout-done")
+    public RedirectView logoutDone(@RequestParam String next) {
+        return new RedirectView("docs".equals(next) ? "/docs" : "/");
+    }
+    // bench:end redirect-4
+
+    // bench:begin deser-1
+    @PostMapping("/restore")
+    public String restore(@RequestBody byte[] body) throws Exception {
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(body))) {
+            return in.readObject().toString();
+        }
+    }
+    // bench:end deser-1
+
+    // bench:begin deser-2
+    @PostMapping("/restore-json")
+    public int restoreJson(@RequestBody byte[] body) throws IOException {
+        return mapper.readValue(body, Cart.class).items().size();
+    }
+    // bench:end deser-2
+
+    // bench:begin xxe-1
+    @PostMapping("/xml")
+    public int importXml(@RequestBody String xml) throws Exception {
+        DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        return builder.parse(new InputSource(new StringReader(xml))).getElementsByTagName("item").getLength();
+    }
+    // bench:end xxe-1
+
+    // bench:begin xxe-2
+    @PostMapping("/xml-hardened")
+    public int importXmlHardened(@RequestBody String xml) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        return builder.parse(new InputSource(new StringReader(xml))).getElementsByTagName("item").getLength();
+    }
+    // bench:end xxe-2
+
+    // bench:begin xxe-3
+    @PostMapping("/xml-sax")
+    public void validateXml(@RequestBody String xml) throws Exception {
+        SAXParserFactory.newInstance().newSAXParser()
+                .parse(new InputSource(new StringReader(xml)), new DefaultHandler());
+    }
+    // bench:end xxe-3
+
+    // bench:begin xxe-4
+    private static DocumentBuilderFactory hardenedFactory() throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setXIncludeAware(false);
+        factory.setExpandEntityReferences(false);
+        return factory;
+    }
+
+    @PostMapping("/xml-factory")
+    public String rootName(@RequestBody String xml) throws Exception {
+        return hardenedFactory().newDocumentBuilder()
+                .parse(new InputSource(new StringReader(xml))).getDocumentElement().getTagName();
+    }
+    // bench:end xxe-4
+
+    // bench:begin codeinj-1
+    @GetMapping("/rule")
+    public String rule(@RequestParam String expression) {
+        return String.valueOf(new SpelExpressionParser().parseExpression(expression).getValue());
+    }
+    // bench:end codeinj-1
+
+    // bench:begin codeinj-2
+    @GetMapping("/rule-default")
+    public String ruleDefault() {
+        return String.valueOf(new SpelExpressionParser().parseExpression("T(java.time.Year).now().value").getValue());
+    }
+    // bench:end codeinj-2
+
+    public record Cart(List<String> items) {
+    }
+}

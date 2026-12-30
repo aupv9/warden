@@ -775,7 +775,7 @@ func TestCheckovSeverityFromTable(t *testing.T) {
 	if err := os.WriteFile(p, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fs, _, err := parseRun(sandbox.ToolRun{Tool: "checkov", Sarif: p}, "app", "", "", false, nil, nil, nil)
+	fs, _, err := parseRun(sandbox.ToolRun{Tool: "checkov", Sarif: p}, "app", "", "", false, nil, nil, nil, nil)
 	if err != nil || len(fs) != 3 {
 		t.Fatal(fs, err)
 	}

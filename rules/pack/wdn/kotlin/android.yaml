@@ -37,6 +37,35 @@ rules:
               - pattern: $X?.host
               - pattern: $X.endsWith(...)
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...", ...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.startsWith("...", ...) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $ALLOWED.contains($X) ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X in $ALLOWED ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.endsWith(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.endsWith(...) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -133,6 +162,17 @@ rules:
               - pattern: $X.component
               - pattern: $X.`package`
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.resolveActivity(...) ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.resolveActivity(...) ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

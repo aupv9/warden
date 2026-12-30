@@ -71,7 +71,10 @@ func (h handlers) metrics(c *gin.Context) {
 }
 
 func (h handlers) issueCounts(c *gin.Context) {
-	out, err := h.svc.IssueTotals(c.Request.Context(), actor(c), c.Query("project_id"))
+	all := issueFilter(c)
+	// Of the list's filters, those that a saved view's count can be narrowed by.
+	out, err := h.svc.IssueTotals(c.Request.Context(), actor(c), service.IssueFilter{ProjectID: all.ProjectID,
+		Confidence: all.Confidence, OWASP: all.OWASP, Dependency: all.Dependency, Reachability: all.Reachability})
 	reply(c, false, out, err)
 }
 

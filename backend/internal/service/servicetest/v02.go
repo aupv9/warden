@@ -291,13 +291,13 @@ func (f *Fake) Metrics(_ context.Context, _ service.MetricsQuery) (service.Metri
 	return f.st.ext.Metrics, nil
 }
 
-func (f *Fake) IssueTotals(_ context.Context, q service.TotalsQuery) (service.IssueTotals, error) {
+func (f *Fake) IssueTotals(_ context.Context, q service.IssueQuery) (service.IssueTotals, error) {
 	var t service.IssueTotals
 	if err := f.fail("IssueTotals"); err != nil {
 		return t, err
 	}
-	for _, i := range f.st.Issues {
-		if !f.visibleArchived(q.Vis, i.ProjectID, q.ProjectID != nil) || q.ProjectID != nil && *q.ProjectID != i.ProjectID || !active(i.Status) {
+	for id, i := range f.st.Issues {
+		if !f.match(q, id, i) {
 			continue
 		}
 		t.Active++

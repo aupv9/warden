@@ -1,0 +1,133 @@
+<?php
+
+// bench:begin cmdi-1
+function lookup_host()
+{
+    $host = $_GET['host'];
+    echo '<pre>' . htmlspecialchars(shell_exec('nslookup ' . $host)) . '</pre>';
+}
+// bench:end cmdi-1
+
+// bench:begin cmdi-2
+function lookup_host_quoted()
+{
+    $host = escapeshellarg($_GET['host']);
+    echo '<pre>' . htmlspecialchars(shell_exec('nslookup -- ' . $host)) . '</pre>';
+}
+// bench:end cmdi-2
+
+// bench:begin cmdi-3
+function run_convert($source, $size)
+{
+    exec("convert /data/images/$source -resize $size /data/thumbs/out.png", $output, $code);
+    return $code === 0;
+}
+
+function make_thumbnail()
+{
+    $ok = run_convert('upload.png', $_POST['size']);
+    http_response_code($ok ? 204 : 500);
+}
+// bench:end cmdi-3
+
+// bench:begin cmdi-4
+function make_fixed_thumbnail()
+{
+    $sizes = ['small' => '100x100', 'large' => '800x800'];
+    $size = $sizes[$_POST['size'] ?? ''] ?? '100x100';
+    exec("convert /data/images/upload.png -resize $size /data/thumbs/out.png", $output, $code);
+    http_response_code($code === 0 ? 204 : 500);
+}
+// bench:end cmdi-4
+
+// bench:begin codeinj-1
+function calculate()
+{
+    $expr = $_REQUEST['expr'];
+    eval('$result = ' . $expr . ';');
+    echo json_encode(['result' => $result]);
+}
+// bench:end codeinj-1
+
+// bench:begin codeinj-2
+function calculate_sum()
+{
+    $numbers = array_map('floatval', explode(',', $_REQUEST['numbers']));
+    echo json_encode(['result' => array_sum($numbers)]);
+}
+// bench:end codeinj-2
+
+// bench:begin codeinj-3
+function dispatch($action, array $args)
+{
+    return call_user_func_array($action, $args);
+}
+
+function handle_rpc()
+{
+    echo json_encode(dispatch($_GET['fn'], (array) ($_GET['args'] ?? [])));
+}
+// bench:end codeinj-3
+
+// bench:begin codeinj-4
+function handle_known_rpc()
+{
+    $actions = ['status' => 'app_status', 'version' => 'app_version'];
+    $fn = $actions[$_GET['fn'] ?? ''] ?? 'app_status';
+    echo json_encode(call_user_func($fn));
+}
+// bench:end codeinj-4
+
+// bench:begin deser-1
+function load_cart()
+{
+    $cart = unserialize(base64_decode($_COOKIE['cart']));
+    return $cart->items;
+}
+// bench:end deser-1
+
+// bench:begin deser-2
+function load_cart_json()
+{
+    $cart = json_decode(base64_decode($_COOKIE['cart']), true);
+    return $cart['items'] ?? [];
+}
+// bench:end deser-2
+
+// bench:begin deser-3
+function decode_state($raw)
+{
+    return unserialize(gzuncompress(base64_decode($raw)));
+}
+
+function restore_wizard()
+{
+    return decode_state($_POST['state']);
+}
+// bench:end deser-3
+
+// bench:begin deser-4
+function load_preferences()
+{
+    $prefs = unserialize($_COOKIE['prefs'], ['allowed_classes' => false]);
+    return is_array($prefs) ? $prefs : [];
+}
+// bench:end deser-4
+
+// bench:begin xxe-1
+function import_feed()
+{
+    $doc = new DOMDocument();
+    $doc->loadXML(file_get_contents('php://input'), LIBXML_NOENT | LIBXML_DTDLOAD);
+    return $doc->getElementsByTagName('item')->length;
+}
+// bench:end xxe-1
+
+// bench:begin xxe-2
+function import_feed_plain()
+{
+    $doc = new DOMDocument();
+    $doc->loadXML(file_get_contents('php://input'), LIBXML_NONET);
+    return $doc->getElementsByTagName('item')->length;
+}
+// bench:end xxe-2

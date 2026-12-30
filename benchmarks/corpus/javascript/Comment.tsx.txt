@@ -1,0 +1,33 @@
+import DOMPurify from 'dompurify';
+import React, { useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+// bench:begin xss-5
+export function SearchHeader() {
+  const [params] = useSearchParams();
+  return <h2 dangerouslySetInnerHTML={{ __html: `Results for ${params.get('q')}` }} />;
+}
+// bench:end xss-5
+
+// bench:begin xss-6
+export function SearchTitle() {
+  const [params] = useSearchParams();
+  return <h2>Results for {params.get('q')}</h2>;
+}
+// bench:end xss-6
+
+// bench:begin xss-7
+export function HashBanner() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.innerHTML = decodeURIComponent(window.location.hash.slice(1));
+  }, []);
+  return <div ref={ref} />;
+}
+// bench:end xss-7
+
+// bench:begin xss-8
+export function CommentBody({ html }: { html: string }) {
+  return <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />;
+}
+// bench:end xss-8

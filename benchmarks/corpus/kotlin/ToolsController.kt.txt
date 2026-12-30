@@ -1,0 +1,261 @@
+package com.example.shop.web
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.expression.spel.standard.SpelExpressionParser
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.client.RestTemplate
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.ObjectInputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Random
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.script.ScriptEngineManager
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+
+@RestController
+@RequestMapping("/tools")
+class ToolsController(private val rest: RestTemplate, private val mapper: ObjectMapper) {
+    private val uploads = File("/var/lib/shop/uploads")
+
+    // bench:begin cmdi-1
+    @GetMapping("/ping")
+    fun ping(@RequestParam host: String): String {
+        val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", "ping -c 3 $host"))
+        return process.inputStream.bufferedReader().readText()
+    }
+    // bench:end cmdi-1
+
+    // bench:begin cmdi-2
+    @GetMapping("/service")
+    fun service(@RequestParam name: String): String {
+        val unit = if (name == "web") "nginx" else "redis"
+        val process = ProcessBuilder("systemctl", "status", unit).start()
+        return process.inputStream.bufferedReader().readText()
+    }
+    // bench:end cmdi-2
+
+    // bench:begin cmdi-3
+    private fun shell(line: String): String {
+        val process = ProcessBuilder("/bin/bash", "-c", line).redirectErrorStream(true).start()
+        return process.inputStream.bufferedReader().readText()
+    }
+
+    @GetMapping("/log")
+    fun log(@RequestParam branch: String): String {
+        return shell("git -C /srv/repo log --oneline $branch")
+    }
+    // bench:end cmdi-3
+
+    // bench:begin cmdi-4
+    @GetMapping("/tail")
+    fun tail(@RequestParam lines: Int): String {
+        val process = ProcessBuilder("/bin/bash", "-c", "tail -n $lines /var/log/app.log").start()
+        return process.inputStream.bufferedReader().readText()
+    }
+    // bench:end cmdi-4
+
+    // bench:begin pathtraver-1
+    @GetMapping("/download")
+    fun download(@RequestParam file: String): ByteArray {
+        return File(uploads, file).readBytes()
+    }
+    // bench:end pathtraver-1
+
+    // bench:begin pathtraver-2
+    @GetMapping("/download-named")
+    fun downloadNamed(@RequestParam file: String): ByteArray {
+        return File(uploads, File(file).name).readBytes()
+    }
+    // bench:end pathtraver-2
+
+    // bench:begin pathtraver-3
+    private fun template(name: String): String =
+        String(Files.readAllBytes(Paths.get("/srv/templates/$name")))
+
+    @GetMapping("/template")
+    fun showTemplate(@RequestParam name: String): String = template(name)
+    // bench:end pathtraver-3
+
+    // bench:begin pathtraver-4
+    private fun insideUploads(name: String): File? {
+        val full = File(uploads, name).canonicalFile
+        return if (full.toPath().startsWith(uploads.canonicalFile.toPath())) full else null
+    }
+
+    @GetMapping("/download-checked")
+    fun downloadChecked(@RequestParam file: String): ByteArray {
+        return insideUploads(file)?.readBytes() ?: ByteArray(0)
+    }
+    // bench:end pathtraver-4
+
+    // bench:begin ssrf-1
+    @PostMapping("/preview")
+    fun preview(@RequestParam url: String): Int {
+        return URL(url).readText().length
+    }
+    // bench:end ssrf-1
+
+    // bench:begin ssrf-2
+    @PostMapping("/preview-trusted")
+    fun previewTrusted(@RequestParam url: String): Int {
+        val target = URI(url)
+        require(target.scheme == "https" && target.host in setOf("blog.example.com", "docs.example.com"))
+        val conn = target.toURL().openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
+        return conn.responseCode
+    }
+    // bench:end ssrf-2
+
+    // bench:begin ssrf-3
+    private fun deliver(target: String): Int =
+        rest.postForEntity(target, mapOf("event" to "ping"), String::class.java).statusCode.value()
+
+    @PostMapping("/webhook-test")
+    fun webhookTest(@RequestParam callback: String): Int = deliver(callback)
+    // bench:end ssrf-3
+
+    // bench:begin ssrf-4
+    @GetMapping("/rates")
+    fun rates(@RequestParam currency: String): String? {
+        return rest.getForObject("https://rates.example.com/latest?c={currency}", String::class.java, currency)
+    }
+    // bench:end ssrf-4
+
+    // bench:begin deser-1
+    @PostMapping("/restore")
+    fun restore(@RequestBody body: ByteArray): String {
+        val state = ObjectInputStream(ByteArrayInputStream(body)).use { it.readObject() }
+        return state.toString()
+    }
+    // bench:end deser-1
+
+    // bench:begin deser-2
+    @PostMapping("/restore-json")
+    fun restoreJson(@RequestBody body: ByteArray): Int {
+        return mapper.readValue(body, Cart::class.java).items.size
+    }
+    // bench:end deser-2
+
+    // bench:begin xxe-1
+    @PostMapping("/xml")
+    fun importXml(@RequestBody body: ByteArray): Int {
+        val factory = DocumentBuilderFactory.newInstance()
+        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(body))
+        return doc.getElementsByTagName("item").length
+    }
+    // bench:end xxe-1
+
+    // bench:begin xxe-2
+    @PostMapping("/xml-hardened")
+    fun importXmlHardened(@RequestBody body: ByteArray): Int {
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(body))
+        return doc.getElementsByTagName("item").length
+    }
+    // bench:end xxe-2
+
+    // bench:begin codeinj-1
+    @PostMapping("/calculate")
+    fun calculate(@RequestParam formula: String): Any? {
+        val engine = ScriptEngineManager().getEngineByName("javascript")
+        return engine.eval(formula)
+    }
+    // bench:end codeinj-1
+
+    // bench:begin codeinj-2
+    @PostMapping("/discount")
+    fun discount(@RequestParam price: Double): Any? {
+        val engine = ScriptEngineManager().getEngineByName("javascript")
+        engine.put("price", price)
+        return engine.eval("price * 0.9")
+    }
+    // bench:end codeinj-2
+
+    // bench:begin codeinj-3
+    private fun evaluate(expression: String): Any? =
+        SpelExpressionParser().parseExpression(expression).value
+
+    @GetMapping("/rule")
+    fun rule(@RequestParam expression: String): String = evaluate(expression).toString()
+    // bench:end codeinj-3
+
+    // bench:begin codeinj-4
+    @GetMapping("/rule-default")
+    fun ruleDefault(): String = SpelExpressionParser().parseExpression("T(java.time.Year).now().value").value.toString()
+    // bench:end codeinj-4
+
+    // bench:begin hash-1
+    fun hashPassword(password: String): String {
+        val digest = MessageDigest.getInstance("MD5").digest(password.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+    // bench:end hash-1
+
+    // bench:begin hash-2
+    fun derivePassword(password: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(password.toCharArray(), salt, 600_000, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    }
+    // bench:end hash-2
+
+    // bench:begin crypto-1
+    fun sealLegacy(key: SecretKey, data: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        return cipher.doFinal(data)
+    }
+    // bench:end crypto-1
+
+    // bench:begin crypto-2
+    fun seal(key: SecretKey, data: ByteArray): ByteArray {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        return iv + cipher.doFinal(data)
+    }
+    // bench:end crypto-2
+
+    // bench:begin crypto-3
+    fun sealBlocks(key: SecretKey, data: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        return cipher.doFinal(data)
+    }
+    // bench:end crypto-3
+
+    // bench:begin weakrand-1
+    fun resetToken(): String {
+        val random = Random()
+        return (1..32).map { "abcdefghijklmnopqrstuvwxyz0123456789"[random.nextInt(36)] }.joinToString("")
+    }
+    // bench:end weakrand-1
+
+    // bench:begin weakrand-2
+    fun sessionToken(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+    // bench:end weakrand-2
+}
+
+data class Cart(val items: List<String> = emptyList())

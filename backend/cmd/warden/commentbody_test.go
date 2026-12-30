@@ -156,6 +156,28 @@ func bodyClient() client {
 	return client{o: options{server: srv, org: uuid.New(), project: uuid.New(), failOn: "high", stdout: io.Discard, stderr: io.Discard}}
 }
 
+// gapLine is a line about what the scan missed: its names come from the
+// server and the upload.
+var gapLine = regexp.MustCompile(`^\*\*(?:Incomplete scan:\*\* (.*?)(?: and \d+ more)? didn't finish, so issues may be missing|` +
+	`No code analysis rules for:\*\* (.*?)(?: and \d+ more)?\. That code was not analyzed)\.$`)
+
+// checkNames checks a list of escaped names joined by ", " (a comma inside a
+// name is escaped).
+func checkNames(t *testing.T, s string) {
+	t.Helper()
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '\\':
+			i++
+		case s[i] == ',' && strings.HasPrefix(s[i:], ", "):
+			checkEscapedText(t, s[start:i])
+			start = i + 2
+		}
+	}
+	checkEscapedText(t, s[start:])
+}
+
 func checkBody(t *testing.T, c client, body string) {
 	t.Helper()
 	if !strings.HasPrefix(body, commentMarker(c.o.project, c.o.commentTarget())+"\n") || len(body) > maxCommentBody || !utf8.ValidString(body) {
@@ -169,6 +191,12 @@ func checkBody(t *testing.T, c client, body string) {
 			rows++
 		case strings.HasPrefix(line, "[Scan in Warden](<https://warden.example/orgs/"), strings.HasPrefix(line, "### Warden: "),
 			line == "|---|---|---|---|---|":
+		case strings.HasPrefix(line, "**"):
+			m := gapLine.FindStringSubmatch(line)
+			if m == nil {
+				t.Fatalf("unexpected bold line: %q", line)
+			}
+			checkNames(t, m[1]+m[2])
 		case strings.HasPrefix(line, "The scan ended "):
 			checkEscapedText(t, strings.TrimSuffix(strings.TrimPrefix(line, "The scan ended "), "."))
 		case strings.ContainsAny(line, "<>@#![]`|&~$%") && !strings.HasPrefix(line, "|"):

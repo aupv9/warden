@@ -521,7 +521,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Counts for saved views */
+        /**
+         * Counts for saved views
+         * @description Active issues the caller can see; the filters mean what they mean for the issue list. Without project_id archived projects are left out.
+         */
         get: operations["countIssues"];
         put?: never;
         post?: never;
@@ -1227,7 +1230,7 @@ export interface paths {
         };
         /**
          * The issue list as CSV (same filters and visibility)
-         * @description Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at. An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.
+         * @description Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, confidence, owasp (space-separated category ids). An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.
          */
         get: operations["exportIssuesCSV"];
         put?: never;
@@ -1494,6 +1497,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{org_id}/compliance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Active issues per category of a security standard (view_results)
+         * @description Issues are mapped by CWE, when read. owasp-2021 and cwe-top25 use the publishers' own lists; the CWE lists of pci-dss-4 (the attack classes of requirement 6.2.4) are Warden's, and its last class counts High and Critical issues whatever their CWE. An aid for a review, not an assessment. An issue counts once in every category it maps to, so categories may add up to more than the issues there are. Same visibility as the issue list; without project_id archived projects are left out. A project_id the caller can't see is a 404. Not available to API tokens.
+         */
+        get: operations["getComplianceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/upgrades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Which package upgrades fix the project's vulnerabilities
+         * @description Active vulnerability issues (Trivy) grouped by package, version, file and target, most severe first; at most 200 groups. Needs view access to the project; API tokens need issues:read on that project.
+         */
+        get: operations["listProjectUpgrades"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     event: {
@@ -1697,7 +1747,7 @@ export interface components {
             pulled: boolean;
             /** @description Set on import scans (kind import), whose target is '(import) <tool>[ <category>]' and tools ['external']. */
             import: components["schemas"]["ScanImport"] | null;
-            /** @description null until the scan finishes, and for scans that recorded none. */
+            /** @description null until the scan finishes, and for scans that recorded none: image, history and import scans, and those of releases before 0.8. */
             coverage: components["schemas"]["ScanCoverage"] | null;
         };
         Upload: {
@@ -1885,6 +1935,8 @@ export interface components {
             }[];
             /** @description The packages that bring the vulnerable one in, from the direct dependency to it. */
             dependency_path: string[];
+            /** @description OWASP Top 10 2021 categories, from the issue's CWEs by OWASP's own lists. A tool that names no CWE implies one: Gitleaks CWE-798 (A07), Trivy vulnerabilities and malicious packages CWE-1035 (A06), Checkov CWE-16 (A05). */
+            owasp: components["schemas"]["OWASPCategory"][];
         };
         IssueEvent: {
             /** @description Numeric event id, as a string. */
@@ -2200,6 +2252,11 @@ export interface components {
             kev: number;
             /** @description Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`. */
             blocking_new: string[];
+            /** @description Every tool the scan selected succeeded. */
+            complete: boolean;
+            /** @description The selected tools whose run didn't succeed: failed, timed out, skipped, or not finished yet. */
+            incomplete_tools: string[];
+            fail_on_incomplete: boolean;
         };
         SignInPolicy: {
             mfa_roles: components["schemas"]["OrgRole"][];
@@ -2782,14 +2839,60 @@ export interface components {
             /** @description Files that were scanned. */
             files: number;
             skipped: components["schemas"]["CoverageSkip"][];
+            /** @description The code in the upload by language, most files first; empty when the mirror has no rule manifest. Data formats (JSON, YAML, …) are listed only when rules read them. */
             languages: {
+                /** @description Opengrep's name for the language. With the suffix ' (not scanned)': files of a language it knows, but doesn't recognize by their names. */
                 name: string;
                 files: number;
-                /** @description Opengrep rules for the language; 0 means its code got no SAST. */
+                /** @description Rules that ran on the language's files (Warden's and the org's); 0 means its code got no SAST, also when Opengrep wasn't selected or failed. */
                 rules: number;
             }[];
             /** @description Rules a scanner couldn't load. */
             rule_errors: number;
+        };
+        /**
+         * @description An OWASP Top 10 2021 category.
+         * @enum {string}
+         */
+        OWASPCategory: "A01:2021" | "A02:2021" | "A03:2021" | "A04:2021" | "A05:2021" | "A06:2021" | "A07:2021" | "A08:2021" | "A09:2021" | "A10:2021";
+        ComplianceReport: {
+            /** @enum {string} */
+            standard: "owasp-2021" | "cwe-top25" | "pci-dss-4";
+            name: string;
+            /** @description The standard's edition, e.g. 2021. */
+            version: string;
+            /** @description Every category of the standard, in its order (the CWE Top 25 by rank), those without issues too. */
+            categories: components["schemas"]["ComplianceCategory"][];
+            /** @description Active issues in none of the categories. */
+            unmapped: components["schemas"]["SeverityCounts"];
+        };
+        ComplianceCategory: {
+            /** @description A03:2021, CWE-79 or 6.2.4-injection. */
+            id: string;
+            name: string;
+            /** @description Active issues in the category. */
+            open: components["schemas"]["SeverityCounts"];
+        };
+        Upgrade: {
+            package_name: string;
+            package_version: string;
+            /** @description The lockfile or manifest, or the package's place in an image. */
+            file_path: string;
+            /** @description Image repository; empty string for source code. */
+            target: string;
+            /** @enum {string|null} */
+            dependency: "direct" | "indirect" | null;
+            /** @description name@version from the project's own dependency to the package; empty when unknown. For an indirect package, the first entry is the dependency to upgrade. */
+            dependency_path: string[];
+            /** @enum {string|null} */
+            reachability: "imported" | "not_imported" | null;
+            /** @description The lowest version that fixes every open issue of the group that has a fix (so the same major version when possible). Null when there is no fix, or no version is certain; never a version OSV lists as malicious. Newer advisories may affect it: the next scan tells. */
+            recommended_version: string | null;
+            /** @description One of the issues has a CVE in KEV. */
+            kev: boolean;
+            open: components["schemas"]["SeverityCounts"];
+            /** @description The most severe first; open counts all. */
+            issue_ids: string[];
         };
     };
     responses: never;
@@ -4883,6 +4986,14 @@ export interface operations {
                 target?: string;
                 /** @description Imported issues of this tool (implies tool=external). */
                 external_tool?: components["schemas"]["ImportTool"];
+                /** @description Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value. */
+                confidence?: ("high" | "medium" | "low")[];
+                /** @description Issues in this OWASP Top 10 2021 category (see Issue.owasp). */
+                owasp?: components["schemas"]["OWASPCategory"];
+                /** @description Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither. */
+                dependency?: "direct" | "indirect";
+                /** @description Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither. */
+                reachability?: "imported" | "not_imported";
                 /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
                 q?: string;
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
@@ -4967,6 +5078,14 @@ export interface operations {
         parameters: {
             query?: {
                 project_id?: string;
+                /** @description Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value. */
+                confidence?: ("high" | "medium" | "low")[];
+                /** @description Issues in this OWASP Top 10 2021 category (see Issue.owasp). */
+                owasp?: components["schemas"]["OWASPCategory"];
+                /** @description Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither. */
+                dependency?: "direct" | "indirect";
+                /** @description Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither. */
+                reachability?: "imported" | "not_imported";
             };
             header?: never;
             path: {
@@ -6023,6 +6142,8 @@ export interface operations {
                 fail_on?: "critical" | "high" | "medium" | "low";
                 /** @description Also fail on any active issue with a CVE in KEV, whatever its severity. */
                 fail_on_kev?: boolean;
+                /** @description Fail a scan that finished without one of its tools (incomplete_tools): what a scanner that crashed or timed out would have found is unknown. */
+                fail_on_incomplete?: boolean;
             };
             header?: never;
             path: {
@@ -7642,6 +7763,14 @@ export interface operations {
                 target?: string;
                 /** @description Imported issues of this tool (implies tool=external). */
                 external_tool?: components["schemas"]["ImportTool"];
+                /** @description Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value. */
+                confidence?: ("high" | "medium" | "low")[];
+                /** @description Issues in this OWASP Top 10 2021 category (see Issue.owasp). */
+                owasp?: components["schemas"]["OWASPCategory"];
+                /** @description Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither. */
+                dependency?: "direct" | "indirect";
+                /** @description Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither. */
+                reachability?: "imported" | "not_imported";
                 /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
                 q?: string;
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
@@ -8928,6 +9057,148 @@ export interface operations {
                 headers: {
                     /** @description Seconds until a scan can be created again. */
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getComplianceReport: {
+        parameters: {
+            query: {
+                standard: "owasp-2021" | "cwe-top25" | "pci-dss-4";
+                /** @description One project, which may be archived. */
+                project_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ComplianceReport"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown standard, or project_id is not a UUID. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listProjectUpgrades: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["Upgrade"][];
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

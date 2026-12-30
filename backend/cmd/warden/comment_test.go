@@ -37,6 +37,8 @@ type fakeCI struct {
 	postCode int      // status for POST, 0 = Created
 	errMsg   string   // message in error responses
 	redirect string   // answer writes with a redirect here
+
+	inline fakeInline // --comment-inline (inline_test.go)
 }
 
 type fakeComment struct {
@@ -187,7 +189,7 @@ func (f *fakeCI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(201)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": f.nextID})
 	default:
-		f.fail(w, 404)
+		f.serveInline(w, r, p)
 	}
 }
 

@@ -37,6 +37,26 @@ export function ImportTag({ tool }: { tool: string | null }) {
   );
 }
 
+/** v0.8 wave 2: how a vulnerable package is used ("Indirect · not imported"), beside the title.
+ *  Ranking only, so it is quiet: no colour. */
+export function DependencyTag({ short, long }: { short: string; long: string }) {
+  return (
+    <span className="tag quality-tag" title={long}>
+      <span aria-hidden="true">{short}</span>
+      <span className="visually-hidden">{long}</span>
+    </span>
+  );
+}
+
+/** v0.8 wave 2: the rule itself says it is often wrong. */
+export function LowConfidenceTag() {
+  return (
+    <span className="tag quality-tag" title="The rule often reports code that turns out to be fine">
+      Low confidence
+    </span>
+  );
+}
+
 export function HistoryTag() {
   return (
     <span className="tag history-tag" title="Found in git history (a history scan)">

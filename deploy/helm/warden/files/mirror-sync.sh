@@ -13,6 +13,10 @@ if [ ! -x "$SYNC" ]; then
   echo "mirror: $SYNC not found: the mirror image must hold Warden's scripts/, scanners/ and rules/ under /opt/warden (deploy/helm/mirror/Dockerfile)" >&2
   exit 1
 fi
+if ! command -v warden-rulepack >/dev/null || [ ! -d /opt/warden/rules/pack ]; then
+  echo "mirror: no warden-rulepack or /opt/warden/rules/pack: the mirror image is older than this chart; build it again from this release (deploy/helm/mirror/Dockerfile)" >&2
+  exit 1
+fi
 if [ ! -s "$MIRROR/trivy/db/trivy.db" ] || [ ! -s "$MIRROR/trivy/db/metadata.json" ]; then
   echo "mirror: no Trivy DB under $MIRROR/trivy: the trivy-db init container should have fetched it" >&2
   exit 1

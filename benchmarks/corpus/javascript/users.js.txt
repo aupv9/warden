@@ -1,0 +1,72 @@
+const express = require('express');
+const mysql = require('mysql2/promise');
+const { Sequelize, QueryTypes } = require('sequelize');
+
+const pool = mysql.createPool(process.env.DATABASE_URL);
+const sequelize = new Sequelize(process.env.DATABASE_URL);
+const router = express.Router();
+
+// bench:begin sqli-1
+router.get('/users', async (req, res) => {
+  const [rows] = await pool.query("SELECT id, name FROM users WHERE name = '" + req.query.name + "'");
+  res.json(rows);
+});
+// bench:end sqli-1
+
+// bench:begin sqli-2
+router.get('/users/exact', async (req, res) => {
+  const [rows] = await pool.query('SELECT id, name FROM users WHERE name = ?', [req.query.name]);
+  res.json(rows);
+});
+// bench:end sqli-2
+
+// bench:begin sqli-3
+router.get('/orders/:id', async (req, res) => {
+  const { id } = req.params;
+  const orders = await sequelize.query(`SELECT * FROM orders WHERE id = ${id}`, { type: QueryTypes.SELECT });
+  res.json(orders);
+});
+// bench:end sqli-3
+
+// bench:begin sqli-4
+router.get('/orders/:id/lines', async (req, res) => {
+  const lines = await sequelize.query('SELECT * FROM order_lines WHERE order_id = :id', {
+    replacements: { id: req.params.id },
+    type: QueryTypes.SELECT,
+  });
+  res.json(lines);
+});
+// bench:end sqli-4
+
+// bench:begin sqli-5
+function buildSearch(filters) {
+  const clauses = ['deleted = 0'];
+  if (filters.city) clauses.push(`city = '${filters.city}'`);
+  return `SELECT id, name FROM users WHERE ${clauses.join(' AND ')}`;
+}
+
+router.post('/users/search', async (req, res) => {
+  const [rows] = await pool.query(buildSearch(req.body));
+  res.json(rows);
+});
+// bench:end sqli-5
+
+// bench:begin sqli-6
+const SORT_COLUMNS = { name: 'name', newest: 'created_at DESC' };
+
+router.get('/users/sorted', async (req, res) => {
+  const order = Object.hasOwn(SORT_COLUMNS, req.query.sort) ? SORT_COLUMNS[req.query.sort] : 'name';
+  const [rows] = await pool.query(`SELECT id, name FROM users ORDER BY ${order}`);
+  res.json(rows);
+});
+// bench:end sqli-6
+
+// bench:begin sqli-7
+router.get('/users/page', async (req, res) => {
+  const offset = Number.parseInt(req.query.offset, 10) || 0;
+  const [rows] = await pool.query(`SELECT id, name FROM users LIMIT 50 OFFSET ${offset}`);
+  res.json(rows);
+});
+// bench:end sqli-7
+
+module.exports = router;

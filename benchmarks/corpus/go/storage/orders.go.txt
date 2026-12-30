@@ -1,0 +1,44 @@
+package storage
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+type OrderRepo struct {
+	DB *sql.DB
+}
+
+// bench:begin x-sqli-1
+func (r *OrderRepo) CountByCustomer(customer string) (n int, err error) {
+	q := fmt.Sprintf("SELECT count(*) FROM orders WHERE customer = '%s'", customer)
+	err = r.DB.QueryRow(q).Scan(&n)
+	return n, err
+}
+
+// bench:end x-sqli-1
+
+// bench:begin x-sqli-2
+func (r *OrderRepo) CountByState(state string) (n int, err error) {
+	q := fmt.Sprintf("SELECT count(*) FROM orders WHERE state = '%s'", state)
+	err = r.DB.QueryRow(q).Scan(&n)
+	return n, err
+}
+
+// bench:end x-sqli-2
+
+// bench:begin x-pathtraver-1
+func ReadInvoice(name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join("/srv/invoices", name))
+}
+
+// bench:end x-pathtraver-1
+
+// bench:begin x-pathtraver-2
+func ReadDocument(name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join("/srv/documents", name))
+}
+
+// bench:end x-pathtraver-2

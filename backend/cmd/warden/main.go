@@ -4,7 +4,7 @@
 //	export WARDEN_TOKEN=wdn_...        # an API token with scope scan:write
 //	warden scan --url https://warden.example --org ORG_ID --project PROJECT_ID \
 //	    [--dir .] [--tools gitleaks,opengrep] [--fail-on high] [--fail-on-kev] [--timeout 30m] \
-//	    [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
+//	    [--allow-incomplete] [--comment auto [--comment-inline]] [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
 //	warden scan ... --image ghcr.io/acme/api:1.2           # docker save, then an image scan
 //	warden scan ... --image-tar api.tar --target ghcr.io/acme/api [--image-ref ghcr.io/acme/api:1.2]
 //	warden scan ... [--dir .] --history                   # every commit (git bundle), Gitleaks only
@@ -15,12 +15,14 @@
 // JSON (Trivy must be among the tools), after checking it against the SHA-256
 // the server recorded. --fail-on-kev also fails the gate on any issue whose
 // CVE is on CISA's Known Exploited Vulnerabilities list, whatever its severity.
+// The gate also fails when a scanner didn't finish, unless --allow-incomplete.
 // --comment auto|github|gitlab posts a summary on the pull or merge request
-// (comment.go); it never changes the exit status.
+// (comment.go), and --comment-inline also comments on the changed lines with
+// new blocking issues (inline.go); neither changes the exit status.
 //
-// Exit status: 0 the gate passed, 1 the gate failed (blocking issues), 2 any
-// error (bad arguments, network, authentication, the scan failed or timed out,
-// the SBOM could not be saved).
+// Exit status: 0 the gate passed, 1 the gate failed (blocking issues, or an
+// incomplete scan), 2 any error (bad arguments, network, authentication, the
+// scan failed or timed out, the SBOM could not be saved).
 //
 // The token is read only from $WARDEN_TOKEN (a flag would show up in process
 // listings and CI logs) and is never printed. Only https:// servers are
@@ -55,11 +57,12 @@ const (
 	exitError      = 2
 
 	usage = `usage: warden scan --url URL --org ORG_ID --project PROJECT_ID [--dir DIR] [--tools a,b] [--fail-on high]
-                   [--fail-on-kev] [--timeout 30m] [--sbom-out FILE [--sbom-format cyclonedx|spdx]]
+                   [--fail-on-kev] [--allow-incomplete] [--timeout 30m] [--sbom-out FILE [--sbom-format cyclonedx|spdx]]
                    [--image REF | --image-tar FILE --target REPO [--image-ref REF] | --history]
-                   [--comment auto|github|gitlab|off]
+                   [--comment auto|github|gitlab|off [--comment-inline]]
        warden import --url URL --org ORG_ID --project PROJECT_ID --tool TOOL [--format sarif|gitlab-sast]
-                   [--category C] [--fail-on high] [--fail-on-kev] [--timeout 30m] [--comment auto|github|gitlab|off] FILE
+                   [--category C] [--fail-on high] [--fail-on-kev] [--allow-incomplete] [--timeout 30m]
+                   [--comment auto|github|gitlab|off] FILE
 The API token is read from $WARDEN_TOKEN; --comment uses $GITHUB_TOKEN or $WARDEN_GITLAB_TOKEN.`
 )
 
@@ -75,8 +78,9 @@ type deps struct {
 	api    *http.Client // API calls: short timeout, no redirects
 	upload *http.Client // object storage: the archive upload, the SBOM download
 	pack   func(dir, dest, prefix string) (int, error)
-	save   func(ctx context.Context, ref, dest string) error // docker save
-	bundle func(ctx context.Context, dir, dest string) error // git bundle create --all
+	save   func(ctx context.Context, ref, dest string) error     // docker save
+	bundle func(ctx context.Context, dir, dest string) error     // git bundle create --all
+	prefix func(ctx context.Context, dir string) (string, error) // dir's path in its repository
 	sleep  func(ctx context.Context, d time.Duration) error
 	poll   time.Duration // first polling interval (backs off to maxPoll)
 	ci     *http.Client  // the CI's API (--comment): no redirects
@@ -99,6 +103,7 @@ func defaultDeps() deps {
 		pack:   pack.Repo,
 		save:   dockerSave,
 		bundle: gitBundle,
+		prefix: gitPrefix,
 		sleep:  sleep,
 		poll:   2 * time.Second,
 		ci:     &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: noRedirects},
@@ -138,6 +143,10 @@ type options struct {
 	// --comment: off, auto, github or gitlab; getenv reads the CI's variables.
 	comment string
 	getenv  func(string) string
+	// --comment-inline: also comment on the changed lines (inline.go).
+	commentInline bool
+	// --allow-incomplete: a scan some tool didn't finish may pass the gate.
+	allowIncomplete bool
 
 	// history: bundle every commit of dir (a history scan, Gitleaks only).
 	history bool
@@ -150,19 +159,20 @@ type options struct {
 // gate, the deadline and the pull request comment.
 type commonFlags struct {
 	server, org, project, failOn, comment *string
-	failOnKEV                             *bool
+	failOnKEV, allowIncomplete            *bool
 	timeout                               *time.Duration
 }
 
 func addCommonFlags(fs *flag.FlagSet) commonFlags {
 	return commonFlags{
-		server:    fs.String("url", "", "Warden server, e.g. https://warden.example"),
-		org:       fs.String("org", "", "organization id"),
-		project:   fs.String("project", "", "project id"),
-		failOn:    fs.String("fail-on", "high", "critical|high|medium|low"),
-		timeout:   fs.Duration("timeout", 30*time.Minute, "give up (and cancel the scan) after this long"),
-		failOnKEV: fs.Bool("fail-on-kev", false, "also fail on any issue whose CVE is known exploited (CISA KEV)"),
-		comment:   fs.String("comment", commentOff, "comment on the pull/merge request: auto|github|gitlab|off"),
+		server:          fs.String("url", "", "Warden server, e.g. https://warden.example"),
+		org:             fs.String("org", "", "organization id"),
+		project:         fs.String("project", "", "project id"),
+		failOn:          fs.String("fail-on", "high", "critical|high|medium|low"),
+		timeout:         fs.Duration("timeout", 30*time.Minute, "give up (and cancel the scan) after this long"),
+		failOnKEV:       fs.Bool("fail-on-kev", false, "also fail on any issue whose CVE is known exploited (CISA KEV)"),
+		allowIncomplete: fs.Bool("allow-incomplete", false, "let the gate pass although a scanner didn't finish"),
+		comment:         fs.String("comment", commentOff, "comment on the pull/merge request: auto|github|gitlab|off"),
 	}
 }
 
@@ -170,6 +180,7 @@ func addCommonFlags(fs *flag.FlagSet) commonFlags {
 // wrong with them.
 func (cf commonFlags) apply(o *options, getenv func(string) string) []string {
 	o.failOn, o.failOnKEV, o.timeout, o.comment, o.getenv = *cf.failOn, *cf.failOnKEV, *cf.timeout, *cf.comment, getenv
+	o.allowIncomplete = *cf.allowIncomplete
 	var problems []string
 	var err error
 	switch o.comment {
@@ -242,12 +253,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	target := fs.String("target", "", "image repository without tag (required with --image-tar)")
 	imageRef := fs.String("image-ref", "", "image reference shown on the scan (with --image-tar)")
 	history := fs.Bool("history", false, "scan every commit of --dir for secrets (needs the full history, not a shallow clone)")
+	inline := fs.Bool("comment-inline", false, "with --comment: also comment on the changed lines that have new blocking issues")
 	if err := fs.Parse(args[1:]); err != nil {
 		fmt.Fprintln(stderr, usage)
 		return exitError
 	}
 	o := options{dir: *dir, sbomOut: *sbomOut, sbomFormat: *sbomFormat, stdout: stdout, stderr: stderr,
-		image: *image, imageTar: *imageTar, target: *target, imageRef: *imageRef, history: *history}
+		image: *image, imageTar: *imageTar, target: *target, imageRef: *imageRef, history: *history, commentInline: *inline}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	problems := cf.apply(&o, getenv)
@@ -264,6 +276,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 	}
 	problems = append(problems, o.historyProblems(set)...)
+	problems = append(problems, o.inlineProblems()...)
 	return execute(ctx, o, d, problems)
 }
 

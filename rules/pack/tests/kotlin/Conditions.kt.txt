@@ -1,0 +1,10 @@
+@Controller class A {
+ // ok: open-redirect
+ @GetMapping("/a") fun a(@RequestParam t: String): String { if (t != "" && t in allowed) { return "redirect:" + t }
+ return "x" }
+ @GetMapping("/b") fun b(@RequestParam t: String): String { if (t == "" || t !in allowed) { return "x" }
+ // ok: open-redirect
+ return "redirect:" + t }
+ // ruleid: open-redirect
+ @GetMapping("/c") fun c(@RequestParam t: String): String { return "redirect:" + t }
+}

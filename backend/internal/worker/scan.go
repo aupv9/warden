@@ -16,6 +16,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/metrics"
 	"github.com/aupv9/warden/backend/internal/notify"
 	"github.com/aupv9/warden/backend/internal/registry"
+	"github.com/aupv9/warden/backend/internal/rulepack"
 	"github.com/aupv9/warden/backend/internal/scan/importer"
 	"github.com/aupv9/warden/backend/internal/scan/orchestrator"
 	"github.com/aupv9/warden/backend/internal/scan/results"
@@ -172,6 +173,9 @@ func (e *Env) RunScan(ctx context.Context, job orchestrator.Job, attempt int) er
 	var ruleRefs []results.OrgRuleRef
 	job.OrgRules, ruleRefs = orgRules.render(log)
 	job.Import = imp
+	if sc.Kind == orchestrator.KindSource {
+		job.RulePack = e.rulePack(log)
+	}
 	if imp != nil {
 		// The org's Gitleaks rules screen the import's strings; they find
 		// nothing the import stores, so they aren't recorded as run and
@@ -220,7 +224,7 @@ func (e *Env) RunScan(ctx context.Context, job orchestrator.Job, attempt int) er
 			OrgID: org, ProjectID: sc.ProjectID, ScanID: scanID, Status: string(out.Status), Target: sc.Target,
 			Runs: out.Runs, Findings: out.Findings, Licenses: out.Licenses, Packages: out.Packages, GuardRatio: e.GuardRatio, Now: e.Now().UTC(),
 			SBOM: stored, History: history(out.History), OrgRules: loadedRules(ruleRefs, out.OrgRulesLoaded, log),
-			Import: importResult(imp, out.Import), Coverage: out.Coverage,
+			Import: importResult(imp, out.Import), Coverage: out.Coverage, RulesLoaded: out.RulesLoaded, Unscanned: out.Unscanned,
 		})
 		if err != nil {
 			return err
@@ -252,6 +256,18 @@ func (e *Env) RunScan(ctx context.Context, job orchestrator.Job, attempt int) er
 		log.Info("component inventory replaced", "added", c.Added, "kept", c.Kept, "removed", c.Removed, "skipped", c.Skipped)
 	}
 	return nil
+}
+
+// rulePack reads the manifest of the mirror's Opengrep rules. It only says
+// which languages a scan covered, so without a usable one the scan runs as
+// usual and names none.
+func (e *Env) rulePack(log *slog.Logger) *rulepack.Manifest {
+	m, err := rulepack.Load(filepath.Join(e.MirrorDir, "opengrep", rulepack.ManifestFile))
+	if err != nil {
+		log.Warn("no Opengrep rule manifest in the mirror (scripts/sync-mirror.sh writes it); the scan won't say which languages it covered", "err", err)
+		return nil
+	}
+	return m
 }
 
 // scanDone records a scan's final status and its job's duration in the

@@ -301,6 +301,23 @@ rules:
               - pattern: $X.includes("..")
               - pattern: $X.indexOf("..")
           - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.includes("..") ...>) $THEN
+                      ...
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN
+                  - pattern-inside: |
+                      if (<... $X.indexOf("..") ...>) $THEN
+                      ...
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:

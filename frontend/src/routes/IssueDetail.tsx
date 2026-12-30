@@ -6,16 +6,18 @@ import { useRequestException } from "../api/hooks/exceptions";
 import { useAddComment, useIssue, useIssueComments, useIssueEvents, useTransitionIssue } from "../api/hooks/issues";
 import { useOrg } from "../api/hooks/orgs";
 import { useProject } from "../api/hooks/projects";
-import type { ExceptionType, Issue, IssueEvent, IssueStatus, ProjectRole } from "../api/types";
+import type { ExceptionType, FlowStep, Issue, IssueEvent, IssueStatus, ProjectRole } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { ImportTag, OrgRuleTag, SeverityMark, StatusMark } from "../components/Badges";
 import { Button, ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
 import { Dialog } from "../components/Dialog";
 import { focusFirstInvalid, TextArea, TextField } from "../components/Field";
-import { BackIcon, CheckIcon, ChevronIcon, CloseIcon, CommitIcon, LayersIcon, LockIcon, RefreshIcon } from "../components/Icons";
+import { BackIcon, CheckIcon, ChevronIcon, ChevronRightIcon, CloseIcon, CommitIcon, LayersIcon, LockIcon, RefreshIcon } from "../components/Icons";
 import { CopyButton } from "../components/CopyButton";
+import { InfoTip } from "../components/InfoTip";
 import { PageHeader } from "../components/PageHeader";
+import { PathText } from "../components/PathText";
 import { ActionError, ErrorState, Loading, NotFoundState, Skeleton, SkeletonBlock } from "../components/States";
 import { useOrgCtx } from "../layout/OrgLayout";
 import {
@@ -39,7 +41,23 @@ import { maliciousAdvisory, MALICIOUS_REMEDIATION } from "../lib/malicious";
 import { HISTORY_ROTATE, historyWhere, isHistoryIssue, moreCommitsText, shortSha } from "../lib/history";
 import { IMAGE_LAYER_ROTATE, layerTitle, moreLayersText, shortLayerDigest } from "../lib/imageLayers";
 import { importToolLabel, importToolOf, isImportIssue, parseImportTarget } from "../lib/imports";
-import { issueListHref, parseIssueFilters } from "../lib/issueFilters";
+import { DEFAULT_FILTERS, issueListHref, parseIssueFilters } from "../lib/issueFilters";
+import { isOwaspId, owaspLabel } from "../lib/owasp";
+import {
+  CONFIDENCE_LABELS,
+  CONFIDENCE_MEANING,
+  DEPENDENCY_LABELS,
+  FLOW_HEAD,
+  FLOW_LABELS,
+  FLOW_TAIL,
+  foldedSteps,
+  REACHABILITIES,
+  REACHABILITY_LABELS,
+  REACHABILITY_MEANING,
+  REACHABILITY_RANKS,
+  REACHABILITY_UNKNOWN,
+} from "../lib/quality";
+import { plural } from "../lib/text";
 import { canComment } from "../lib/permissions";
 import { orgRuleLink } from "../lib/scanRules";
 import { showToast } from "../lib/toast";
@@ -262,6 +280,8 @@ function IssueView({
           <ImportCard issue={issue} />
           <ExploitCard issue={issue} />
           <WhereCard issue={issue} />
+          <DataFlowCard issue={issue} />
+          <DependencyCard issue={issue} />
           {issue.description && (
             <Card title="What was found" titleId={`${titleId}-desc`}>
               <p className="prose">{issue.description}</p>
@@ -709,6 +729,128 @@ function WhereCard({ issue }: { issue: Issue }) {
   );
 }
 
+/** v0.8 wave 2: how data gets from where an attacker controls it to where it does harm. Locations
+ *  only, as the API sends them: nothing redacts source lines, so none are shown. A long path opens
+ *  folded; the paths come from the scanned code and are text, never links. */
+function DataFlowCard({ issue }: { issue: Issue }) {
+  const flow = issue.data_flow;
+  const [all, setAll] = useState(false);
+  const firstHidden = useRef<HTMLLIElement>(null);
+  const hidden = foldedSteps(flow.length);
+  useEffect(() => {
+    if (all) firstHidden.current?.focus({ preventScroll: true });
+  }, [all]);
+  if (flow.length === 0) return null;
+  const files = new Set(flow.map((f) => f.file_path)).size;
+  const item = (f: FlowStep, i: number) => (
+    <li key={i} className={`flow-step flow-${f.kind}`} ref={hidden > 0 && i === FLOW_HEAD ? firstHidden : undefined} tabIndex={hidden > 0 && i === FLOW_HEAD ? -1 : undefined}>
+      <span className="flow-dot" aria-hidden="true" />
+      <span className="flow-kind">{FLOW_LABELS[f.kind] ?? "Step"}</span>
+      <PathText line={f.line}>{f.file_path}</PathText>
+    </li>
+  );
+  return (
+    <Card
+      title="Data flow"
+      titleId={`flow-${issue.id}`}
+      actions={
+        <span className="faint small">
+          {plural(flow.length, "location")} in {plural(files, "file")}
+        </span>
+      }
+    >
+      <div className="stack" style={{ gap: 12 }}>
+        <ol className="flow">
+          {hidden === 0 || all ? (
+            flow.map(item)
+          ) : (
+            <>
+              {flow.slice(0, FLOW_HEAD).map(item)}
+              <li className="flow-step flow-more">
+                <span className="flow-dot" aria-hidden="true" />
+                <button type="button" className="btn-link" onClick={() => setAll(true)}>
+                  Show {plural(hidden, "more step")}
+                </button>
+              </li>
+              {flow.slice(-FLOW_TAIL).map((f, i) => item(f, flow.length - FLOW_TAIL + i))}
+            </>
+          )}
+        </ol>
+        <p className="faint small">
+          From where outside data comes in (source) to where it is used (sink). Make the data safe before it reaches the sink. Warden keeps the locations
+          only, not the code.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+/** v0.8 wave 2: how the project uses the vulnerable package: asked for or brought in by another,
+ *  through which packages, and whether its own code imports it. Ranking only, and it says so. */
+function DependencyCard({ issue }: { issue: Issue }) {
+  const path = issue.dependency_path;
+  if (!issue.dependency && !issue.reachability && path.length === 0) return null;
+  const r = issue.reachability;
+  return (
+    <Card title="Dependency" titleId={`dep-${issue.id}`}>
+      <div className="stack" style={{ gap: 12 }}>
+        <dl className="kv dep-kv">
+          <dt>Used as</dt>
+          <dd>
+            {issue.dependency === "direct" ? (
+              <>
+                <strong>{DEPENDENCY_LABELS.direct}</strong> <span className="muted">· your project asks for it, so you can upgrade it yourself</span>
+              </>
+            ) : issue.dependency === "indirect" ? (
+              <>
+                <strong>{DEPENDENCY_LABELS.indirect}</strong> <span className="muted">· another package brings it in</span>
+              </>
+            ) : (
+              <span className="muted">Unknown · the lockfile doesn't say</span>
+            )}
+          </dd>
+          <dt>Reachability</dt>
+          <dd>
+            <span className="with-tip">
+              {r ? <strong>{REACHABILITY_LABELS[r]}</strong> : <span className="muted">Unknown</span>}
+              <InfoTip about="reachability">
+                <p>{REACHABILITY_RANKS}</p>
+                {!r && <p>{REACHABILITY_UNKNOWN}</p>}
+                {REACHABILITIES.map((x) => (
+                  <p key={x}>
+                    <strong>{REACHABILITY_LABELS[x]}.</strong> {REACHABILITY_MEANING[x]}
+                  </p>
+                ))}
+              </InfoTip>
+            </span>
+            {r === "not_imported" && <span className="muted dep-note">This isn't a proof that nothing loads it.</span>}
+          </dd>
+        </dl>
+        {path.length > 1 && (
+          <div className="stack" style={{ gap: 6 }}>
+            <p className="dep-path-label" id={`dep-path-${issue.id}`}>
+              Brought in through
+            </p>
+            <ol className="dep-path" aria-labelledby={`dep-path-${issue.id}`}>
+              {path.map((p, i) => (
+                <li key={i}>
+                  {i > 0 && (
+                    <span className="dep-arrow" aria-hidden="true">
+                      <ChevronRightIcon size={12} />
+                    </span>
+                  )}
+                  <PathText>{p}</PathText>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+        <p className="faint small">This helps decide what to fix first. It doesn't change the severity or the SLA.</p>
+      </div>
+    </Card>
+  );
+}
+
 function DetailsCard({ issue }: { issue: Issue }) {
   const { orgId } = useOrgCtx();
   const org = useOrg(orgId);
@@ -773,6 +915,23 @@ function DetailsCard({ issue }: { issue: Issue }) {
         )}
         <dt>Rule</dt>
         <dd className="mono">{issue.rule_id}</dd>
+        {/* v0.8 wave 2 */}
+        {issue.confidence && (
+          <>
+            <dt>Confidence</dt>
+            <dd>
+              <span className="with-tip">
+                {CONFIDENCE_LABELS[issue.confidence]}
+                <InfoTip about="confidence" align="end">
+                  <p>How sure the rule is, not how serious the issue is.</p>
+                  <p>
+                    <strong>{CONFIDENCE_LABELS[issue.confidence]}.</strong> {CONFIDENCE_MEANING[issue.confidence]}
+                  </p>
+                </InfoTip>
+              </span>
+            </dd>
+          </>
+        )}
         {advisory && (
           <>
             <dt>Advisory</dt>
@@ -792,6 +951,21 @@ function DetailsCard({ issue }: { issue: Issue }) {
           <>
             <dt>CWE</dt>
             <dd>{issue.cwe.join(", ")}</dd>
+          </>
+        )}
+        {(issue.owasp?.length ?? 0) > 0 && (
+          <>
+            <dt>OWASP Top 10</dt>
+            <dd>
+              <ul className="plain-list">
+                {issue.owasp!.map((o) => (
+                  <li key={o}>
+                    {/* Only a category this page knows becomes a link; anything else stays text. */}
+                    {isOwaspId(o) ? <Link to={issueListHref(orgId, { ...DEFAULT_FILTERS, owasp: o })}>{owaspLabel(o)}</Link> : <PathText sans>{o}</PathText>}
+                  </li>
+                ))}
+              </ul>
+            </dd>
           </>
         )}
         {issue.cve.length > 0 && (
