@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -54,7 +55,10 @@ type fakeServer struct {
 	cancelled bool
 	failOn    string
 	failKEV   string
-	sawAuth   []string
+	// failIncomplete: the fail_on_incomplete parameter of the last gate call.
+	failIncomplete string
+	scanExtra      map[string]any // more fields of the finished scan
+	sawAuth        []string
 	// SBOM: served at /sbom-download; sbomSum overrides the recorded SHA-256.
 	sbom     []byte
 	sbomSum  string
@@ -154,10 +158,15 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		if len(f.statuses) > 1 {
 			f.statuses = f.statuses[1:]
 		}
-		f.reply(w, 200, map[string]any{"id": f.scanID, "status": st, "error_code": f.errorCode}, "")
+		out := map[string]any{"id": f.scanID, "status": st, "error_code": f.errorCode}
+		if finished(st) {
+			maps.Copy(out, f.scanExtra)
+		}
+		f.reply(w, 200, out, "")
 	case r.Method == "GET" && r.URL.Path == scan+"/gate":
 		f.failOn = r.URL.Query().Get("fail_on")
 		f.failKEV = r.URL.Query().Get("fail_on_kev")
+		f.failIncomplete = r.URL.Query().Get("fail_on_incomplete")
 		f.reply(w, 200, f.gate, "")
 	case r.Method == "GET" && r.URL.Path == scan+"/sbom" && f.sbom != nil:
 		f.sbomFormat = r.URL.Query().Get("format")

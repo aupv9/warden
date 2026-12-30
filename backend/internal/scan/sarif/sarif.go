@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
@@ -99,7 +100,7 @@ func LoadedOrgRules(doc map[string]any, tool string) map[string]bool {
 var targetRelativeTools = []string{"trivy"}
 
 var (
-	cweRe        = regexp.MustCompile(`CWE-\d+`)
+	cweRe        = regexp.MustCompile(`\bCWE-0*([1-9]\d{0,6})\b`)
 	cveRe        = regexp.MustCompile(`\b(?:CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b`)
 	trivyFieldRe = regexp.MustCompile(`(?m)^(Package|Installed Version|Fixed Version|Severity):\s*(.*)$`)
 )
@@ -140,9 +141,13 @@ type Finding struct {
 	// category never share an issue. Set by internal/scan/importer only.
 	ImportTarget string `json:"-"`
 	// Confidence is the rule's: high, medium, low, or "" when it states none.
+	// Opengrep only. An org rule's is what its author wrote in the metadata:
+	// it can be filtered on, but never changes the severity the org gave the
+	// rule (OrgRules).
 	Confidence string `json:"confidence,omitempty"`
 	// DataFlow is a taint finding's path from source to sink, at most
-	// MaxFlowSteps. Locations only, never code.
+	// MaxFlowSteps (Opengrep with --dataflow-traces). Locations only, never
+	// code, so an org rule's findings have it too.
 	DataFlow []FlowStep `json:"data_flow,omitempty"`
 	// Dependency is direct or indirect ("" when unknown), DependencyPath the
 	// packages that bring PackageName in, from the project's own dependency to
@@ -167,7 +172,8 @@ type FlowStep struct {
 
 const (
 	MaxFlowSteps      = 50
-	MaxDependencyPath = 32 // issue.dependency_path's CHECK
+	maxFlowURI        = 2048 // like a finding's, but a longer one is refused, not cut
+	MaxDependencyPath = 32   // issue.dependency_path's CHECK
 )
 
 // Commit is the commit a secret was found in. After CollapseHistory it is the
@@ -724,7 +730,9 @@ func parseResult(result map[string]any, rules map[string]map[string]any, tool st
 			if s, _ := level.(string); s == "" {
 				level = at(rule, "defaultConfiguration", "level")
 			}
-			f.Severity = severity.Opengrep(str(level, 16), number(props["security-severity"]))
+			f.Confidence = confidence(tags)
+			f.Severity = severity.Opengrep(str(level, 16), number(props["security-severity"]), f.Confidence)
+			f.DataFlow = dataFlow(result, opts.RootDir)
 		} else {
 			f.Severity = severity.Checkov(ruleID, opts.CheckovTable)
 		}
@@ -735,12 +743,117 @@ func parseResult(result map[string]any, rules map[string]map[string]any, tool st
 	return f, nil
 }
 
+// cwes reads the CWEs of a rule's tags, as "CWE-<n>" without leading zeros:
+// that is how they are looked up (domain/compliance).
 func cwes(tags []string) []string {
 	var out []string
 	for _, t := range tags {
-		out = append(out, cweRe.FindAllString(t, -1)...)
+		for _, m := range cweRe.FindAllStringSubmatch(t, -1) {
+			out = append(out, "CWE-"+m[1])
+		}
 	}
 	return sortedUnique(out)
+}
+
+// confidence reads the tag Opengrep makes of a rule's metadata.confidence
+// ("HIGH CONFIDENCE", in the rule's own case). Tags that contradict each other
+// state nothing: a low one would lower the severity.
+func confidence(tags []string) string {
+	out := ""
+	for _, t := range tags {
+		if len(t) > 32 {
+			continue
+		}
+		v, ok := strings.CutSuffix(strings.ToLower(strings.TrimSpace(t)), " confidence")
+		if !ok || !slices.Contains([]string{"high", "medium", "low"}, v) {
+			continue
+		}
+		if out != "" && out != v {
+			return ""
+		}
+		out = v
+	}
+	return out
+}
+
+// dataFlow reads a taint finding's trace: the first code flow's first thread
+// flow, which is all Opengrep writes. Its first location is the source, its
+// last the sink. Only the file and the line of each are read: messages and
+// snippets hold matched code, which nothing outside Gitleaks's sandbox redacts.
+//
+// Steps on the line of the one before say nothing new and are left out, as are
+// steps without a usable location. A trace that lacks its source or its sink
+// is no trace (nil). One longer than MaxFlowSteps loses its middle: where the
+// data comes in and where it does harm matter most.
+func dataFlow(result map[string]any, rootDir string) []FlowStep {
+	flows := arr(result["codeFlows"])
+	if len(flows) == 0 {
+		return nil
+	}
+	threads := arr(at(flows[0], "threadFlows"))
+	if len(threads) == 0 {
+		return nil
+	}
+	locs := arr(at(threads[0], "locations"))
+	if len(locs) < 2 {
+		return nil
+	}
+	source, ok1 := flowStep(locs[0], rootDir)
+	sink, ok2 := flowStep(locs[len(locs)-1], rootDir)
+	if !ok1 || !ok2 {
+		return nil
+	}
+	source.Kind, sink.Kind = "source", "sink"
+	sameLine := func(a, b FlowStep) bool { return a.FilePath == b.FilePath && a.Line == b.Line }
+
+	const half = MaxFlowSteps / 2
+	steps := []FlowStep{source}
+	var tail []FlowStep // the last half-1 steps that don't fit the first half
+	last := source
+	for _, l := range locs[1 : len(locs)-1] {
+		s, ok := flowStep(l, rootDir)
+		if !ok || sameLine(s, last) {
+			continue
+		}
+		s.Kind = "step"
+		last = s
+		if len(steps) < half {
+			steps = append(steps, s)
+			continue
+		}
+		if len(tail) == half-1 {
+			tail = slices.Delete(tail, 0, 1)
+		}
+		tail = append(tail, s)
+	}
+	steps = append(steps, tail...)
+	if len(steps) > 1 && sameLine(steps[len(steps)-1], sink) {
+		steps = steps[:len(steps)-1]
+	}
+	return append(steps, sink)
+}
+
+// flowStep reads one location of a trace. The path goes through the same
+// normalization as a finding's; one that isn't a file of the upload (outside
+// the mount, or climbing out of it), or that can't be stored, is refused.
+func flowStep(v any, rootDir string) (FlowStep, bool) {
+	loc := at(v, "location", "physicalLocation")
+	uri, _ := at(loc, "artifactLocation", "uri").(string)
+	line := nonNegInt(at(loc, "region", "startLine"))
+	if uri == "" || len(uri) > maxFlowURI || line == nil || *line == 0 {
+		return FlowStep{}, false
+	}
+	if strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "file:") {
+		if !strings.HasPrefix(fingerprint.NormPath(uri, "", false), "src/") {
+			return FlowStep{}, false
+		}
+	}
+	path := fingerprint.NormPath(uri, rootDir, true)
+	if path == "" || !utf8.ValidString(path) || strings.ContainsFunc(path, unicode.IsControl) ||
+		slices.Contains(strings.Split(path, "/"), "..") {
+		return FlowStep{}, false
+	}
+	return FlowStep{FilePath: path, Line: *line}, true
 }
 
 func sortedUnique(s []string) []string {

@@ -340,6 +340,7 @@ type Issue struct {
 	EndLine             *int       `json:"end_line"`
 	CWE                 []string   `json:"cwe"`
 	CVE                 []string   `json:"cve"`
+	OWASP               []string   `json:"owasp"` // OWASP Top 10 2021 categories (domain/compliance)
 	FirstSeenScan       ScanRef    `json:"first_seen_scan"`
 	LastSeenScan        ScanRef    `json:"last_seen_scan"`
 	Occurrences         int        `json:"occurrences"`
