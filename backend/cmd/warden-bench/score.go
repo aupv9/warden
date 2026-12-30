@@ -79,8 +79,6 @@ func (t *tally) add(vulnerable, hit bool) {
 	}
 }
 
-func (t *tally) sum(o tally) { t.TP += o.TP; t.FN += o.FN; t.FP += o.FP; t.TN += o.TN }
-
 // ratio is NaN when there is nothing to divide by, which prints as "-" and
 // never passes a threshold.
 func ratio(a, b int) float64 {

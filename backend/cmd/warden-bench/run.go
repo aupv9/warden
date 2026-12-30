@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
@@ -34,20 +35,48 @@ type scanner struct {
 type scanResult struct {
 	Findings []sarif.Finding
 	Version  string // Opengrep's
-	// Notices are the scanner's own complaints (a rule timed out, a file didn't
-	// parse): a drop in recall may come from there, not from the rules.
-	Notices  []string
+	Notices  []notice
 	Duration time.Duration
 }
 
+// notice is a complaint of the scanner about its own run. A drop in recall may
+// come from there and not from the rules.
+type notice struct {
+	Corpus string `json:"corpus"`
+	Kind   string `json:"kind"` // Opengrep's descriptor id: "Timeout", "Syntax error", …
+	Text   string `json:"text"`
+}
+
+// repeatable are the kinds that depend on the rules and the code alone, so the
+// next run has them too. Any other kind (Timeout, Out of memory, one this list
+// doesn't know) means findings were lost to this run's circumstances.
+var repeatable = []string{"Syntax error", "Lexical error", "Rule parse error", "Partial parsing"}
+
+func (n notice) lossy() bool { return !slices.Contains(repeatable, n.Kind) }
+
+func lossyNotices(ns []notice) (out []notice) {
+	for _, n := range ns {
+		if n.lossy() {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // productionSpec is Opengrep's ToolSpec as the worker runs it. Extra arguments
-// (for experiments) go right after "scan"; ones it already has are dropped, so
-// that a flag can be tried before and after it becomes the default.
-func productionSpec(extra []string) (sandbox.ToolSpec, error) {
+// (for experiments) go right after "scan"; a flag it already has is dropped,
+// with its value, so that one can be tried before and after it becomes the
+// default, and production's value always wins.
+func productionSpec(args []string) (sandbox.ToolSpec, error) {
 	spec := sandbox.Tools["opengrep"]
-	extra = slices.DeleteFunc(slices.Clone(extra), func(a string) bool {
-		return strings.HasPrefix(a, "--") && slices.Contains(spec.Command, a)
-	})
+	var extra []string
+	for i := 0; i < len(args); i++ {
+		if !strings.HasPrefix(args[i], "-") || !slices.Contains(spec.Command, args[i]) {
+			extra = append(extra, args[i])
+		} else if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+		}
+	}
 	if len(extra) == 0 {
 		return spec, nil
 	}
@@ -107,12 +136,18 @@ func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	if res.Findings, err = sarif.Parse(doc, "opengrep", sarif.Options{SourceRoot: src}); err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
-	res.Version, res.Notices, err = runInfo(file)
-	return res, err
+	if res.Version, res.Notices, err = runInfo(file); err != nil {
+		return nil, fmt.Errorf("%s: %w", c.Name, err)
+	}
+	for i := range res.Notices {
+		res.Notices[i].Corpus = c.Name
+	}
+	return res, nil
 }
 
-// runInfo reads the parts of the SARIF that sarif.Parse has no use for.
-func runInfo(file string) (version string, notices []string, err error) {
+// runInfo reads Opengrep's version and notices from its SARIF. A file it could
+// parse only in part isn't among them: Opengrep says that on stderr alone.
+func runInfo(file string) (version string, notices []notice, err error) {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return "", nil, err
@@ -126,6 +161,9 @@ func runInfo(file string) (version string, notices []string, err error) {
 			} `json:"tool"`
 			Invocations []struct {
 				Notifications []struct {
+					Descriptor struct {
+						ID string `json:"id"`
+					} `json:"descriptor"`
 					Message struct {
 						Text string `json:"text"`
 					} `json:"message"`
@@ -141,7 +179,7 @@ func runInfo(file string) (version string, notices []string, err error) {
 		for _, inv := range r.Invocations {
 			for _, n := range inv.Notifications {
 				line, _, _ := strings.Cut(strings.TrimSpace(n.Message.Text), "\n")
-				notices = append(notices, line)
+				notices = append(notices, notice{Kind: n.Descriptor.ID, Text: line})
 			}
 		}
 	}
@@ -193,6 +231,9 @@ func (s *scanner) runLocal(ctx context.Context, dir string) (string, error) {
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	// Opengrep starts its engine as a child: a cancel has to stop both.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 10 * time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {

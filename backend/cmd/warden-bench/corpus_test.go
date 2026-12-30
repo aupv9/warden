@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,7 +147,7 @@ func TestProductionCommand(t *testing.T) {
 		t.Fatalf("%v, %v", spec.Command, err)
 	}
 	before := slices.Clone(sandbox.Tools["opengrep"].Command)
-	spec, err = productionSpec([]string{"--sarif", "--made-up", "-j", "1"})
+	spec, err = productionSpec([]string{"--sarif", "--made-up", "--config", "/elsewhere", "-j", "1"})
 	if err != nil || !slices.Equal(sandbox.Tools["opengrep"].Command, before) {
 		t.Fatalf("the shared spec changed, or %v", err)
 	}
@@ -156,7 +157,7 @@ func TestProductionCommand(t *testing.T) {
 			n++
 		}
 	}
-	if n != 1 || !slices.Contains(spec.Command, "--made-up") || len(spec.Command) != len(before)+3 {
+	if n != 1 || !slices.Contains(spec.Command, "--made-up") || slices.Contains(spec.Command, "/elsewhere") {
 		t.Errorf("%v", spec.Command)
 	}
 	for _, a := range localArgv(spec.Command) {
@@ -181,6 +182,45 @@ func TestEmptyScanIsAnError(t *testing.T) {
 	} {
 		if err := scannedFiles(stderr); (err == nil) != ok {
 			t.Errorf("%q: %v", stderr, err)
+		}
+	}
+}
+
+// The SARIF is what Opengrep 1.30.2 writes for a rule that times out, a file it
+// can't parse and a rule it can't load.
+func TestNotices(t *testing.T) {
+	const sarif = `{"runs":[{"tool":{"driver":{"semanticVersion":"1.30.2"}},"results":[],"invocations":[{"executionSuccessful":true,
+	 "toolExecutionNotifications":[%s]}]}]}`
+	note := func(kind, text string) string {
+		return `{"descriptor":{"id":"` + kind + `"},"level":"warning","message":{"text":"` + text + `"}}`
+	}
+	timeout := note("Timeout", `Timeout when running data.rules.slow on src/A.java:\n `)
+	harmless := note("Syntax error", `Syntax error at line src/D.java:1:\n x`) + "," + note("Rule parse error", "Rule parse error in rule r")
+	for _, tc := range []struct {
+		name, notes string
+		total, lost int
+	}{
+		{"clean", "", 0, 0},
+		{"repeatable", harmless, 2, 0},
+		{"a timeout", harmless + "," + timeout, 3, 1},
+		{"out of memory", note("Out of memory", "x"), 1, 1},
+		{"a kind we don't know", note("Something new", "x"), 1, 1},
+		{"no kind", `{"message":{"text":"x"}}`, 1, 1},
+	} {
+		p := filepath.Join(t.TempDir(), "r.sarif")
+		if err := os.WriteFile(p, []byte(fmt.Sprintf(sarif, tc.notes)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		version, ns, err := runInfo(p)
+		if err != nil || version != "1.30.2" || len(ns) != tc.total || len(lossyNotices(ns)) != tc.lost {
+			t.Errorf("%s: %q, %+v, %v", tc.name, version, ns, err)
+		}
+		r := report{Notices: ns}
+		if got := strings.Contains(r.markdown(), "lower bound"); got != (tc.lost > 0) {
+			t.Errorf("%s: the report must say when findings were lost:\n%s", tc.name, r.markdown())
+		}
+		if tc.name == "a timeout" && !strings.Contains(r.markdown(), "Timeout ×1") {
+			t.Errorf("no timeout count next to the scores:\n%s", r.markdown())
 		}
 	}
 }

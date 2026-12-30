@@ -62,7 +62,7 @@ type report struct {
 	Seconds   map[string]float64 `json:"scan_seconds"`
 	Findings  int                `json:"findings"`
 	Outside   int                `json:"findings_outside_cases"`
-	Notices   []string           `json:"scanner_notices"`
+	Notices   []notice           `json:"scanner_notices"`
 	Groups    []groupReport      `json:"groups"`
 	Failures  []string           `json:"regressions"`
 }
@@ -94,6 +94,7 @@ func show(p *float64) string {
 func (r *report) markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s, Opengrep %s, rules %s in %d files, `%s`\n\n", r.Date, r.Opengrep, r.Rules, r.RuleFiles, strings.Join(r.Command, " "))
+	b.WriteString(r.noticeSummary() + "\n\n")
 	b.WriteString("| Corpus | TP | FN | FP | TN | Recall | FPR | Precision | Youden | Youden, mean of classes |\n")
 	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
 	for _, g := range r.Groups {
@@ -114,6 +115,26 @@ func (r *report) markdown() string {
 		}
 	}
 	return b.String()
+}
+
+// noticeSummary says what Opengrep gave up on, next to the scores it affects.
+func (r *report) noticeSummary() string {
+	if len(r.Notices) == 0 {
+		return "Opengrep reported no timeouts or errors."
+	}
+	counts := map[string]int{}
+	for _, n := range r.Notices {
+		counts[n.Corpus+": "+n.Kind]++
+	}
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(counts)) {
+		parts = append(parts, fmt.Sprintf("%s ×%d", k, counts[k]))
+	}
+	s := "Opengrep reported: " + strings.Join(parts, "; ") + "."
+	if len(lossyNotices(r.Notices)) > 0 {
+		s += " **Some findings were lost to timeouts or errors of this run: the recall is a lower bound.**"
+	}
+	return s
 }
 
 func cells(m metrics) string {

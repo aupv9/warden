@@ -112,7 +112,7 @@ func run() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	rep := &report{Date: today(), Rules: rulesLabel, RuleFiles: ruleFiles, Corpora: map[string]string{}, Seconds: map[string]float64{}}
+	rep := &report{Date: today(), Rules: rulesLabel, RuleFiles: ruleFiles, Notices: []notice{}, Corpora: map[string]string{}, Seconds: map[string]float64{}}
 	var corpora []*corpus
 	var cases []testCase
 	for _, n := range names {
@@ -191,7 +191,18 @@ func run() (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	lossy := lossyNotices(rep.Notices)
+	for i, n := range lossy {
+		if i == 20 {
+			fmt.Fprintf(os.Stderr, "    … and %d more\n", len(lossy)-i)
+			break
+		}
+		fmt.Fprintf(os.Stderr, "    %s: %s\n", n.Corpus, n.Text)
+	}
 	if update {
+		if len(lossy) > 0 {
+			return false, fmt.Errorf("-update: Opengrep lost work to %d timeouts or errors, so the thresholds would be too low; run again on a quieter machine", len(lossy))
+		}
 		for i, r := range results {
 			if len(r.Findings) == 0 {
 				return false, fmt.Errorf("-update: no findings at all in %s; not a result to accept", corpora[i].Name)
@@ -224,6 +235,9 @@ func run() (bool, error) {
 	}
 	fmt.Print(table)
 	if len(rep.Failures) > 0 {
+		if len(lossy) > 0 {
+			fmt.Printf("\nOpengrep had %d timeouts or errors in this run, which may be the cause: run it again on a quieter machine first.\n", len(lossy))
+		}
 		fmt.Printf("\nFAIL: %d thresholds missed. If the trade is worth it, run with -update and explain it in the pull request.\n", len(rep.Failures))
 		return false, nil
 	}

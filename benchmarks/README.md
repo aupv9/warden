@@ -59,6 +59,11 @@ scanner is expected to say.
   language, and 5 points for a class with at least 10 vulnerable and 10 safe cases. In Warden's
   corpus that means one lost case fails.
 
+The mirror may hold one rule file per rule or one per language: rule ids and scores are the same, only
+the load time differs. The results line says how many files there were.
+
+A run that scans nothing is an error, and `-update` refuses a corpus without a single finding.
+
 ## Limits
 
 - The OWASP cases are generated servlets and Flask handlers. They repeat a few patterns many times and
@@ -70,6 +75,9 @@ scanner is expected to say.
   of difference between two languages means nothing.
 - Flows across files are out of reach for Opengrep. `warden-interfile` shows that limit; a hit there
   comes from a rule that flags the sink alone, which then flags the safe twin too.
+- The CWE has to be right. Some upstream rules find the bug and label it as another (a shell command as
+  CWE-94, `eval` as CWE-78, a tainted query as CWE-704). They count as missed, because Warden's filters
+  and compliance reports would file them wrongly as well.
 - Only code findings are measured: not secrets, dependencies or infrastructure code.
 
 ## Results
