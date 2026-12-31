@@ -5,6 +5,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -25,7 +26,8 @@ const (
 	dastTestsPerHour        = 10
 	maxDASTCredentialConfig = 16 << 10 // dast_credential.config
 	maxLoginFields          = 20
-	minTOTPSecret           = 10 // bytes: 80 bits, the least authenticator apps are given
+	maxLoginFieldName       = 128 // bytes: every version of the target repeats the names
+	minTOTPSecret           = 10  // bytes: 80 bits, the least authenticator apps are given
 	auditDASTCredTested     = "dast.credential_tested"
 	dastCredentialRef       = "dast_credential"
 )
@@ -46,17 +48,18 @@ var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "c
 
 // DASTCredential is an actor as the API shows it: never its secret.
 type DASTCredential struct {
-	ID         uuid.UUID             `json:"id"`
-	Actor      string                `json:"actor"`
-	IsDefault  bool                  `json:"is_default"`
-	Kind       string                `json:"kind"`
-	Config     dast.CredentialConfig `json:"config"`
-	Identity   *string               `json:"identity"` // credentialIdentity
-	CreatedBy  UserRef               `json:"created_by"`
-	CreatedAt  Time                  `json:"created_at"`
-	UpdatedAt  Time                  `json:"updated_at"`
-	LastUsedAt *Time                 `json:"last_used_at"`
-	LastError  *string               `json:"last_error"`
+	ID          uuid.UUID             `json:"id"`
+	Actor       string                `json:"actor"`
+	IsDefault   bool                  `json:"is_default"`
+	Kind        string                `json:"kind"`
+	Config      dast.CredentialConfig `json:"config"`
+	Identity    *string               `json:"identity"` // credentialIdentity
+	SecretSetAt Time                  `json:"secret_set_at"`
+	CreatedBy   UserRef               `json:"created_by"`
+	CreatedAt   Time                  `json:"created_at"`
+	UpdatedAt   Time                  `json:"updated_at"`
+	LastUsedAt  *Time                 `json:"last_used_at"`
+	LastError   *string               `json:"last_error"`
 }
 
 // DASTCredentialRecord is a row with its sealed secret (dast.OpenCredential).
@@ -75,7 +78,8 @@ type DASTCredentialRepo interface {
 	// InsertDASTCredential returns an error wrapping ErrConflict when the target has the actor.
 	InsertDASTCredential(ctx context.Context, c DASTCredentialRecord) error
 	// UpdateDASTCredential writes is_default, kind, config and updated_at, and,
-	// with a new secret, it, its key id and identity. It clears last_error.
+	// with a new secret, it, its key id, identity and secret_set_at (updated_at).
+	// That clears last_error.
 	UpdateDASTCredential(ctx context.Context, c DASTCredentialRecord) error
 	DeleteDASTCredential(ctx context.Context, id uuid.UUID) error
 	// ClearDefaultDASTCredential leaves the target without a default for the
@@ -144,8 +148,8 @@ func validDASTCredential(fe fieldErrors, kind string, cfg dast.CredentialConfig,
 		c.onlySet("config.", cfg, "header_name")
 		c.onlySet("secret.", *sec, "value")
 		h := strings.ToLower(cfg.HeaderName)
-		if !httpToken.MatchString(h) || slices.Contains(reservedHeaders, h) || strings.HasPrefix(h, "proxy-") || strings.HasPrefix(h, "x-warden-") {
-			fe.add("config.header_name", "must be a header name; Host, Cookie, Proxy-*, X-Warden-* and those about the connection or the message's length can't be used")
+		if !httpToken.MatchString(h) || slices.Contains(reservedHeaders, h) || strings.HasPrefix(h, "proxy-") || strings.HasPrefix(h, "x-warden-") || dast.OverrideName(h) {
+			fe.add("config.header_name", "must be a header name; Host, Cookie, Proxy-*, X-Warden-*, those about the connection or the message's length and those that override the method or URL can't be used")
 		}
 		c.secret("value", sec.Value, 8192)
 	case dast.CredBearer:
@@ -202,8 +206,12 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 	}
 	used := map[string]bool{}
 	for name, v := range l.Fields {
-		if name == "" || utf8.RuneCountInString(name) > 128 || !validText(name) || strings.ContainsFunc(name, isControl) {
-			c.fe.add("config.login.fields", "names must be 1-128 characters")
+		if name == "" || len(name) > maxLoginFieldName || !validText(name) || strings.ContainsFunc(name, isControl) {
+			c.fe.add("config.login.fields", fmt.Sprintf("names must be 1-%d bytes, without control characters", maxLoginFieldName))
+			continue
+		}
+		if dast.OverrideName(name) {
+			c.fe.add("config.login.fields", "a field's name would override the request's method or URL")
 			continue
 		}
 		if utf8.RuneCountInString(v) > 1024 || !validText(v) || strings.ContainsFunc(v, isControl) {
@@ -248,8 +256,8 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 		c.path("login.csrf_path", l.CSRFPath)
 	}
 	if l.CSRFField != "" {
-		if _, dup := l.Fields[l.CSRFField]; dup || utf8.RuneCountInString(l.CSRFField) > 128 || !validText(l.CSRFField) || strings.ContainsFunc(l.CSRFField, isControl) {
-			c.fe.add("config.login.csrf_field", "must be 1-128 characters and not one of fields")
+		if _, dup := l.Fields[l.CSRFField]; dup || len(l.CSRFField) > maxLoginFieldName || !validText(l.CSRFField) || strings.ContainsFunc(l.CSRFField, isControl) || dast.OverrideName(l.CSRFField) {
+			c.fe.add("config.login.csrf_field", fmt.Sprintf("must be 1-%d bytes, not one of fields, and not a name that overrides the request's method or URL", maxLoginFieldName))
 		}
 	}
 	if p := l.TokenPointer; p != "" && (utf8.RuneCountInString(p) > 256 || !jsonPtr.MatchString(p) || !validText(p) || strings.ContainsFunc(p, isControl)) {
@@ -257,25 +265,75 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 	}
 }
 
-// credentialIdentity is the account on the target a secret belongs to, as an
-// approver may be shown it; nil when only the secret itself says whose it is.
-func credentialIdentity(kind string, sec dast.CredentialSecret) *string {
-	id := ""
+const accountWord = `(?:[A-Z]?[a-z]+(?:[A-Z][a-z]+)?|[A-Z]+)[0-9]*`
+
+var (
+	// accountName: words of letters, with digits only at a word's end.
+	accountName = regexp.MustCompile(`^` + accountWord + `(?:[._+ \\-]` + accountWord + `){0,2}$`)
+	mailDomain  = regexp.MustCompile(`^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,8}$`)
+	keyLength   = regexp.MustCompile(`[A-Za-z0-9]{16}`)
+)
+
+// credentialIdentity is the user name or client id, for approvers to read; nil
+// when there is none or it isn't plainly a name. It decides nothing: whose a
+// password or token is, only the target knows. Several APIs take their key as
+// the user name, and what is returned here is stored in plain text for good, so
+// a name that looks odd is left out rather than a key let in.
+func credentialIdentity(kind string, cfg dast.CredentialConfig, sec dast.CredentialSecret) *string {
+	id, secret := "", ""
 	switch kind {
-	case dast.CredBasic, dast.CredLogin:
-		// Some APIs take their key as the user name.
-		if id = sec.Username; id == sec.Password || secretIn(id) != "" {
-			return nil
-		}
+	case dast.CredBasic:
+		id, secret = sec.Username, sec.Password
 	case dast.CredOAuth2:
-		if id = sec.ClientID; id == sec.ClientSecret {
-			return nil
+		id, secret = sec.ClientID, sec.ClientSecret
+	case dast.CredLogin:
+		n := 0
+		for _, v := range cfg.Login.Fields {
+			if v == "{username}" {
+				n++
+			}
+		}
+		if n == 1 {
+			id, secret = sec.Username, sec.Password
 		}
 	}
-	if id == "" {
+	name, domain, mail := strings.Cut(id, "@")
+	switch {
+	case !accountName.MatchString(name) || keyLength.MatchString(name) || mail && !mailDomain.MatchString(domain) || secretIn(id) != "":
+		return nil
+	case id == secret || len(secret) < 4: // the password is a stand-in: the user name is the key
 		return nil
 	}
 	return &id
+}
+
+// DASTActors is who scans can sign in as with creds, for a version of their target.
+func DASTActors(creds []DASTCredential) []DASTActor {
+	out := make([]DASTActor, 0, len(creds))
+	for _, c := range creds {
+		out = append(out, DASTActor{Name: c.Actor, Kind: c.Kind, IsDefault: c.IsDefault, Identity: c.Identity, Login: actorLogin(c.Config.Login), SecretSetAt: c.SecretSetAt})
+	}
+	slices.SortFunc(out, func(a, b DASTActor) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+func actorLogin(l *dast.Login) *DASTActorLogin {
+	if l == nil {
+		return nil
+	}
+	out := &DASTActorLogin{Path: l.Path, Fields: []DASTLoginField{}}
+	for _, name := range slices.Sorted(maps.Keys(l.Fields)) {
+		value := "fixed"
+		switch v := l.Fields[name]; v {
+		case "{username}", "{password}", "{totp}":
+			value = strings.Trim(v, "{}")
+		}
+		out.Fields = append(out.Fields, DASTLoginField{Name: name, Value: value})
+	}
+	if l.CSRFField != "" {
+		out.Fields = append(out.Fields, DASTLoginField{Name: l.CSRFField, Value: "csrf"})
+	}
+	return out
 }
 
 type signInPath struct{ field, path string }
@@ -344,7 +402,7 @@ func (s *Service) DASTCredentials(ctx context.Context, a *Actor, projectID, targ
 
 // CreateDASTCredential adds an actor. A target with credentials always has
 // exactly one default, so the first one is it whatever the request says. Like
-// every change of who signs in, it makes a new version of the target: that voids
+// every change of a credential, it makes a new version of the target: that voids
 // the approval and stops a running scan.
 func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID, targetID uuid.UUID, in CreateDASTCredentialInput) (DASTCredential, error) {
 	var out DASTCredential
@@ -394,7 +452,7 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 		now := Time(s.now().UTC())
 		err = r.InsertDASTCredential(ctx, DASTCredentialRecord{OrgID: a.OrgID, TargetID: targetID, SecretEnc: enc, KeyID: keyID,
 			DASTCredential: DASTCredential{ID: id, Actor: in.Actor, IsDefault: isDefault, Kind: in.Kind, Config: in.Config,
-				Identity: credentialIdentity(in.Kind, in.Secret), CreatedBy: UserRef{ID: a.UserID}, CreatedAt: now, UpdatedAt: now}})
+				Identity: credentialIdentity(in.Kind, in.Config, in.Secret), SecretSetAt: now, CreatedBy: UserRef{ID: a.UserID}, CreatedAt: now, UpdatedAt: now}})
 		if errors.Is(err, ErrConflict) {
 			return errConflict("this target already has credentials for the actor " + in.Actor)
 		}
@@ -418,10 +476,10 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 // UpdateDASTCredential changes how an actor signs in or makes it the default.
 // A new kind or config needs the secret again: else someone who can't know it
 // could have it sent where they read it, such as to another path as a field of
-// their choice. The version, and with it an approval, stays only when nothing
-// but the password behind the same user name or client id changed. A new header,
-// bearer or cookie value may be anyone's, even if it is the old one: saying
-// which would tell a guesser.
+// their choice. Every change makes a new version, which voids the approval. A
+// new secret does whatever its kind, also behind the same user name and even if
+// it is the old one: only the target knows whose it is (a service may ignore the
+// user name), and saying that it is the same would tell a guesser.
 func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID, targetID, id uuid.UUID, in UpdateDASTCredentialInput) (DASTCredential, error) {
 	var out DASTCredential
 	if err := s.dastEnabled(); err != nil {
@@ -459,11 +517,6 @@ func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID,
 			validCredentialConfig(fe, c.Config)
 			signInExcluded(fe, c.Config, t.Config.ExcludePaths)
 			changed = append(changed, "secret")
-			identity := credentialIdentity(c.Kind, *in.Secret)
-			if identity == nil || c.Identity == nil || *identity != *c.Identity {
-				changed = append(changed, "identity")
-			}
-			c.Identity = identity
 		}
 		if in.IsDefault != nil && *in.IsDefault != c.IsDefault {
 			if !*in.IsDefault {
@@ -477,6 +530,9 @@ func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID,
 		if len(changed) == 0 {
 			out = c
 			return nil
+		}
+		if in.Secret != nil {
+			c.Identity = credentialIdentity(c.Kind, c.Config, *in.Secret)
 		}
 		rec := DASTCredentialRecord{DASTCredential: c, OrgID: a.OrgID, TargetID: targetID}
 		if in.Secret != nil {
@@ -500,13 +556,13 @@ func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID,
 		if out, err = reloadDASTCredential(ctx, r, targetID, id); err != nil {
 			return err
 		}
-		data := map[string]any{"target_id": targetID.String(), "key": t.Key, "actor": c.Actor, "kind": c.Kind, "changed": changed}
-		if slices.ContainsFunc(changed, func(f string) bool { return f != "secret" }) {
-			if data["version"], err = s.bumpDASTVersion(ctx, r, a, t); err != nil {
-				return err
-			}
+		version, err := s.bumpDASTVersion(ctx, r, a, t)
+		if err != nil {
+			return err
 		}
-		return s.audit(ctx, r, a, "dast.credential_updated", dastCredentialRef, id.String(), data)
+		return s.audit(ctx, r, a, "dast.credential_updated", dastCredentialRef, id.String(), map[string]any{
+			"target_id": targetID.String(), "key": t.Key, "actor": c.Actor, "kind": c.Kind, "changed": changed, "version": version,
+		})
 	})
 	return out, err
 }

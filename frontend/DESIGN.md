@@ -1206,12 +1206,14 @@ approvals are those of the projects the caller can see.
   reason, how long the approval lasts, the window; then **What scans may do** from the requested
   *version* (`GET …/versions`): included and excluded paths, methods (POST, PUT, PATCH, DELETE
   marked "changes data", DELETE as danger), start paths, the four limits, invalid TLS, the sign-in
-  check, the API description and **Signs in as**: each actor with its kind and the account it uses
-  (user name or client ID, written out like any hostile text). A header, bearer token or cookie says
-  "Warden can't tell whose value it is". Accounts are shown only to who can `manage_dast_targets` or
-  `approve_dast`; others read "account not shown". If an earlier version exists, **Changes since
-  version N** shows the difference; versions that read the same say that an actor may have a new
-  secret. If the version can't be loaded, Approve is disabled: nobody approves a scope they can't
+  check, the API description and **Signs in as**: each actor with its kind and its user name or client
+  ID (written out like any hostile text), and for a login the path and each field's name with what it
+  carries (user name, password, one-time code, CSRF token or "a fixed value", never the value). A
+  header, bearer token or cookie says "Warden can't tell whose value it is"; a user name that might be
+  a key says "user name not shown", as all do for who can't `manage_dast_targets` or `approve_dast`
+  (they don't see the login either). A line says that only the target knows whose account a secret
+  opens. If an earlier version exists, **Changes since version N** shows the difference, with
+  "<actor>: new secret, perhaps of another account" for each new secret. If the version can't be loaded, Approve is disabled: nobody approves a scope they can't
   see. If the version is no longer current: "The target changed after this request. It can't be
   approved any more; reject it or wait for a new request."
 - **Decisions:** Approve, or Reject with a note (required). An approved request can be revoked with
@@ -1287,16 +1289,20 @@ tab has its own URL: Overview, Scope & limits (`/scope`), Credentials (`/credent
   page and field, an optional JSON pointer to a token.
 - Secrets are write-only: password inputs, never prefilled, "Stored encrypted. Never shown again."
   Changing the kind or its settings asks for the whole secret again.
-- Adding or deleting an actor, or changing its kind, settings or Default, makes a new version of the
-  target: the approval no longer covers it and a running scan stops. So does another user name or
-  client ID, and every new header, bearer or cookie value, because Warden can't tell whose it is. Only a
-  new password or client secret of the same account keeps the version. The intro and the Secret
-  section say so, and the form says when saving voids the approval.
-- The user name or client ID is part of the secret but not hidden: the row shows it, and so do the
-  versions and approvals, to who can `manage_dast_targets` or `approve_dast`.
+- Adding or deleting an actor, or changing its kind, settings, Default or secret, makes a new version
+  of the target: the approval no longer covers it and a running scan stops. That goes for every new
+  secret, also a new password for the same user name, because Warden can't tell whose it is. The intro
+  and the Secret section say so, and the form says when saving voids the approval.
+- A user name or client ID is part of the secret but shown when it is plainly a name and can't be a
+  key: in the row, the versions and the approvals, to who can `manage_dast_targets` or `approve_dast`.
+  It is information only: "user name", never "signs in as".
+- A login's secret asks for a user name only if a field is `{username}`, and for a TOTP secret only if
+  one is `{totp}`: a login may name its user in a fixed field.
+- A header or field name that overrides the method or URL (`X-HTTP-Method-Override`, `_method`) is
+  refused by the server at its field.
 - A sign-in, CSRF or token path under an excluded path is refused at its field, and so is excluding a
   path an actor signs in at.
-- Row: actor, kind, account, **Default**, last used, last error in words. **Test sign-in** queues a test and
+- Row: actor, kind, user name, **Default**, last used, last error in words. **Test sign-in** queues a test and
   polls the list until `last_used_at` or `last_error` moves (at most 2 minutes, then "Still
   running; the result shows here when it is done."). With no sign-in check set, the form links to
   Scope & limits, because the server needs one.

@@ -256,9 +256,32 @@ func (n *node) set(p *problems, key string, v *node, line, col int) {
 	n.fields[key] = v
 }
 
-var yamlLine = regexp.MustCompile(`^yaml: line (\d{1,7}): `)
+var (
+	yamlLine = regexp.MustCompile(`^yaml: line (\d{1,7}): `)
+	// A directive starts a line, after what the decoder takes for a line break.
+	yamlDirective = regexp.MustCompile(`(?:^|[\r\n\x{85}\x{2028}\x{2029}])\x{FEFF}*%`)
+	yamlVersion   = regexp.MustCompile(`^(?:[ \t]*(?:#[^\n]*)?\n)*%YAML[ \t]`)
+)
+
+// noDirectives refuses directives before the decoder compares each %TAG with
+// all others, and each tag with them: seconds for a small document. A leading
+// %YAML becomes a comment: the decoder refuses 1.2, which this reads as well.
+func noDirectives(p *problems, body []byte) []byte {
+	if m := yamlVersion.Find(body); m != nil {
+		body = bytes.Clone(body)
+		body[bytes.LastIndexByte(m, '%')] = '#'
+	}
+	if m := yamlDirective.FindIndex(body); m != nil {
+		p.add(1+bytes.Count(body[:m[1]], []byte("\n")), 1, "YAML directives (lines that start with %%) are not supported, but for one %%YAML at the top")
+		return nil
+	}
+	return body
+}
 
 func readYAML(p *problems, body []byte) (root *node) {
+	if body = noDirectives(p, body); body == nil {
+		return nil
+	}
 	defer func() {
 		// Third-party code fed hostile input: a panic is a refused document.
 		if recover() != nil {

@@ -1,10 +1,12 @@
 package apispec
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -430,7 +432,9 @@ func TestSharedPartsAreReadOnce(t *testing.T) {
 		"security":             {doc(paths(3000, `{"get":{}}`), `"security":[`+same(70_000, `{"a":0}`)+`]`), false},
 		"media types":          {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"post":{"requestBody":{"content":{`+join(50_000, func(i int) string { return fmt.Sprintf(`"%d":0`, i) })+`}}}}`), false},
 		"long media type":      {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"post":{"requestBody":{"content":{"`+long+`":0}}}}`), true},
-		"server variables":     {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"servers":[{"url":"/v","variables":{`+join(30_000, func(i int) string { return fmt.Sprintf(`"%d":{"default":""}`, i) })+`}}]}`), false},
+		"server variables":     {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"servers":[{"url":"/v","variables":{`+join(30_000, func(i int) string { return fmt.Sprintf(`"%d":{"default":""}`, i) })+`}}]}`), true},
+		"long server default":  {doc(paths(1000, `{"$ref":"#/x"}`), `"x":{"get":{},"servers":[{"url":"`+strings.Repeat("{a}", 1365)+`","variables":{"a":{"default":"`+long+`"}}}]}`), false},
+		"server defaults":      {doc(paths(1000, `{"get":{},"servers":[{"url":"`+strings.Repeat("{a}", 150)+`","variables":{"a":{"default":"`+strings.Repeat("a", 100)+`"}}}]}`), `"x":0`), false},
 		"long server":          {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"servers":[{"url":"`+long+`"}]}`), false},
 		"many path parameters": {openapi(`{"` + strings.ReplaceAll(join(80_000, func(i int) string { return fmt.Sprintf(`/{%d}`, i) }), ",", "") + `":{"get":{}}}`), false},
 	} {
@@ -438,8 +442,15 @@ func TestSharedPartsAreReadOnce(t *testing.T) {
 			t.Errorf("%s: %d bytes are refused by their size", name, len(c.body))
 			continue
 		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		start := time.Now()
 		a, ps := Parse([]byte(c.body))
+		runtime.ReadMemStats(&after)
+		// Of all that was allocated, so also of what was in use at once.
+		if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 512 {
+			t.Errorf("%s allocated %d MB", name, mb)
+		}
 		if (a != nil) != c.ok {
 			t.Errorf("%s: %.300v", name, ps)
 		}
@@ -600,6 +611,49 @@ type User implements Named & Node {
 	}
 }
 
+func directives(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "%%TAG !%d! b\n", i)
+	}
+	return b.String()
+}
+
+// The decoder's work on directives is quadratic, so none may reach it, however
+// the line with it begins.
+func TestYAMLDirectives(t *testing.T) {
+	const api = "openapi: 3.0.0\npaths: {/a: {get: {}}}\n"
+	for name, body := range map[string]string{
+		"none": api, "1.1": "%YAML 1.1\n---\n" + api, "1.2": "%YAML 1.2\n---\n" + api,
+		"after comments": "# shop\r\n\n%YAML 1.2 # new\r\n---\r\n" + api,
+		"percent":        api + "x-a: |\n  %TAG\nx-b: 50%\n",
+	} {
+		if a, ps := Parse([]byte(body)); a == nil {
+			t.Errorf("%s: %v", name, ps)
+		}
+	}
+	for name, c := range map[string]struct {
+		body string
+		line int
+	}{
+		"tag":            {"%TAG ! b\n---\n" + api, 1},
+		"bom":            {"\ufeff\ufeff%TAG ! b\n---\n" + api, 1},
+		"cr":             {"# x\r%TAG ! b\r---\n" + api, 1},
+		"next line":      {"\u0085%TAG ! b\n---\n" + api, 1},
+		"line separator": {"#\u2028%TAG ! b\n---\n" + api, 1},
+		"after %YAML":    {"%YAML 1.2\n%TAG ! b\n---\n" + api, 2},
+		"on its line":    {"%YAML 1.2\r%TAG ! b\n---\n" + api, 1},
+		"two versions":   {"%YAML 1.2\n%YAML 1.2\n---\n" + api, 2},
+		"unknown":        {"%YAMLISH\n---\n" + api, 1},
+		"in the middle":  {api + "%YAML 1.1\n", 3},
+		"next document":  {api + "...\n%TAG ! b\n---\n" + api, 4},
+	} {
+		if a, ps := Parse([]byte(c.body)); a != nil || len(ps) != 1 || ps[0].Line != c.line || !strings.Contains(ps[0].Message, "directives") {
+			t.Errorf("%s: %+v", name, ps)
+		}
+	}
+}
+
 // Worst cases of each reader at the largest size accepted.
 func TestLargeBodiesAreRead(t *testing.T) {
 	fill := func(prefix, unit string) string {
@@ -620,12 +674,13 @@ func TestLargeBodiesAreRead(t *testing.T) {
 		"block scalar": fill("openapi: |\n", " a\n"),
 		"questions":    fill("", "? "),
 		"dup keys":     fill("{", `"a":1,`),
+		"yaml tags":    directives(35_000) + "---\na: [" + strings.Repeat("!34999!x 1,", 40_000) + "1]\n",
 	} {
 		start := time.Now()
 		if a, _ := Parse([]byte(body)); a != nil && name != "sdl comments" {
 			t.Errorf("%s: accepted", name)
 		}
-		if d := time.Since(start); d > 15*time.Second {
+		if d := time.Since(start); d > 8*time.Second {
 			t.Errorf("%s took %s", name, d)
 		} else {
 			t.Logf("%s: %s", name, d)
@@ -639,15 +694,25 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(`{"swagger":"2.0","basePath":"/x","paths":{"/f":{"post":{"parameters":[{"in":"formData","name":"a","type":"string"},{"in":"body","schema":{"allOf":[{"type":"array"},{"default":[1]}]}}]}}}}`))
 	f.Add([]byte("schema { query: Q } type Q implements I { a(b: [Int!]! = [1]): S @x(y: \"\") } interface I { a(b: [Int!]!): S } scalar S"))
 	f.Add([]byte("# warden-path: /q\nunion U = Query extend type Query { u: U e: E } enum E { A } input N { n: N }"))
+	f.Add([]byte("%YAML 1.2\n%TAG !a! b\n---\na: !a!x 1\n"))
+	f.Add([]byte(openapi(`{"/a":{"get":{},"servers":[{"url":"{a}{a}{a}","variables":{"a":{"default":"/v1/v1"}}}]}}`)))
 	f.Add([]byte("openapi: 3.0.0\nservers: [{url: '//h/v1'}]\npaths:\n  /a: {get: {parameters: [{in: query, name: q, content: {a/b: {schema: {type: boolean, example: yes}}}}]}}"))
 	f.Fuzz(func(t *testing.T, body []byte) {
 		if len(body) > 32<<10 {
 			return
 		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		start := time.Now()
 		a, ps := Parse(body)
 		if d := time.Since(start); d > 10*time.Second {
 			t.Fatalf("%d bytes took %s", len(body), d)
+		}
+		if runtime.ReadMemStats(&after); after.TotalAlloc-before.TotalAlloc > 512<<20 {
+			t.Fatalf("%d bytes allocated %d MB", len(body), (after.TotalAlloc-before.TotalAlloc)>>20)
+		}
+		if a != nil && bytes.HasPrefix(body, []byte("%")) && !bytes.HasPrefix(body, []byte("%YAML")) {
+			t.Fatal("a directive was read")
 		}
 		if (a == nil) == (len(ps) == 0) || len(ps) > maxProblems {
 			t.Fatalf("%v %v", a, ps)

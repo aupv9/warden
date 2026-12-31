@@ -22,6 +22,8 @@ func (t Time) MarshalJSON() ([]byte, error) {
 	return json.Marshal(time.Time(t).UTC().Format(time.RFC3339Nano))
 }
 
+func (t *Time) UnmarshalJSON(b []byte) error { return (*time.Time)(t).UnmarshalJSON(b) }
+
 // ScanTimestamptz lets pgx scan timestamptz columns straight into Time.
 func (t *Time) ScanTimestamptz(v pgtype.Timestamptz) error {
 	*t = Time(v.Time.UTC())

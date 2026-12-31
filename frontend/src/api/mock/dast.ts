@@ -211,6 +211,7 @@ const credential = (c: Partial<DastCredential> & Pick<DastCredential, "actor" | 
   is_default: false,
   config: {},
   identity: null,
+  secret_set_at: ago(36 * DAY),
   created_by: u.minh,
   created_at: ago(36 * DAY),
   updated_at: ago(36 * DAY),
@@ -232,11 +233,22 @@ export const credentials: Record<string, DastCredential[]> = {
     credential({ actor: "support", kind: "header", config: { header_name: "X-Support-Key" }, last_used_at: ago(3 * DAY), last_error: "auth_failed" }),
   ],
 };
-const actorsOf = (targetId: string): DastActor[] => (credentials[targetId] ?? []).map((c) => ({ name: c.actor, kind: c.kind, is_default: c.is_default, identity: c.identity }));
-/** credentialIdentity: whom it signs in as, where something but the secret says so. */
+const LOGIN_SECRETS: Record<string, "username" | "password" | "totp"> = { "{username}": "username", "{password}": "password", "{totp}": "totp" };
+const loginOf = (l: DastCredential["config"]["login"]): DastActor["login"] =>
+  l
+    ? {
+        path: l.path,
+        fields: [
+          ...Object.entries(l.fields).map(([name, v]) => ({ name, value: LOGIN_SECRETS[v] ?? ("fixed" as const) })),
+          ...(l.csrf_field ? [{ name: l.csrf_field, value: "csrf" as const }] : []),
+        ],
+      }
+    : null;
+const actorsOf = (targetId: string): DastActor[] => (credentials[targetId] ?? []).map((c) => ({ name: c.actor, kind: c.kind, is_default: c.is_default, identity: c.identity, login: loginOf(c.config.login), secret_set_at: c.secret_set_at }));
+/** credentialIdentity, simpler: the server also hides whatever may be a key. */
 const identityOf = (kind: DastCredential["kind"], x: Record<string, string>): string | null => {
   const [id, key] = kind === "oauth2_client_credentials" ? [x.client_id, x.client_secret] : kind === "basic" || kind === "login" ? [x.username, x.password] : [];
-  return id && id !== key ? id : null;
+  return id && id !== key && !/[A-Za-z0-9]{16}/.test(id) ? id : null;
 };
 const signInPaths = (c: DastCredential["config"]): [string, string | undefined][] => [
   ["config.token_path", c.token_path],
@@ -757,7 +769,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
   /** Whoever may neither manage nor approve reads that a scan signs in, not as whom. */
   const seen = (actors: DastActor[], orgId: string, projectId: string): DastActor[] => {
     const role = db.projects.find((p) => p.id === projectId)?.my_role;
-    return can("approve_dast", roleOf(orgId), role) || can("manage_dast_targets", roleOf(orgId), role) ? actors : actors.map((a) => ({ ...a, identity: null }));
+    return can("approve_dast", roleOf(orgId), role) || can("manage_dast_targets", roleOf(orgId), role) ? actors : actors.map((a) => ({ ...a, identity: null, login: null }));
   };
   const signInAllowed = (t: Target, config: DastCredential["config"]) =>
     invalid(Object.fromEntries(signInPaths(config).filter(([, p]) => excluded(t.config, p)).map(([f]) => [f, "is under one of the target's exclude_paths"])));
@@ -997,7 +1009,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         const list = (credentials[t.id] ??= []);
         if (list.some((c) => c.actor === b.actor)) throw s.fail(409, "CONFLICT");
         if (!t.config.auth_check) invalid({ auth_check: "set the target's sign-in check first" });
-        const c = credential({ actor: b.actor!, kind: b.kind!, config, identity: identityOf(b.kind!, b.secret ?? {}), is_default: b.is_default === true || list.length === 0, created_by: s.me(), created_at: now(), updated_at: now() });
+        const c = credential({ actor: b.actor!, kind: b.kind!, config, identity: identityOf(b.kind!, b.secret ?? {}), is_default: b.is_default === true || list.length === 0, secret_set_at: now(), created_by: s.me(), created_at: now(), updated_at: now() });
         if (c.is_default) for (const x of list) x.is_default = false;
         list.push(c);
         newVersion(t, {});
@@ -1023,13 +1035,9 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         if (b.is_default !== undefined) c.is_default = b.is_default;
         if (b.kind) c.kind = b.kind;
         if (b.config) c.config = b.config;
-        if (b.secret) c.last_error = null;
         c.updated_at = now();
-        // The approval still covers a new password only of the account its approver saw.
-        const identity = b.secret ? identityOf(c.kind, b.secret) : c.identity;
-        const another = b.secret !== undefined && (identity === null || identity !== c.identity);
-        c.identity = identity;
-        if (changed || another || c.is_default !== wasDefault) newVersion(t, {});
+        if (b.secret) Object.assign(c, { last_error: null, identity: identityOf(c.kind, b.secret), secret_set_at: c.updated_at });
+        if (b.secret || c.is_default !== wasDefault) newVersion(t, {});
         s.audit("dast.credential_updated", "dast_target", t.id, { target_key: t.key, actor: c.actor });
         return c;
       },

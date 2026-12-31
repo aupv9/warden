@@ -22,6 +22,7 @@ const cred: DastCredential = {
   kind: "login",
   config: { login: { path: "/login", format: "form", fields: { username: "{username}", password: "{password}" } } },
   identity: "alice",
+  secret_set_at: "2026-12-01T10:00:00Z",
   created_by: { id: "u1", email: "linh@acme.example", display_name: "Linh Tran" },
   created_at: "2026-12-01T10:00:00Z",
   updated_at: "2026-12-01T10:00:00Z",

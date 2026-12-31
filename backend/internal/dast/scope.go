@@ -210,3 +210,17 @@ func (s Scope) Template(p string) bool {
 		return true
 	})
 }
+
+var (
+	overrideMangled = strings.NewReplacer(".", "_", " ", "_", "[", "_", "-", "_")
+	overrideNames   = []string{"_method", "x_http_method_override", "x_http_method", "x_method_override",
+		"x_original_url", "x_rewrite_url", "x_original_uri", "x_rewrite_uri", "x_override_url"}
+)
+
+// OverrideName reports whether servers take a header or parameter of this name
+// for the request's method or URL. PHP ends a name at a NUL and makes "_" of
+// ".", " ", "-" and "["; Rack drops brackets around it.
+func OverrideName(name string) bool {
+	name, _, _ = strings.Cut(name, "\x00")
+	return slices.Contains(overrideNames, strings.ToLower(overrideMangled.Replace(strings.Trim(name, " \t\r\n[]"))))
+}
