@@ -290,7 +290,7 @@ const STATUS_WORDS: Record<string, string> = {
   risk_accepted: "Risk accepted",
 };
 const SEVERITY_WORDS: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" };
-const TOOL_WORDS: Record<ScannerTool, string> = { gitleaks: "Gitleaks", opengrep: "Opengrep", trivy: "Trivy", checkov: "Checkov" };
+const TOOL_WORDS: Record<ScannerTool, string> = { gitleaks: "Gitleaks", opengrep: "Opengrep", trivy: "Trivy", checkov: "Checkov", joern: "Joern" };
 export const KIND_LABELS: Record<IssueKindFilter, string> = { vulnerability: "Vulnerabilities", malicious: "Malicious packages", license: "Licenses" };
 export const SOURCE_LABELS: Record<IssueSourceFilter, string> = { code: "Source code", image: "Container images", history: "Git history", import: "Imported" };
 

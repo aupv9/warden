@@ -57,11 +57,56 @@ export function dependencyTag(i: Pick<IssueSummary, "dependency" | "reachability
 
 export const FLOW_LABELS: Record<FlowStep["kind"], string> = { source: "Source", step: "Step", sink: "Sink" };
 
-/** Long paths open folded: the first and last steps say where the data comes from and where it
- *  ends. Returns how many steps in the middle to hide. */
-export const FLOW_HEAD = 4;
-export const FLOW_TAIL = 3;
+/** Consecutive steps in one file, [start, end). `back`: the path was in this file before. */
+export interface FlowRun {
+  path: string;
+  start: number;
+  end: number;
+  back: boolean;
+}
+
+/** The path cut where it moves to another file: which files it goes through, in order. */
+export function flowRuns(flow: readonly FlowStep[]): FlowRun[] {
+  const runs: FlowRun[] = [];
+  const seen = new Set<string>();
+  flow.forEach((f, i) => {
+    const last = runs.at(-1);
+    if (last?.path === f.file_path) last.end = i + 1;
+    else runs.push({ path: f.file_path, start: i, end: i + 1, back: seen.has(f.file_path) });
+    seen.add(f.file_path);
+  });
+  return runs;
+}
+
+/** Steps [from, to) that a long path hides until asked. `files` > 0: whole files, that many. */
+export interface FlowGap {
+  from: number;
+  to: number;
+  files: number;
+}
+
+/** A path of up to this many steps shows them all. */
 export const FLOW_MAX = 10;
-export function foldedSteps(total: number): number {
-  return total > FLOW_MAX ? total - FLOW_HEAD - FLOW_TAIL : 0;
+/** More changes of file than this fold too: the first and last files say where the data comes from
+ *  and where it ends. */
+export const FLOW_RUNS_MAX = 6;
+const RUNS_HEAD = 3;
+const RUNS_TAIL = 2;
+
+/** What a long path hides at first. In a file that shows, never the step where the path enters or
+ *  leaves it; so every change of file is either visible or named by the gap that hides it. */
+export function flowGaps(flow: readonly FlowStep[]): FlowGap[] {
+  if (flow.length <= FLOW_MAX) return [];
+  const runs = flowRuns(flow);
+  const folded = runs.length > FLOW_RUNS_MAX ? runs.slice(RUNS_HEAD, -RUNS_TAIL) : [];
+  const shown = runs.filter((r) => !folded.includes(r));
+  // One file: only its steps tell the story, so more of them stay.
+  const [head, tail] = shown.length === 1 ? [4, 3] : shown.length === 2 ? [2, 2] : [1, 1];
+  const gaps: FlowGap[] = shown
+    .map((r) => ({ from: r.start + head, to: r.end - tail, files: 0 }))
+    .filter((g) => g.to - g.from > 1); // a button for one step saves nothing
+  if (folded.length > 0) {
+    gaps.push({ from: folded[0]!.start, to: folded.at(-1)!.end, files: new Set(folded.map((r) => r.path)).size });
+  }
+  return gaps.sort((a, b) => a.from - b.from);
 }

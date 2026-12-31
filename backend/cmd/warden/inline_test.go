@@ -404,6 +404,46 @@ func TestInlineHostileIssuesAndPatches(t *testing.T) {
 	})
 }
 
+// A flow through two files: the comment goes to the dangerous call if the
+// request adds that line, else to where the data comes in, and there only
+// under the same rules as any other line.
+func TestInlineFlowFromAnotherFile(t *testing.T) {
+	bothForges(t, func(t *testing.T, gitlab bool) {
+		x := newInlineFixture(t, gitlab, "")
+		in := &x.ci.inline
+		x.write(t, "src/repo.go", "l1\nold\nq\n")
+		x.write(t, "src/moved.go", "zero\nl1\nnew2\n") // not the diff's version
+		in.files = append(in.files, fakeFile{"repo/src/moved.go", "repo/src/moved.go", patchA}, fakeFile{"secret", "secret", patchA})
+		x.gate(at{"src/repo.go", 3}, at{"src/a.go", 3}, at{"src/repo.go", 2}, at{"src/repo.go", 1}, at{"src/repo.go", 1}, at{"src/repo.go", 1})
+		b := x.w.gate["blocking"].([]map[string]any)
+		from := func(i int, path string, line int) {
+			b[i]["flow_from"] = map[string]any{"file_path": path, "line": line}
+		}
+		from(0, "src/a.go", 2)     // only the source is on an added line
+		from(1, "src/a.go", 2)     // both are: the call wins
+		from(2, "src/moved.go", 2) // the scanned file isn't the diff's
+		from(3, "../secret", 2)
+		from(4, "src/a.go", 0)
+		b[5]["flow_from"] = nil
+		r := x.run(t)
+		if r.stderr != "" || len(in.threads) != 2 || !strings.Contains(r.stdout, "4 new blocking issue(s) without an inline comment") {
+			t.Fatalf("%+v %+v", r, in.threads)
+		}
+		for i, want := range []struct {
+			line int
+			text string
+		}{{2, "comes in at `src/a.go:2` and is used at `src/repo.go:3`"}, {3, "comes in at `src/a.go:2` and is used at `src/a.go:3`"}} {
+			if c := in.threads[i]; c.path != "repo/src/a.go" || c.line != want.line || !strings.Contains(c.body, want.text) {
+				t.Errorf("%d: %+v", i, c)
+			}
+		}
+		// The next run changes nothing.
+		if r = x.run(t); len(in.threads) != 2 || strings.Contains(r.stdout, "inline comment(s) on") {
+			t.Fatalf("%+v %+v", r, in.threads)
+		}
+	})
+}
+
 func TestInlineCapsAndDiffPages(t *testing.T) {
 	bothForges(t, func(t *testing.T, gitlab bool) {
 		x := newInlineFixture(t, gitlab, "")

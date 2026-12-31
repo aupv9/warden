@@ -17,7 +17,8 @@ anonymously) and finds secrets in an image's layers; see "v0.7 screens". v0.8 wa
 imported from another tool (CodeQL, GitLab SAST, any SARIF file) that CI uploads with `warden
 import`; see "v0.8 screens: imported results". Its second wave says what a scan did and didn't
 cover, how sure a finding is and how a vulnerable package is used, and adds the Compliance page and
-the Upgrades tab; see "v0.8 screens: coverage, finding quality, compliance, upgrades". The images below are screenshots of the app running on its
+the Upgrades tab; see "v0.8 screens: coverage, finding quality, compliance, upgrades". Joern, an optional fifth scanner
+that follows data from file to file, is in "Joern: data flow across files". The images below are screenshots of the app running on its
 mock data (`npm run dev:mock`), so names and numbers are examples. Earlier wireframes and the
 design concepts live on a canvas that only maintainers can open; this file is the source of
 truth for contributors.
@@ -53,7 +54,7 @@ enforces them anyway.
 | 6 | Members & roles | org admin, security lead, project owner | Org members with org role, projects, MFA, status; project roles per project; the permission matrix, read-only, generated from `rbac.Matrix` |
 | 7 | Audit log | org admin, security lead | Filters for action, actor and date range; one row per entry (time, actor, action, target, IP) that expands to show the entry's `data`; a note that the log is append-only and hash-chained, with "Verify chain" (v0.5) |
 | 8 | Overview (v0.2) | everyone (`view_dashboard`) | First item in the navigation. Range 30 / 90 / 180 days and a project filter; open now, new, fixed, open past SLA; open issues per severity over time; new vs fixed; time to fix per severity; SLA compliance. Every chart has its data as a table |
-| 9 | Project settings (v0.2) | everyone reads; project owner, security lead edit | General details; API tokens (create with a show-once token, revoke); CI setup snippets; auto-assign rules; archive / unarchive |
+| 9 | Project settings (v0.2) | everyone reads; project owner, security lead edit | General details; default scanners (org admins and security leads only); API tokens (create with a show-once token, revoke); CI setup snippets; auto-assign rules; archive / unarchive |
 | 10 | Org settings (v0.2) | everyone reads; security lead edits (`configure_policy`) | SLA days per severity, with an option to recalculate open issues' due dates. Sign-in (org admin edits, security lead reads, hidden from members): the identity provider and the org's sign-in policy, see "Sign-in settings" |
 | 11 | Notifications (v0.2) | everyone, own data | A bell with the unread count in the sidebar header (phone: top bar), a popover with the latest notifications, and a preferences page under the user menu |
 | 12 | Components (v0.4) | everyone (their projects; org admins and security leads all) | Under Issues in the navigation. Search by name or name and version, ecosystem, project and "Malicious only" filters; a row per package version with licenses, projects and open issues; "Used in" beside the table. A project's Components tab lists its components per target |
@@ -114,7 +115,7 @@ navigation items or the bell; 01 and 03 are current.
 ![Overview: filters, stat strip, open issues per severity, new vs fixed, time to fix, SLA compliance](design/15-overview.png)
 
 ### 14. Project settings: API tokens and CI setup (v0.2)
-![Project settings: general, API tokens table, CI setup snippet](design/16-project-settings.png)
+![Project settings: general, default scanners, API tokens table, CI setup snippet](design/16-project-settings.png)
 
 ### 15. A new API token, shown once (v0.2)
 ![Create token dialog after creation: warning, the token, Copy](design/17-token-created.png)
@@ -204,13 +205,13 @@ navigation items or the bell; 01 and 03 are current.
 ### 37. Coverage, finding quality, compliance and upgrades (v0.8 wave 2)
 ![Scan panel: coverage gaps, languages without rules, what was left out and why](design/64-scan-coverage.png)
 ![An incomplete scan: Trivy timed out](design/65-scan-incomplete.png)
-![Issue page: data flow from source to sink, confidence and OWASP category](design/66-issue-data-flow.png)
+![Issue page: data flow through three files from source to sink, confidence and OWASP category](design/66-issue-data-flow.png)
 ![Issue page: Dependency card with the reachability note open](design/67-issue-dependency.png)
 ![Issue list filtered by OWASP category and reachability](design/68-issue-filters.png)
 ![Compliance: OWASP Top 10 categories by severity](design/69-compliance.png)
 ![A project's Upgrades tab with one row open](design/70-upgrades.png)
 ![Compliance in the dark theme](design/71-dark-compliance.png)
-![Data flow in the dark theme](design/72-dark-data-flow.png)
+![A data flow of 50 locations through five files, in the dark theme](design/72-dark-data-flow.png)
 ![Issue list filtered to test, vendored and generated code](design/76-code-context.png)
 ![Issue page: the other rules that found the same flaw, and the kind of code](design/77-merged-issue.png)
 ![An issue closed as a duplicate of another](design/78-duplicate-issue.png)
@@ -1116,7 +1117,7 @@ rendered as text, never as markup or a link (`src/test/imports.test.tsx` renders
   the Source column and the compact rows name the tool ("CodeQL").
 - **Source** gains **Imported** (`source=import`).
 - **Imported from** (`external_tool=<tool>`) is a filter of its own, apart from **Scanner**, which
-  keeps Warden's four scanners only. In "+ Filter" it sits under a line after the others; its
+  keeps Warden's own scanners only. In "+ Filter" it sits under a line after the others; its
   menu says "Results of other tools, imported from CI with warden import.", and Scanner's says
   "Warden's own scanners. Results of other tools are under Imported from." Its choices are the
   tools of the import targets in scope (a project's `GET …/targets`, else
@@ -1205,9 +1206,13 @@ control characters as U+FFFD. None becomes a link (`src/test/wave2.test.tsx` ren
 
 ### Issue page: data flow, confidence, OWASP, dependency
 
-- **Data flow** (after Where): an ordered list of Source, Step and Sink with `file:line`, no code,
-  because nothing redacts those lines. Over 10 locations the middle folds behind "Show n more
-  steps"; opening it moves focus to the first step it reveals.
+- **Data flow** (after Where): the files in the order the data passes them, each once per visit, and
+  under each its Source, Step and Sink with the line. No code, because nothing redacts those lines.
+  A path that returns to a file says "Back in <file>". The file's name stands out from its folders.
+- Over 10 locations it opens folded (`flowGaps` in `src/lib/quality.ts`): in each file the steps
+  between the one where the path enters and the one where it leaves hide behind "Show n more
+  steps"; with more than 6 visits to files, the middle ones hide behind "Show n more steps in m
+  files". Opening one moves focus to the first step it reveals. The API sends at most 50 locations.
 - **Dependency**: direct or indirect, the chain that brings the package in, and reachability.
   "Imported in code" / "Not imported in code" always say *in code*, since "Imported" alone means
   another tool's result. An (i) button explains both values and that they only rank. It is a
@@ -1280,6 +1285,28 @@ locations and two more rules, "Request data passed to eval" a flow of 14 locatio
 a duplicate of WEB-42; WEB-62 is in test code and WEB-63 in vendored code. PAY has direct and indirect packages
 and one that nothing fixes. Compliance is computed from the mock issues with a cut-down CWE list.
 Unknown filter values and standards are 422s.
+
+## Joern: data flow across files
+
+Joern is a scanner like the others in every list (filters, auto-assign rules, tool runs, details),
+with one difference: it is off unless someone chooses it, since a server may not have its image.
+
+- **Choosing it** (`ToolChecks`): New project, New scan and Project settings show the same boxes.
+  Under them one line says what Joern adds, that it needs its image on the server, and that it takes
+  more memory and time. While it is checked, the line also says what happens without the image: scans
+  end incomplete and the CI gate fails. The API doesn't know which images the worker has, so the page
+  can't say whether this server has it.
+- **Default scanners** (Project settings): org admins and security leads (`create_archive_project`)
+  change them; dropping a scanner weakens every scan, so a project owner only reads them, under
+  General. An archived project has nothing to change. Unchecking a scanner that was on warns before
+  saving: "You are switching Checkov off: its open issues stay open and are no longer checked."
+- **Coverage**: when Joern was chosen, the languages table gains "Followed by Joern": a number
+  of files, "not fully" for Java, Kotlin or Python that it didn't get to the end of (the server has no
+  number then, but there may be findings), "not read" for any other language. Files it couldn't read
+  stand in "Not fully scanned", with a line that a path through such a file can be missed, wherever
+  it ends, and that Joern's issues in that language stay open until a scan reads every file.
+- **Mock mode**: WEB's `storefront-release-2.3.zip` ran Joern. WEB-65 has a flow through three files,
+  WEB-66 one of 50 locations in five files.
 
 ## Audit log
 
@@ -1502,7 +1529,7 @@ is disabled and shows a spinner; errors appear in the dialog, which stays open.
 
 - **New project** (Projects page; org admin, security lead): key (mono, uppercased while
   typing, `^[A-Z][A-Z0-9]{1,9}$`, "can't be changed later"), name, optional description, default
-  scanners (all four checked, at least one). 409: "A project with key WEB already exists."
+  scanners (the four defaults checked, Joern not; at least one). 409: "A project with key WEB already exists."
 - **Assign** (issue list bulk action; issue detail "Reassign"; security lead, project owner):
   the selected issues as chips, a search box, and a radio list of the project's members
   (`GET …/projects/{id}/members`) with their project role. The button names the person
@@ -1736,6 +1763,6 @@ advisories (all in v0.4); pulling images from a registry, secrets in image layer
 
 ## Not in v0.2
 
-Slack notifications, severity overrides, editing project details (name, default scanners),
+Slack notifications, severity overrides, editing project details (name, description),
 and a custom date range on the Overview. (API tokens and the CI gate, email notifications,
 trend charts, auto-assign rules, the per-org SLA policy and archiving shipped in v0.2.)

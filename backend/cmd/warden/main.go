@@ -16,6 +16,9 @@
 // the server recorded. --fail-on-kev also fails the gate on any issue whose
 // CVE is on CISA's Known Exploited Vulnerabilities list, whatever its severity.
 // The gate also fails when a scanner didn't finish, unless --allow-incomplete.
+// --tools picks the scanners: gitleaks, opengrep, trivy, checkov, and joern
+// (data flow across files), which works only if the server has its image; a
+// scan that asks for it without one is incomplete.
 // --ignore-context leaves issues in test, vendored or generated code out of the
 // gate; the report and the comment say how many.
 // --comment auto|github|gitlab posts a summary on the pull or merge request
@@ -262,7 +265,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	fs.SetOutput(stderr)
 	cf := addCommonFlags(fs)
 	dir := fs.String("dir", ".", "git working tree to scan")
-	tools := fs.String("tools", "", "comma-separated scanners (default: the project's)")
+	tools := fs.String("tools", "", "comma-separated scanners: gitleaks, opengrep, trivy, checkov, joern (default: the project's)")
 	sbomOut := fs.String("sbom-out", "", "save the scan's SBOM to this file")
 	sbomFormat := fs.String("sbom-format", "cyclonedx", "SBOM format for --sbom-out: cyclonedx|spdx")
 	image := fs.String("image", "", "scan this container image (docker save) instead of --dir")

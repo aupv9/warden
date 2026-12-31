@@ -88,6 +88,7 @@ export type E2 = Fits<S["Error"]["code"], "WEBHOOK_LIMIT" | "SECRETS_KEY_MISSING
 // UI request bodies must fit what the server accepts.
 export type R1 = Fits<S["AddMemberRequest"], T.AddOrgMemberBody>;
 export type R2 = Fits<S["CreateProjectRequest"], T.CreateProjectBody>;
+export type R2b = Fits<S["UpdateProjectRequest"], T.UpdateProjectBody>;
 export type R3 = Fits<S["CreateScanRequest"], T.CreateScanBody>;
 export type R4 = Fits<S["TransitionRequest"], T.TransitionBody>;
 export type R5 = Fits<S["BulkAssignRequest"], T.BulkAssignBody>;
@@ -214,7 +215,7 @@ export type C121 = Fits<T.Scan["coverage"], S["Scan"]["coverage"]>;
 export type C122 = Fits<S["Scan"]["coverage"], T.Scan["coverage"]>;
 export type C123 = Fits<T.CoverageReason, S["CoverageSkip"]["reason"]>;
 export type C124 = Fits<S["CoverageSkip"]["reason"], T.CoverageReason>;
-type QualityFields = "confidence" | "dependency" | "reachability" | "code_context" | "also_rules";
+type QualityFields = "confidence" | "dependency" | "reachability" | "code_context" | "also_rules" | "flow_from";
 export type C125 = Fits<Pick<T.IssueSummary, QualityFields>, Pick<S["IssueSummary"], QualityFields>>;
 export type C126 = Fits<Pick<S["IssueSummary"], QualityFields>, Pick<T.IssueSummary, QualityFields>>;
 type DetailFields = QualityFields | "data_flow" | "dependency_path" | "duplicate_of";

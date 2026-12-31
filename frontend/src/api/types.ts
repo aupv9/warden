@@ -27,7 +27,7 @@ export type IssueStatus =
 export type ScanStatus = "pending_upload" | "queued" | "running" | "completed" | "partial" | "failed" | "cancelled";
 export type ToolStatus = "queued" | "running" | "succeeded" | "failed" | "timeout" | "skipped";
 /** Warden's own scanners: the only tools a scan, a project's defaults or a pull can choose. */
-export type ScannerTool = "gitleaks" | "opengrep" | "trivy" | "checkov";
+export type ScannerTool = "gitleaks" | "opengrep" | "trivy" | "checkov" | "joern";
 /** v0.8: a tool as the server reports it. `external` marks scans and issues imported from another
  *  tool (POST …/scans/import); which one is in `Scan.import.tool` / `Issue.external_tool`. The
  *  server answers 422 wherever `external` would be chosen as a scan's tool. */
@@ -187,6 +187,10 @@ export interface CreateProjectBody {
   default_tools?: ScannerTool[];
 }
 
+export interface UpdateProjectBody {
+  default_tools: ScannerTool[];
+}
+
 export interface ProjectMember {
   user: UserRef;
   role: ProjectRole;
@@ -277,6 +281,9 @@ export interface CoverageLanguage {
   files: number;
   /** Opengrep rules for the language; 0 means its code got no SAST. */
   rules: number;
+  /** Files of the language that Joern followed data through; absent or 0: it wasn't run, doesn't
+   *  know the language, or didn't get to the end of it. */
+  flow_files?: number;
 }
 
 export interface ScanCoverage {
@@ -393,8 +400,10 @@ export interface IssueSummary {
   /** v0.8: whose code the issue is in, from its path and the start of the file. Ranking only, and
    *  "app" whenever the server isn't sure. */
   code_context: CodeContext;
-  /** v0.8: other rules that report the same flaw at the same place. */
+  /** v0.8: other rules that report the same flaw at the same place; Joern's start with wdn.flow. */
   also_rules: string[];
+  /** Where the data flow starts, when that is another file than the issue's. */
+  flow_from: { file_path: string; line: number } | null;
 }
 
 export type CodeContext = "app" | "test" | "vendored" | "generated";
@@ -1284,7 +1293,10 @@ export type ApiErrorCode =
 
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
 /** Warden's scanners, in the order the UI lists them. Never `external` (v0.8), which no scan chooses. */
-export const TOOLS: ScannerTool[] = ["gitleaks", "opengrep", "trivy", "checkov"];
+export const TOOLS: ScannerTool[] = ["gitleaks", "opengrep", "trivy", "checkov", "joern"];
+/** What a new project starts with, as the server's default. Joern is opt-in: it needs an image that
+ *  not every server has. */
+export const DEFAULT_TOOLS: ScannerTool[] = ["gitleaks", "opengrep", "trivy", "checkov"];
 export const ISSUE_STATUSES: IssueStatus[] = [
   "open",
   "assigned",
