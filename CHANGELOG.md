@@ -38,6 +38,7 @@ All notable changes to Warden are listed here. The format follows
 
 ### Changed
 
+- `golang.org/x/net` v0.64.0 and `github.com/klauspost/compress` v1.20.2 (GO-2026-7051, GO-2026-6865).
 - **Security invariant.** "Scanners have no network" now reads: a scanner that reads an upload has
   no network; a dynamic scanner never gets an upload or source code and reaches only its own scan's
   egress proxy. Scans of uploads run as before.

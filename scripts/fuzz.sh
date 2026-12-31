@@ -12,10 +12,15 @@
 #                     per new input would eat a short run, and a crasher is
 #                     written whether or not it is minimal
 #   FUZZ_MATCH        only run targets whose name matches this regex
+#   FUZZ_SHARD        I/N: every Nth target from the Ith, for CI jobs that
+#                     share the work (default 1/1)
 set -euo pipefail
 FUZZTIME="${FUZZTIME:-30s}"
 FUZZMINIMIZETIME="${FUZZMINIMIZETIME:-1000x}"
 FUZZ_MATCH="${FUZZ_MATCH:-.}"
+FUZZ_SHARD="${FUZZ_SHARD:-1/1}"
+[[ "$FUZZ_SHARD" =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] && shard="${BASH_REMATCH[1]}" shards="${BASH_REMATCH[2]}" && [ "$shard" -le "$shards" ] ||
+  { echo "FUZZ_SHARD must be I/N, such as 1/2" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/backend"
 [ $# -gt 0 ] || set -- ./...
@@ -34,7 +39,11 @@ while read -r first second _; do
 done < <(go test -list '^Fuzz' "$@")
 
 [ ${#targets[@]} -gt 0 ] || { echo "no fuzz targets found" >&2; exit 1; }
-echo "fuzzing ${#targets[@]} targets for ${FUZZTIME} each"
+all=${#targets[@]} mine=()
+for ((i = shard - 1; i < all; i += shards)); do mine+=("${targets[i]}"); done
+[ ${#mine[@]} -gt 0 ] || { echo "no fuzz targets in shard $FUZZ_SHARD" >&2; exit 1; }
+targets=("${mine[@]}")
+echo "fuzzing ${#targets[@]} of $all targets for ${FUZZTIME} each"
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
