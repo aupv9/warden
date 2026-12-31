@@ -139,8 +139,26 @@ type AssertOutcome struct {
 	Result ScenarioResult `json:"result"`
 }
 
-// GateProblem says why a finished scan can't pass the gate whatever it found;
-// "" when it can. A scan that didn't look must never read as clean.
+// GateProblem says why a scan with this status and summary can't pass the gate
+// whatever it found; "" when it can, or when its status alone fails it. A scan
+// that didn't look must never read as clean.
+func GateProblem(status string, s *Summary) string {
+	if status != "completed" && status != "partial" {
+		return ""
+	}
+	if s == nil {
+		return "truncated" // nothing shows that it looked at anything
+	}
+	if p := s.GateProblem(); p != "" {
+		return p
+	}
+	if status == "partial" {
+		return "tools" // what else makes a scan partial: a tool failed, or not all findings were kept
+	}
+	return ""
+}
+
+// GateProblem is the summary's part of the decision above.
 func (s Summary) GateProblem() string {
 	switch {
 	case s.Truncated != nil:

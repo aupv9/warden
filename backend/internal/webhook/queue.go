@@ -33,7 +33,8 @@ type subscriber struct {
 }
 
 // severityFiltered are the event types min_severity applies to: those about
-// one issue's arrival or change. Exception and scan events are always sent.
+// one issue's arrival or change. Exception, approval and scan events are always
+// sent.
 var severityFiltered = []string{notify.IssueAssigned, notify.IssueReopened, notify.ComponentMalicious}
 
 // Enqueue runs in the dispatcher's transaction (app.org_id = org): one pending

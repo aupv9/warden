@@ -1,10 +1,13 @@
 package worker
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/dast/engine"
 	"github.com/aupv9/warden/backend/internal/dast/launch"
 	"github.com/aupv9/warden/backend/internal/dast/nuclei"
+	"github.com/aupv9/warden/backend/internal/dast/own"
 	"github.com/aupv9/warden/backend/internal/dast/scenario"
 	"github.com/aupv9/warden/backend/internal/dast/session"
 	"github.com/aupv9/warden/backend/internal/dast/tlscheck"
@@ -97,7 +101,7 @@ func newDASTSettings(cfg *config.Config, keys *secretbox.Keyring, sb Sandbox, lo
 		return s, errors.New("dast.enabled: the sandbox backend can't start an egress proxy")
 	}
 	s.Egress = egress
-	s.Own = newOwnAddresses(cfg, log).resolve
+	s.Own = own.New(cfg, log).Resolve
 	if len(s.Resolvers) == 0 {
 		s.Resolvers = systemResolvers("/etc/resolv.conf")
 	}
@@ -105,6 +109,29 @@ func newDASTSettings(cfg *config.Config, keys *secretbox.Keyring, sb Sandbox, lo
 		log.Warn("dast.enabled without secrets.key: targets can't have credentials")
 	}
 	return s, nil
+}
+
+// systemResolvers are the worker's own DNS servers, for the proxy: gVisor
+// can't use Docker's embedded one. A loopback server (Docker's 127.0.0.11,
+// systemd-resolved) means nothing inside another container; with no other,
+// the proxy uses its container's.
+func systemResolvers(path string) []string {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var out []string
+	for sc := bufio.NewScanner(f); sc.Scan(); {
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 2 || fields[0] != "nameserver" {
+			continue
+		}
+		if ip, err := netip.ParseAddr(fields[1]); err == nil && !ip.IsLoopback() && ip.Zone() == "" {
+			out = append(out, netip.AddrPortFrom(ip, 53).String())
+		}
+	}
+	return out
 }
 
 // startDASTSession keeps a failed Start from becoming a non-nil interface

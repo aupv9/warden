@@ -292,7 +292,9 @@ func (s *Service) DASTCredentials(ctx context.Context, a *Actor, projectID, targ
 }
 
 // CreateDASTCredential adds an actor. A target with credentials always has
-// exactly one default, so the first one is it whatever the request says.
+// exactly one default, so the first one is it whatever the request says. Like
+// every change of who signs in, it makes a new version of the target: that voids
+// the approval and stops a running scan.
 func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID, targetID uuid.UUID, in CreateDASTCredentialInput) (DASTCredential, error) {
 	var out DASTCredential
 	if err := s.dastEnabled(); err != nil {
@@ -350,8 +352,12 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 		if out, err = reloadDASTCredential(ctx, r, targetID, id); err != nil {
 			return err
 		}
+		version, err := s.bumpDASTVersion(ctx, r, a, t)
+		if err != nil {
+			return err
+		}
 		return s.audit(ctx, r, a, "dast.credential_created", dastCredentialRef, id.String(), map[string]any{
-			"target_id": targetID.String(), "key": t.Key, "actor": in.Actor, "kind": in.Kind, "is_default": isDefault,
+			"target_id": targetID.String(), "key": t.Key, "actor": in.Actor, "kind": in.Kind, "is_default": isDefault, "version": version,
 		})
 	})
 	return out, err
@@ -360,7 +366,7 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 // UpdateDASTCredential changes how an actor signs in or makes it the default.
 // A new kind or config needs the secret again: else someone who can't know it
 // could have it sent where they read it, such as to another path as a field of
-// their choice.
+// their choice. A new secret alone is the same actor: the version stays.
 func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID, targetID, id uuid.UUID, in UpdateDASTCredentialInput) (DASTCredential, error) {
 	var out DASTCredential
 	if err := s.dastEnabled(); err != nil {
@@ -433,9 +439,13 @@ func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID,
 		if out, err = reloadDASTCredential(ctx, r, targetID, id); err != nil {
 			return err
 		}
-		return s.audit(ctx, r, a, "dast.credential_updated", dastCredentialRef, id.String(), map[string]any{
-			"target_id": targetID.String(), "key": t.Key, "actor": c.Actor, "kind": c.Kind, "changed": changed,
-		})
+		data := map[string]any{"target_id": targetID.String(), "key": t.Key, "actor": c.Actor, "kind": c.Kind, "changed": changed}
+		if slices.ContainsFunc(changed, func(f string) bool { return f != "secret" }) {
+			if data["version"], err = s.bumpDASTVersion(ctx, r, a, t); err != nil {
+				return err
+			}
+		}
+		return s.audit(ctx, r, a, "dast.credential_updated", dastCredentialRef, id.String(), data)
 	})
 	return out, err
 }
@@ -470,6 +480,9 @@ func (s *Service) DeleteDASTCredential(ctx context.Context, a *Actor, projectID,
 				return err
 			}
 			data["default"] = next.Actor
+		}
+		if data["version"], err = s.bumpDASTVersion(ctx, r, a, t); err != nil {
+			return err
 		}
 		return s.audit(ctx, r, a, "dast.credential_deleted", dastCredentialRef, id.String(), data)
 	})

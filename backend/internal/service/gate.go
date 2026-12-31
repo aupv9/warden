@@ -83,7 +83,8 @@ func (c SeverityCounts) of(s severity.Severity) int {
 // above failOn (default high) and, with failOnKEV ("true"), none with a CVE in
 // KEV whatever its severity. false_positive and risk_accepted issues never
 // block, nor do low-confidence dynamic findings; a dynamic scan that was cut
-// short, lost its login or saw too little doesn't pass even without issues.
+// short, lost its login, saw too little or had a tool fail doesn't pass even
+// without issues.
 // Readable with view_results; for API tokens, scan:write.
 func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, failOnKEV string) (Gate, error) {
 	if failOn == "" {

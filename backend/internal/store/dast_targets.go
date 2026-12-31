@@ -71,13 +71,16 @@ func (r *Repo) InsertDASTTarget(ctx context.Context, t service.NewDASTTarget) er
 	return mapErr(err)
 }
 
+// InsertDASTVersion reads the actors itself: no caller can forget one.
 func (r *Repo) InsertDASTVersion(ctx context.Context, v service.NewDASTVersion) error {
 	spec := `$5::jsonb`
 	if v.KeepSpec {
 		spec = `(SELECT p.api_spec FROM dast_target_version p WHERE p.target_id = $3 AND p.version = $4 - 1 AND $5::jsonb IS NULL)`
 	}
-	_, err := r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, config, created_by, created_at)
-		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8)`,
+	_, err := r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, config, created_by, created_at, actors)
+		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8,
+			(SELECT coalesce(jsonb_agg(jsonb_build_object('name', c.actor, 'kind', c.kind, 'is_default', c.is_default) ORDER BY c.actor), '[]')
+				FROM dast_credential c WHERE c.target_id = $3))`,
 		v.ID, v.OrgID, v.TargetID, v.Version, v.Spec, v.Config, v.CreatedBy, v.At)
 	return mapErr(err)
 }
@@ -192,7 +195,7 @@ func (r *Repo) RecordDASTVerification(ctx context.Context, id uuid.UUID, res ver
 
 func (r *Repo) DASTVersions(ctx context.Context, targetID uuid.UUID, after *service.DASTVersionCursor, limit int) ([]service.DASTTargetVersion, error) {
 	a := args{targetID}
-	sql := `SELECT v.version, v.config, ` + specSummary + `, u.id, u.email::text, u.display_name, v.created_at
+	sql := `SELECT v.version, v.config, v.actors, ` + specSummary + `, u.id, u.email::text, u.display_name, v.created_at
 		FROM dast_target_version v JOIN app_user u ON u.id = v.created_by WHERE v.target_id = $1`
 	if after != nil {
 		sql += ` AND v.version < ` + a.add(after.Version)
@@ -205,7 +208,7 @@ func (r *Repo) DASTVersions(ctx context.Context, targetID uuid.UUID, after *serv
 			format, title *string
 			operations    *int
 		)
-		if err := row.Scan(&v.Version, &config, &format, &title, &operations, &v.CreatedBy.ID, &v.CreatedBy.Email,
+		if err := row.Scan(&v.Version, &config, &v.Actors, &format, &title, &operations, &v.CreatedBy.ID, &v.CreatedBy.Email,
 			&v.CreatedBy.DisplayName, &v.CreatedAt); err != nil {
 			return v, err
 		}

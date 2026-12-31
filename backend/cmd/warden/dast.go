@@ -62,6 +62,7 @@ var gateProblems = map[string]string{
 	"auth":         "it wasn't signed in to the target the whole time",
 	"coverage":     "it reached fewer endpoints than the target requires",
 	"inconclusive": "a scenario came to no conclusion",
+	"tools":        "a tool failed, or not all it found could be kept",
 }
 
 var cutReasons = map[string]string{

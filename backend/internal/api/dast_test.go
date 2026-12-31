@@ -3,17 +3,22 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/dast/verify"
+	"github.com/aupv9/warden/backend/internal/notify"
 	"github.com/aupv9/warden/backend/internal/service"
 	"github.com/aupv9/warden/backend/internal/service/servicetest"
 )
@@ -21,10 +26,11 @@ import (
 type stubVerifier struct {
 	mu    sync.Mutex
 	res   verify.Result
+	err   error
 	calls []string // "origin token insecure"
 }
 
-func (s *stubVerifier) Check(_ context.Context, o dast.Origin, token string, insecure bool) verify.Result {
+func (s *stubVerifier) Check(_ context.Context, o dast.Origin, token string, insecure bool) (verify.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := o.String() + " " + token
@@ -32,7 +38,7 @@ func (s *stubVerifier) Check(_ context.Context, o dast.Origin, token string, ins
 		c += " insecure"
 	}
 	s.calls = append(s.calls, c)
-	return s.res
+	return s.res, s.err
 }
 
 // A credential's secret, built at test time.
@@ -224,6 +230,15 @@ func TestDASTVerification(t *testing.T) {
 	if e.expect(r, 429, "RATE_LIMITED"); r.header.Get("Retry-After") == "" || len(e.v.calls) != 20 {
 		t.Fatal(r.header, len(e.v.calls))
 	}
+	// Not knowing what must not be reached says nothing about the host.
+	e.f.Now = e.f.Now.Add(2 * time.Hour)
+	e.v.res = verify.Result{Method: verify.DNS}
+	e.expect(e.do("POST", path+"/verify", owner, nil), 200, "")
+	e.v.res, e.v.err = verify.Result{}, errors.New("the database doesn't resolve")
+	e.expect(e.do("POST", path+"/verify", owner, nil), 500, "INTERNAL")
+	if v := e.do("GET", path, viewer, nil).obj()["verification"].(map[string]any); v["verified"] != true || v["error"] != nil {
+		t.Fatal(v)
+	}
 	if a := e.actions(); !slices.Contains(a, "dast.target_verified") || !slices.Contains(a, "dast.target_unverified") {
 		t.Error(a)
 	}
@@ -254,6 +269,11 @@ func TestDASTApprovals(t *testing.T) {
 		t.Fatal(r.body)
 	}
 	e.expect(e.do("POST", path+"/approvals", owner, ask), 409, "CONFLICT")
+	events := e.f.Outbox()
+	if len(events) != 1 || events[0].Type != notify.DASTApprovalRequested || events[0].Payload.ApprovalID.String() != id ||
+		*events[0].Payload.ActorID != e.u[lead] {
+		t.Fatalf("%+v", events)
+	}
 	// Never one's own, however senior, and never by someone who only manages targets.
 	e.expect(decide(id, lead, "approve", ""), 403, "FORBIDDEN")
 	e.expect(decide(id, lead, "reject", "changed my mind"), 403, "FORBIDDEN")
@@ -293,6 +313,11 @@ func TestDASTApprovals(t *testing.T) {
 		t.Fatal(r.body)
 	}
 	e.expect(decide(id, lead2, "approve", ""), 409, "CONFLICT")
+	// Two requests and one decision, told to who asked: the refused ones aren't events.
+	if events = e.f.Outbox(); len(events) != 3 || events[2].Type != notify.DASTApprovalDecided || events[2].Payload.ApprovalID.String() != id ||
+		*events[2].Payload.UserID != e.u[owner] || events[2].Payload.Decision != "approve" {
+		t.Fatalf("%+v", events)
+	}
 	if r = e.do("GET", path, viewer, nil); r.obj()["approval"] != "approved" || r.obj()["approval_expires_at"] == nil {
 		t.Fatal(r.body)
 	}
@@ -389,7 +414,7 @@ func TestDASTCredentials(t *testing.T) {
 	}
 	cfg := e.do("GET", path, owner, nil).obj()["config"].(map[string]any)
 	cfg["auth_check"] = map[string]any{"path": "/me", "status": 200, "body_contains": ""}
-	r = e.do("PATCH", path, owner, map[string]any{"config": cfg, "version": 1})
+	r = e.do("PATCH", path, owner, map[string]any{"config": cfg, "version": 5}) // two actors, a default and a kind later
 	e.expect(r, 200, "")
 	e.expect(e.do("POST", creds+"/"+first+"/test", dev, nil), 403, "FORBIDDEN")
 	r = e.do("POST", creds+"/"+first+"/test", owner, nil)
@@ -419,6 +444,118 @@ func TestDASTCredentials(t *testing.T) {
 	_, other := e.target(e.web, "blog", "staging")
 	e.expect(e.do("DELETE", other+"/credentials/"+second, owner, nil), 404, "NOT_FOUND")
 	e.expect(e.do("PATCH", other+"/credentials/"+second, owner, map[string]any{"is_default": true}), 404, "NOT_FOUND")
+}
+
+// An approval covers the actors its approver saw: whatever changes who signs in
+// makes a new version, which nobody has approved; a rotated secret doesn't.
+func TestDASTCredentialVersions(t *testing.T) {
+	e := newDASTEnv(t, func(c *service.Config) { c.DAST.RateLimitPerHour = 0 })
+	type m = map[string]any
+	_, path := e.verified(e.web, "shop", "staging")
+	creds := path + "/credentials"
+	version, approval := 1, ""
+	var config string
+	state := func() m {
+		x := e.do("GET", path, owner, nil).obj()
+		raw, _ := json.Marshal(x["config"])
+		if config == "" {
+			config = string(raw)
+		}
+		if config != string(raw) {
+			t.Fatalf("the config changed: %s", raw)
+		}
+		return x
+	}
+	approve := func(actors string) {
+		t.Helper()
+		approval = e.approve(path, nil)
+		a := e.do("GET", path+"/approvals", viewer, nil).items()[0].(m)
+		conforms(t, "DastApproval", a)
+		if a["id"] != approval || fmt.Sprint(a["actors"]) != actors || a["version"] != float64(version) || a["current"] != true {
+			t.Fatalf("%v, want actors %s of version %d", a, actors, version)
+		}
+	}
+	x := e.do("GET", path, owner, nil).obj()
+	cfg := x["config"].(m)
+	cfg["auth_check"] = m{"path": "/me", "status": 200, "body_contains": ""}
+	e.expect(e.do("PATCH", path, owner, m{"config": cfg, "version": 1}), 200, "")
+	version = 2
+	approve("[]")
+
+	var alice, bob string
+	const both = "[map[is_default:false kind:bearer name:alice] map[is_default:true kind:basic name:bob]]"
+	for _, c := range []struct {
+		name   string
+		change func() resp
+		actors string // "" when the version must stay
+	}{
+		{"add", func() resp {
+			r := e.do("POST", creds, owner, m{"actor": "alice", "kind": "header", "config": m{"header_name": "X-Key"}, "secret": m{"value": dastSecret}})
+			alice = r.obj()["id"].(string)
+			return r
+		}, "[map[is_default:true kind:header name:alice]]"},
+		{"config", func() resp {
+			return e.do("PATCH", creds+"/"+alice, owner, m{"config": m{"header_name": "X-Other"}, "secret": m{"value": dastSecret}})
+		}, "[map[is_default:true kind:header name:alice]]"},
+		{"kind", func() resp {
+			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "secret": m{"value": dastSecret}})
+		}, "[map[is_default:true kind:bearer name:alice]]"},
+		{"rotate", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"secret": m{"value": dastSecret + "2"}}) }, ""},
+		{"nothing new", func() resp {
+			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "is_default": true, "config": m{}, "secret": m{"value": dastSecret}})
+		}, ""},
+		{"refused", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "basic"}) }, ""},
+		{"add another", func() resp {
+			r := e.do("POST", creds, owner, m{"actor": "bob", "kind": "basic", "is_default": true, "config": m{}, "secret": m{"username": "bob", "password": dastSecret}})
+			bob = r.obj()["id"].(string)
+			return r
+		}, both},
+		{"default", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"is_default": true}) },
+			"[map[is_default:true kind:bearer name:alice] map[is_default:false kind:basic name:bob]]"},
+		{"delete", func() resp { return e.do("DELETE", creds+"/"+alice, owner, nil) }, "[map[is_default:true kind:basic name:bob]]"},
+	} {
+		if state()["approval"] != "approved" {
+			t.Fatal(c.name, "starts without an approval")
+		}
+		if r := c.change(); r.code >= 300 && c.name != "refused" {
+			t.Fatal(c.name, r.body)
+		}
+		if c.actors == "" {
+			if x := state(); x["version"] != float64(version) || x["approval"] != "approved" {
+				t.Fatalf("%s: version %v %v", c.name, x["version"], x["approval"])
+			}
+			continue
+		}
+		version++
+		if x := state(); x["version"] != float64(version) || x["approval"] != "none" {
+			t.Fatalf("%s: version %v, want %d; %v", c.name, x["version"], version, x["approval"])
+		}
+		e.expect(e.scan(path, dev, "full"), 409, "DAST_NOT_APPROVED")
+		if a := e.do("GET", path+"/approvals", viewer, nil).items()[0].(m); a["id"] != approval || a["current"] != false {
+			t.Fatal(c.name, a)
+		}
+		approve(c.actors)
+	}
+	v := e.do("GET", path+"/versions", viewer, nil).items()[0].(m)
+	conforms(t, "DastTargetVersion", v)
+	if v["version"] != float64(version) || !strings.Contains(fmt.Sprint(v["actors"]), "bob") {
+		t.Fatal(v)
+	}
+
+	// A request made before the change can't be approved after it.
+	r := e.do("POST", path+"/approvals", owner, m{"reason": reason, "expires_in_days": 30, "window": nil})
+	e.expect(r, 201, "")
+	e.expect(e.do("DELETE", creds+"/"+bob, owner, nil), 204, "")
+	e.expect(e.do("POST", "/dast/approvals/"+r.obj()["id"].(string)+"/decision", lead, m{"decision": "approve"}), 409, "CONFLICT")
+	audits := 0
+	for _, a := range e.f.AuditLog() {
+		if strings.HasPrefix(a.Action, "dast.credential_") && a.Data["version"] != nil {
+			audits++
+		}
+	}
+	if audits != 7 {
+		t.Errorf("%d audit entries name the new version", audits)
+	}
 }
 
 func TestDASTCredentialValidation(t *testing.T) {
@@ -712,6 +849,11 @@ func TestDASTTokens(t *testing.T) {
 	e.expect(e.doTok("POST", dynamic+"/cancel", write, nil), 403, "TOKEN_SCOPE")
 	e.expect(e.doTok("POST", source+"/cancel", run, nil), 403, "TOKEN_SCOPE")
 	e.expect(e.doTok("POST", dynamic+"/start", write, nil), 403, "TOKEN_SCOPE")
+	for p, status := range map[string]string{dynamic: "queued", source: "pending_upload"} {
+		if s := e.f.ScanRow(uuid.MustParse(strings.TrimPrefix(p, "/scans/"))); s.Status != status {
+			t.Errorf("a refused token left %s %s", p, s.Status)
+		}
+	}
 	e.expect(e.doTok("POST", path+"/scans", write, map[string]any{"profile": "passive"}), 403, "TOKEN_SCOPE")
 	e.expect(e.doTok("POST", path+"/scans", read, map[string]any{"profile": "passive"}), 403, "TOKEN_SCOPE")
 	e.expect(e.doTok("GET", path, read, nil), 403, "TOKEN_SCOPE")
@@ -731,6 +873,53 @@ func TestDASTTokens(t *testing.T) {
 	} {
 		if r := e.doTok(c[0], c[1], run, nil); r.code != 403 || r.code_() != "TOKEN_SCOPE" {
 			t.Errorf("%s %s: %d %s", c[0], c[1], r.code, r.body)
+		}
+	}
+}
+
+// Every route of dynamic scans there is, for each kind of token: a new one is
+// refused until it is listed here and in tokenRoutes. Refused means before
+// anything happens, whatever the token's owner may do.
+func TestDASTTokenRoutes(t *testing.T) {
+	e := newDASTEnv(t, func(c *service.Config) { c.ParseScenario = servicetest.ParseScenario })
+	id, path := e.verified(e.web, "shop", "staging")
+	e.approve(path, nil)
+	r := e.do("POST", path+"/credentials", lead, map[string]any{"actor": "alice", "kind": "bearer", "config": map[string]any{}, "secret": map[string]any{"value": dastSecret}})
+	e.expect(r, 201, "")
+	allowed := map[string]bool{
+		"GET /projects/:project_id/dast/targets":                   true,
+		"GET /projects/:project_id/dast/targets/:target_id":        true,
+		"POST /projects/:project_id/dast/targets/:target_id/scans": true,
+	}
+	const prefix = Prefix + "/orgs/:org_id"
+	var routes [][2]string // method, path below the org
+	for _, x := range e.h.(*gin.Engine).Routes() {
+		if p, ok := strings.CutPrefix(x.Path, prefix); ok && (strings.Contains(p, "/dast") || strings.HasSuffix(p, "/retest")) {
+			routes = append(routes, [2]string{x.Method, p})
+		}
+	}
+	for _, part := range []string{"/scenarios/:scenario_id/approve", "/scenarios/drafts", "/scenarios/validate", "/schedules/:schedule_id", "/credentials/:credential_id/test",
+		"/approvals/:approval_id/decision", "/dast/pause", "/verify", "/retest"} {
+		if !slices.ContainsFunc(routes, func(r [2]string) bool { return strings.HasSuffix(r[1], part) }) {
+			t.Fatal("no route", part)
+		}
+	}
+	unknown := regexp.MustCompile(`:[a-z_]+`)
+	for _, scope := range []string{"scan:write", "dast:run", "issues:read"} {
+		_, tok := e.newToken(lead, e.web, scope)
+		audited := len(e.f.AuditLog())
+		for _, x := range routes {
+			if scope == "dast:run" && allowed[x[0]+" "+x[1]] {
+				continue
+			}
+			p := strings.NewReplacer(":project_id", e.web.String(), ":target_id", id.String()).Replace(x[1])
+			p = unknown.ReplaceAllLiteralString(p, uuid.NewString())
+			if r := e.doTok(x[0], p, tok, map[string]any{}); r.code != 403 || r.code_() != "TOKEN_SCOPE" {
+				t.Errorf("%s: %s %s: %d %s", scope, x[0], x[1], r.code, r.body)
+			}
+		}
+		if n := len(e.f.AuditLog()); n != audited {
+			t.Errorf("%s: %d things happened", scope, n-audited)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -194,7 +195,7 @@ type NotificationPrefsInput struct {
 
 func (s *Service) SetNotificationPrefs(ctx context.Context, userID uuid.UUID, in NotificationPrefsInput) (Items[NotificationPref], error) {
 	if len(in.Items) == 0 || len(in.Items) > len(notify.Types) {
-		return Items[NotificationPref]{}, errField("items", "must list 1 to 7 notification types")
+		return Items[NotificationPref]{}, errField("items", fmt.Sprintf("must list 1 to %d notification types", len(notify.Types)))
 	}
 	var seen []string
 	for _, p := range in.Items {

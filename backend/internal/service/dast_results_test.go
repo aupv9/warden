@@ -66,6 +66,8 @@ func TestDASTGateProblem(t *testing.T) {
 		"signed out":  {scan("completed", &dast.Summary{Auth: dast.AuthLost}), "auth"},
 		"too little":  {scan("completed", &dast.Summary{Endpoints: 4, MinEndpoints: 5}), "coverage"},
 		"unsure":      {scan("completed", &dast.Summary{Scenarios: []dast.ScenarioOutcome{{Result: dast.Inconclusive}}}), "inconclusive"},
+		"tool failed": {scan("partial", &dast.Summary{Endpoints: 5, MinEndpoints: 5}), "tools"},
+		"both":        {scan("partial", &dast.Summary{Auth: dast.AuthLost}), "auth"},
 		"no summary":  {scan("completed", nil), "truncated"},
 		"no dast":     {Scan{Kind: KindDast, Status: "partial"}, "truncated"},
 		"running":     {scan("running", nil), ""},

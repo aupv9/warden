@@ -27,7 +27,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/app"
 	"github.com/aupv9/warden/backend/internal/auth"
 	"github.com/aupv9/warden/backend/internal/config"
-	"github.com/aupv9/warden/backend/internal/dast/verify"
+	"github.com/aupv9/warden/backend/internal/dast/own"
 	"github.com/aupv9/warden/backend/internal/db"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/registry"
@@ -77,7 +77,7 @@ func appOptions(cfg *config.Config) fx.Option {
 		}),
 		fx.Provide(func(client *storage.Client) api.ObjectStore { return objectStore{client} }),
 		fx.Provide(func(c *config.Config, pool *pgxpool.Pool, jobs *river.Client[pgx.Tx], objects api.ObjectStore, keys *auth.JWKS, log *slog.Logger) *service.Service {
-			sc := ServiceConfig(c)
+			sc := ServiceConfig(c, log)
 			sc.SignIn.KeyStatus = func() service.KeyStatus {
 				st := keys.Status()
 				return service.KeyStatus{Count: st.Count, FetchedAt: st.FetchedAt, Err: st.Err}
@@ -153,12 +153,12 @@ func webOptions(c *config.Config, objects *storage.Client, endpoints func() auth
 }
 
 // ServiceConfig maps the configuration to the service's settings.
-func ServiceConfig(c *config.Config) service.Config {
+func ServiceConfig(c *config.Config, log *slog.Logger) service.Config {
 	keys, _ := c.Keyring() // validated by config.Load
 	dynamic := service.DASTConfig{Enabled: c.DAST.Enabled, Caps: c.DASTCaps(), RateLimitPerHour: c.DAST.RateLimitPerHour, Keys: keys}
 	// Also validated by config.Load; without its deny list nothing is dialled.
 	if addresses, err := c.DASTAddresses(); err == nil {
-		dynamic.Verifier = &verify.Checker{Address: addresses, Resolvers: c.DAST.Resolvers}
+		dynamic.Verifier = &own.Verifier{Own: own.New(c, log), Address: addresses, Resolvers: c.DAST.Resolvers}
 	}
 	return service.Config{
 		DAST: dynamic,

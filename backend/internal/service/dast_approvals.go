@@ -12,6 +12,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/ids"
+	"github.com/aupv9/warden/backend/internal/notify"
 )
 
 const (
@@ -44,6 +45,7 @@ type DASTApproval struct {
 	Target      DASTApprovalTarget `json:"target"`
 	Version     int                `json:"version"`
 	Current     bool               `json:"current"`
+	Actors      []DASTActor        `json:"actors"`
 	Reason      string             `json:"reason"`
 	Window      *dast.Window       `json:"window"`
 	Status      string             `json:"status"`
@@ -230,6 +232,9 @@ func (s *Service) RequestDASTApproval(ctx context.Context, a *Actor, projectID, 
 			return err
 		}
 		out.CanDecide = canDecideDAST(a, out)
+		if err := outbox(ctx, r, a, notify.DASTApprovalRequested, notify.Payload{ApprovalID: notify.ID(id)}); err != nil {
+			return err
+		}
 		return s.audit(ctx, r, a, "dast.approval_requested", dastApprovalRef, id.String(), map[string]any{
 			"target_id": targetID.String(), "key": t.Key, "version": t.Version, "expires_at": expires.Format(time.RFC3339),
 		})
@@ -332,6 +337,10 @@ func (s *Service) DecideDASTApproval(ctx context.Context, a *Actor, id uuid.UUID
 			return err
 		}
 		out.CanDecide = canDecideDAST(a, out)
+		if err := outbox(ctx, r, a, notify.DASTApprovalDecided, notify.Payload{ApprovalID: notify.ID(id),
+			UserID: notify.ID(ap.RequestedBy.ID), Decision: in.Decision}); err != nil {
+			return err
+		}
 		return s.audit(ctx, r, a, "dast.approval_decided", dastApprovalRef, id.String(), data)
 	})
 	return out, err

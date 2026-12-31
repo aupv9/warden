@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -387,49 +385,7 @@ func TestFitSummary(t *testing.T) {
 	}
 }
 
-// Warden's own services are denied by address, or no scan starts.
-func TestOwnAddresses(t *testing.T) {
-	cfg := &config.Config{}
-	pw := st.FakeSecret
-	cfg.Database.DSN = "postgres://u:" + pw + "@db.internal:5432/warden"
-	cfg.Storage.Endpoint, cfg.Storage.PublicEndpoint = "http://s3.internal:8333", "https://files.example.com"
-	cfg.OIDC.Issuer, cfg.SMTP.Host, cfg.SMTP.PublicBaseURL = "https://id.example.com/realms/x", "10.0.0.25", "https://warden.internal"
-	var logs bytes.Buffer
-	o := newOwnAddresses(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
-	hosts := map[string]string{"db.internal": "10.0.0.5", "s3.internal": "fd12::8", "id.example.com": "203.0.113.7", "warden.internal": "10.0.0.9", "files.example.com": "8.8.4.4"}
-	o.lookup = func(_ context.Context, h string) ([]netip.Addr, error) {
-		ip, ok := hosts[h]
-		if !ok {
-			return nil, errors.New("no such host")
-		}
-		return []netip.Addr{netip.MustParseAddr(ip)}, nil
-	}
-	denied := func() string {
-		p, err := o.resolve(t.Context())
-		if err != nil {
-			return err.Error()
-		}
-		var out []string
-		for _, d := range p.Deny {
-			out = append(out, d.String())
-		}
-		slices.Sort(out)
-		return strings.Join(out, " ")
-	}
-	want := "10.0.0.25/32 10.0.0.5/32 10.0.0.9/32 203.0.113.7/32 fd12::8/128"
-	if got := denied(); got != want {
-		t.Fatalf("%s, want %s", got, want)
-	}
-	// A resolver that fails later changes nothing.
-	delete(hosts, "db.internal")
-	if got := denied(); got != want {
-		t.Fatal(got)
-	}
-	o.last = map[string][]netip.Addr{}
-	if got := denied(); !strings.Contains(got, "database doesn't resolve") || strings.Contains(got, pw) || strings.Contains(logs.String(), pw) {
-		t.Fatal("started without the database's address:", got)
-	}
-
+func TestSystemResolvers(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "resolv.conf")
 	_ = os.WriteFile(file, []byte("# x\nnameserver 127.0.0.11\nnameserver 10.1.1.1\nnameserver fd00::53\nnameserver fe80::1%eth0\nnameserver\noptions x\n"), 0o600)
 	if got := systemResolvers(file); !slices.Equal(got, []string{"10.1.1.1:53", "[fd00::53]:53"}) {

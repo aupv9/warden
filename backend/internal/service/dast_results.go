@@ -120,13 +120,14 @@ func DecodeEvidence(raw []byte) *dast.Evidence {
 // dastGateProblem is why a finished dynamic scan can't pass, "" for any other
 // scan.
 func dastGateProblem(sc Scan) string {
-	if sc.Kind != KindDast || (sc.Status != "completed" && sc.Status != "partial") {
+	if sc.Kind != KindDast {
 		return ""
 	}
-	if sc.Dast == nil || sc.Dast.Summary == nil {
-		return "truncated" // nothing shows that it looked at anything
+	var sum *dast.Summary
+	if sc.Dast != nil {
+		sum = sc.Dast.Summary
 	}
-	return sc.Dast.Summary.GateProblem()
+	return dast.GateProblem(sc.Status, sum)
 }
 
 const (

@@ -35,6 +35,12 @@ func contentFor(typ string) Content {
 		c.Overdue, c.DueSoon = 1, 1
 		c.Items = []Item{{ProjectKey: "WEB", IssueKey: "WEB-1", Title: hostileTitle, Severity: "high", Status: "open", Overdue: true,
 			Link: "/orgs/o/issues/1"}, {ProjectKey: "WEB", IssueKey: "WEB-2", Title: "t", Severity: "low", Link: "javascript:alert(1)"}}
+	case DASTApprovalRequested, DASTApprovalDecided:
+		c.IssueKey, c.IssueTitle, c.Severity, c.Status = "", "", "", ""
+		c.Target, c.TargetInfo = "shop "+hostileTitle, "production, version 4"
+		if typ == DASTApprovalDecided {
+			c.Decision = "revoked"
+		}
 	case WebhookDisabled:
 		// The webhook's name is chosen by an org admin: escaped like a title.
 		c.ProjectID, c.ProjectKey, c.IssueKey, c.IssueTitle, c.Severity, c.Status, c.ActorName = "", "", "", "", "", "", ""
@@ -55,7 +61,7 @@ func TestContentIsAnAllowList(t *testing.T) {
 	}
 	fields := names(reflect.TypeFor[Content]())
 	want := []string{"Type", "Title", "OrgName", "ProjectID", "ProjectKey", "IssueKey", "IssueTitle", "Severity", "Status",
-		"ActorName", "Decision", "Overdue", "DueSoon", "Items", "WebhookName", "Link"}
+		"ActorName", "Decision", "Overdue", "DueSoon", "Items", "WebhookName", "Target", "TargetInfo", "Link"}
 	if !slices.Equal(fields, want) {
 		t.Fatalf("Content fields changed: %v", fields)
 	}
@@ -97,6 +103,10 @@ func TestRenderEveryTypeEscapesAndLeaksNothing(t *testing.T) {
 			if strings.Contains(body, secret) || strings.Contains(body, masked) {
 				t.Fatalf("%s: secret in email", typ)
 			}
+		}
+		if c.Target != "" && (!strings.Contains(p.Text, "production, version 4") || !strings.Contains(p.HTML, "production, version 4") ||
+			!strings.Contains(p.Text, c.Decision) || !strings.Contains(p.HTML, c.Decision)) {
+			t.Fatalf("%s: target or decision missing:\n%s\n%s", typ, p.Text, p.HTML)
 		}
 		if strings.Contains(p.HTML, "<script>") || strings.Contains(p.HTML, "<img") || strings.Contains(p.HTML, "<b>Corp") ||
 			strings.Contains(p.HTML, "javascript:") {

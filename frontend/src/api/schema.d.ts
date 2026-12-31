@@ -1716,7 +1716,7 @@ export interface paths {
         put?: never;
         /**
          * Add a credential (manage_dast_targets)
-         * @description At most 20 per target. Not for API tokens.
+         * @description At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.
          */
         post: operations["createDastCredential"];
         delete?: never;
@@ -1741,11 +1741,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a credential (manage_dast_targets) */
+        /**
+         * Delete a credential (manage_dast_targets)
+         * @description Deleting one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.
+         */
         delete: operations["deleteDastCredential"];
         options?: never;
         head?: never;
-        /** Change a credential (manage_dast_targets) */
+        /**
+         * Change a credential (manage_dast_targets)
+         * @description Changing kind, config or is_default makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop. A new secret alone keeps the version and its approval.
+         */
         patch: operations["updateDastCredential"];
         trace?: never;
     };
@@ -1813,8 +1819,8 @@ export interface paths {
         get: operations["listDastSchedules"];
         put?: never;
         /**
-         * Add a schedule (manage_dast_targets)
-         * @description At most 10 per target. A run that can't start is skipped, with last_error.
+         * Add a schedule (manage_dast_targets and run_dast)
+         * @description At most 10 per target. It runs as whoever wrote it last, and only while they may run scans in the project. A run that can't start is skipped, with last_error.
          */
         post: operations["createDastSchedule"];
         delete?: never;
@@ -1837,7 +1843,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace a schedule (manage_dast_targets) */
+        /**
+         * Replace a schedule (manage_dast_targets and run_dast)
+         * @description It runs as whoever wrote it last, and only while they may run scans in the project.
+         */
         put: operations["updateDastSchedule"];
         post?: never;
         /** Delete a schedule (manage_dast_targets) */
@@ -1889,7 +1898,7 @@ export interface paths {
         put?: never;
         /**
          * Add a scenario (manage_dast_scenarios)
-         * @description At most 200 per target. 422 SCENARIO_INVALID lists the problems.
+         * @description At most 200 per target. Its paths must be in the scope of the target's current settings and its methods among those they allow. 422 SCENARIO_INVALID lists the problems.
          */
         post: operations["createDastScenario"];
         delete?: never;
@@ -1912,7 +1921,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a scenario without storing it (manage_dast_scenarios) */
+        /**
+         * Check a scenario without storing it (manage_dast_scenarios)
+         * @description Its paths must be in the scope of the target's current settings and its methods among those they allow.
+         */
         post: operations["validateDastScenario"];
         delete?: never;
         options?: never;
@@ -1963,7 +1975,10 @@ export interface paths {
         delete: operations["deleteDastScenario"];
         options?: never;
         head?: never;
-        /** Change a scenario (manage_dast_scenarios) */
+        /**
+         * Change a scenario (manage_dast_scenarios)
+         * @description Its paths must be in the scope of the target's current settings and its methods among those they allow. 422 SCENARIO_INVALID lists the problems.
+         */
         patch: operations["updateDastScenario"];
         trace?: never;
     };
@@ -2466,7 +2481,7 @@ export interface components {
             /** Format: uuid */
             org_id: string;
             /** @enum {string} */
-            type: "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "scan.finished" | "sla.due_soon" | "sla.overdue" | "component.malicious" | "webhook.disabled";
+            type: "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "scan.finished" | "sla.due_soon" | "sla.overdue" | "component.malicious" | "webhook.disabled" | "dast_approval.requested" | "dast_approval.decided";
             /** @description Server-built text, e.g. "WEB-41 assigned to you". */
             title: string;
             /** @description App path, e.g. /orgs/{org_id}/issues/{issue_id}. */
@@ -2479,7 +2494,7 @@ export interface components {
         };
         NotificationPref: {
             /** @enum {string} */
-            type: "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "scan.finished" | "sla.due_soon" | "sla.overdue" | "component.malicious" | "webhook.disabled";
+            type: "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "scan.finished" | "sla.due_soon" | "sla.overdue" | "component.malicious" | "webhook.disabled" | "dast_approval.requested" | "dast_approval.decided";
             email: boolean;
         };
         AssignRule: {
@@ -2715,10 +2730,10 @@ export interface components {
             /** @description Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`. */
             blocking_new: string[];
             /**
-             * @description Dynamic scans: why the scan can't pass whatever it found; it didn't look at everything it should have.
+             * @description Dynamic scans: why the scan can't pass whatever it found; it didn't look at everything it should have. tools: the scan is partial because a tool failed or not all it found could be kept.
              * @enum {string|null}
              */
-            problem: "truncated" | "auth" | "coverage" | "inconclusive" | null;
+            problem: "truncated" | "auth" | "coverage" | "inconclusive" | "tools" | null;
         };
         SignInPolicy: {
             mfa_roles: components["schemas"]["OrgRole"][];
@@ -2897,7 +2912,7 @@ export interface components {
          */
         WebhookKind: "generic" | "slack";
         /** @enum {string} */
-        WebhookEventType: "scan.finished" | "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "component.malicious";
+        WebhookEventType: "scan.finished" | "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "component.malicious" | "dast_approval.requested" | "dast_approval.decided";
         Webhook: {
             /** Format: uuid */
             id: string;
@@ -2974,7 +2989,7 @@ export interface components {
              */
             id: string;
             /** @enum {string} */
-            type: "scan.finished" | "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "component.malicious" | "webhook.test";
+            type: "scan.finished" | "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "component.malicious" | "dast_approval.requested" | "dast_approval.decided" | "webhook.test";
             /** @enum {string} */
             state: "pending" | "delivered" | "failed";
             attempts: number;
@@ -3002,7 +3017,7 @@ export interface components {
              */
             id: string;
             /** @enum {string} */
-            type: "scan.finished" | "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "component.malicious" | "webhook.test";
+            type: "scan.finished" | "issue.assigned" | "issue.reopened" | "exception.requested" | "exception.decided" | "component.malicious" | "dast_approval.requested" | "dast_approval.decided" | "webhook.test";
             /**
              * Format: date-time
              * @description When the event happened.
@@ -3069,6 +3084,23 @@ export interface components {
             /** @description Who caused the event; null for Warden itself. Never an email address. */
             actor: {
                 display_name: string;
+            } | null;
+            /** @description The approval a dynamic scan target's active profiles need. Never its reason, the note or the target's address. */
+            dast_approval: {
+                /** Format: uuid */
+                id: string;
+                /** @description The target's key. */
+                target: string;
+                environment: components["schemas"]["DastEnvironment"];
+                /** @description The target version the approval is for. */
+                version: number;
+                /** @enum {string|null} */
+                decision: "approve" | "reject" | "revoke" | null;
+                /**
+                 * Format: uri
+                 * @description Absolute link to the web UI (smtp.public_base_url).
+                 */
+                url: string;
             } | null;
         };
         /** @description OIDC settings for the browser's authorization-code flow with PKCE. issuer is the server's oidc.issuer, so the UI and the API always trust the same provider. */
@@ -3411,6 +3443,8 @@ export interface components {
             version: number;
             config: components["schemas"]["DastTargetConfig"];
             api_spec: components["schemas"]["DastApiSpec"] | null;
+            /** @description The target's credentials when the version was made. */
+            actors: components["schemas"]["DastActor"][];
             created_by: components["schemas"]["UserRef"];
             /** Format: date-time */
             created_at: string;
@@ -3423,6 +3457,13 @@ export interface components {
             end: string;
             /** @description IANA name. */
             timezone: string;
+        };
+        /** @description Whom a target version's scans can sign in as. */
+        DastActor: {
+            name: string;
+            kind: components["schemas"]["DastCredentialKind"];
+            /** @description The actor crawls and active scans use. */
+            is_default: boolean;
         };
         DastApproval: {
             /** Format: uuid */
@@ -3440,6 +3481,8 @@ export interface components {
             version: number;
             /** @description Whether version is still the target's current one. */
             current: boolean;
+            /** @description The actors of that version: whom the approved scans can sign in as. */
+            actors: components["schemas"]["DastActor"][];
             reason: string;
             window: components["schemas"]["DastWindow"] | null;
             /** @enum {string} */
@@ -3562,6 +3605,7 @@ export interface components {
             described_total: number;
             described_seen: number;
         };
+        /** @description A schedule runs as created_by, who is whoever last wrote it, and only while they hold run_dast in the project. */
         DastSchedule: {
             /** Format: uuid */
             id: string;
@@ -3576,7 +3620,7 @@ export interface components {
             last_run_at: string | null;
             /** Format: uuid */
             last_scan_id: string | null;
-            /** @description Why the last run didn't start (an error code). */
+            /** @description Why the last run didn't start (an error code). SCHEDULE_CREATOR_NOT_ALLOWED: created_by may no longer run scans here. */
             last_error: string | null;
             created_by: components["schemas"]["UserRef"];
             /** Format: date-time */

@@ -17,6 +17,9 @@ import (
 // starts the scan under the same checks as anyone's (verified, approved, in its
 // window, not paused) and records in last_error why a run didn't start. So a
 // schedule for an active profile can be saved before its approval.
+//
+// The scan runs as whoever last wrote the schedule (created_by), who must be
+// allowed to start one by hand: then, and still when it is due (the sweep).
 
 const maxSchedules = 10 // per target
 
@@ -44,8 +47,8 @@ type DASTScheduleRepo interface {
 	DASTSchedules(ctx context.Context, targetID uuid.UUID) ([]DASTSchedule, error)
 	DASTSchedule(ctx context.Context, targetID, id uuid.UUID) (DASTSchedule, error)
 	InsertDASTSchedule(ctx context.Context, s DASTSchedule) error
-	// UpdateDASTSchedule writes profile, weekdays, time, timezone, enabled and
-	// next_run_at; the last run is the worker's.
+	// UpdateDASTSchedule writes profile, weekdays, time, timezone, enabled,
+	// next_run_at and created_by; the last run is the worker's.
 	UpdateDASTSchedule(ctx context.Context, s DASTSchedule, at time.Time) error
 	DeleteDASTSchedule(ctx context.Context, id uuid.UUID) error
 }
@@ -117,10 +120,19 @@ func (s *Service) DASTSchedules(ctx context.Context, a *Actor, projectID, target
 	return out, err
 }
 
+// scheduleTarget is the target of a schedule being written.
+func scheduleTarget(ctx context.Context, r Repo, a *Actor, projectID, targetID uuid.UUID) (ScenarioTarget, error) {
+	t, role, err := scenarioTarget(ctx, r, a, projectID, targetID, rbac.ManageDASTTargets, true)
+	if err == nil && !rbac.Can(rbac.RunDAST, a.OrgRole, role, false) {
+		return ScenarioTarget{}, errForbidden()
+	}
+	return t, err
+}
+
 func (s *Service) CreateDASTSchedule(ctx context.Context, a *Actor, projectID, targetID uuid.UUID, in DASTScheduleInput) (DASTSchedule, error) {
 	var out DASTSchedule
 	err := s.inOrg(ctx, a, func(r Repo) error {
-		t, _, err := scenarioTarget(ctx, r, a, projectID, targetID, rbac.ManageDASTTargets, true)
+		t, err := scheduleTarget(ctx, r, a, projectID, targetID)
 		if err != nil {
 			return err
 		}
@@ -151,11 +163,12 @@ func (s *Service) CreateDASTSchedule(ctx context.Context, a *Actor, projectID, t
 }
 
 // UpdateDASTSchedule replaces a schedule; the next run is counted from now, so
-// one that was disabled doesn't catch up on the runs it missed.
+// one that was disabled doesn't catch up on the runs it missed. It becomes the
+// caller's: nobody chooses what runs in someone else's name.
 func (s *Service) UpdateDASTSchedule(ctx context.Context, a *Actor, projectID, targetID, id uuid.UUID, in DASTScheduleInput) (DASTSchedule, error) {
 	var out DASTSchedule
 	err := s.inOrg(ctx, a, func(r Repo) error {
-		t, _, err := scenarioTarget(ctx, r, a, projectID, targetID, rbac.ManageDASTTargets, true)
+		t, err := scheduleTarget(ctx, r, a, projectID, targetID)
 		if err != nil {
 			return err
 		}
@@ -167,6 +180,7 @@ func (s *Service) UpdateDASTSchedule(ctx context.Context, a *Actor, projectID, t
 		if err := in.apply(&sc, t.Environment, now); err != nil {
 			return err
 		}
+		sc.CreatedBy = UserRef{ID: a.UserID}
 		if err := r.UpdateDASTSchedule(ctx, sc, now); err != nil {
 			return err
 		}

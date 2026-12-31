@@ -25,9 +25,9 @@ import (
 // can't change a target, its scope or its credentials.
 const ScopeDASTRun = "dast:run"
 
-// DASTVerifier is verify.Checker.
+// DASTVerifier is own.Verifier. An error says nothing about the host.
 type DASTVerifier interface {
-	Check(ctx context.Context, origin dast.Origin, token string, insecure bool) verify.Result
+	Check(ctx context.Context, origin dast.Origin, token string, insecure bool) (verify.Result, error)
 }
 
 // DASTConfig is what the dynamic scan routes need from the server (dast.*).
