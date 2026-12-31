@@ -14561,10 +14561,11 @@
                 "code",
                 "image",
                 "history",
-                "import"
+                "import",
+                "dast"
               ]
             },
-            "description": "Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external)."
+            "description": "Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external), or dynamic scans."
           },
           {
             "name": "target",
@@ -14595,6 +14596,16 @@
               "maxLength": 200
             },
             "description": "Title, rule_id or file_path substring, or an issue key such as WEB-41."
+          },
+          {
+            "name": "dast_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+            },
+            "description": "Issues of the dynamic scan target with this key (implies source=dast)."
           },
           {
             "name": "sort",
