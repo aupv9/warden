@@ -7,6 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +18,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	utilexec "k8s.io/client-go/util/exec"
 
 	"github.com/aupv9/warden/backend/internal/dast"
@@ -45,6 +51,19 @@ func TestDASTPodsGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertGolden(t, pod, "dast-scanner-pod.golden.json")
+	// A tool that cleans up when it is stopped differs in its deadline alone.
+	graced := networkTool(dast.ToolNuclei)
+	graced.StopGrace = 30 * time.Second
+	other, err := scannerPod(graced, sandbox.RunConfig{ScanID: testScan, Image: testImage, Egress: sandbox.EgressRef{Addr: proxyAddr}},
+		dastConfig, input{names: []string{"src"}, bytes: 100, entries: 2, srcDisk: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *other.Spec.ActiveDeadlineSeconds != *pod.Spec.ActiveDeadlineSeconds+30 {
+		t.Errorf("deadline %d", *other.Spec.ActiveDeadlineSeconds)
+	}
+	other.Spec.ActiveDeadlineSeconds = pod.Spec.ActiveDeadlineSeconds
+	assertGolden(t, other, "dast-scanner-pod.golden.json")
 	if pod, err = egressPod(egressSpec(), dastConfig); err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +205,110 @@ func TestRunWithNetwork(t *testing.T) {
 	}
 	if len(c.pods) != 0 {
 		t.Fatalf("made %v", c.pods)
+	}
+}
+
+// A tool with a StopGrace is asked to end through pods/exec, and its report is
+// still fetched; ending the context removes the Pod without asking.
+func TestRunStopsInGoodOrder(t *testing.T) {
+	for name, c := range map[string]struct {
+		grace, timeout time.Duration
+		deaf           bool
+		stop, cancel   time.Duration // -1: before the input is complete
+		status         sandbox.ToolStatus
+		asked          bool
+	}{
+		"stopped":              {grace: 10 * time.Second, timeout: time.Minute, stop: 200 * time.Millisecond, status: sandbox.Succeeded, asked: true},
+		"out of time":          {grace: 10 * time.Second, timeout: 300 * time.Millisecond, status: sandbox.Succeeded, asked: true},
+		"stopped and deaf":     {grace: 300 * time.Millisecond, timeout: time.Minute, deaf: true, stop: 200 * time.Millisecond, status: sandbox.Failed, asked: true},
+		"out of time and deaf": {grace: 300 * time.Millisecond, timeout: 300 * time.Millisecond, deaf: true, status: sandbox.Timeout, asked: true},
+		"killed":               {grace: 10 * time.Second, timeout: time.Minute, cancel: 300 * time.Millisecond, status: sandbox.Failed},
+		"stopped before":       {grace: 10 * time.Second, timeout: time.Minute, stop: -1, status: sandbox.Failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := dastCluster(t)
+			cl.scanner = func(string) []corev1.ContainerStatus {
+				return []corev1.ContainerStatus{running(containerScanner), running(containerOut)}
+			}
+			asked := make(chan []string, 100)
+			cl.stop = func(pod string, cmd []string) error {
+				if asked <- cmd; c.deaf {
+					return nil
+				}
+				if len(asked) == 1 {
+					return errors.New("not running yet") // it is asked again
+				}
+				must(t, os.WriteFile(filepath.Join(cl.pods[pod], "out", "report.json"), []byte("{}"), 0o644))
+				cl.setStatus(pod, corev1.PodRunning, "", nil, []corev1.ContainerStatus{terminated(containerScanner, 0, "Completed", ""), running(containerOut)})
+				return nil
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			stop := make(chan struct{})
+			switch {
+			case c.stop < 0:
+				create := cl.onCreate
+				cl.onCreate = func(p *corev1.Pod) {
+					create(p)
+					p.Status.InitContainerStatuses = nil // never ready for its input
+				}
+				time.AfterFunc(200*time.Millisecond, func() { close(stop) })
+			case c.stop > 0:
+				time.AfterFunc(c.stop, func() { close(stop) })
+			case c.cancel > 0:
+				time.AfterFunc(c.cancel, cancel)
+			}
+			spec, rc := networkTool("scenario"), runConfig(scanDir(t, false, false))
+			spec.Timeout, spec.StopGrace = c.timeout, c.grace
+			rc.Egress.Addr, rc.Stop = proxyAddr, stop
+			began := time.Now()
+			r := cl.b.Run(ctx, spec, rc)
+			if r.Status != c.status || time.Since(began) > 15*time.Second || (r.Status == sandbox.Failed && r.Error != "cancelled") {
+				t.Errorf("%+v after %s", r, time.Since(began))
+			}
+			if (len(asked) > 0) != c.asked {
+				t.Errorf("asked %d times", len(asked))
+			}
+			if c.asked {
+				if cmd := <-asked; !slices.Equal(cmd, []string{"/bin/scenario", "stop"}) {
+					t.Errorf("ran %q", cmd)
+				}
+			}
+			if got := cl.dastPods(t); len(got) != 0 {
+				t.Errorf("left %v", got)
+			}
+		})
+	}
+}
+
+// The API server is reserved: its service's address and those behind it.
+func TestReserved(t *testing.T) {
+	answer := `{"kind":"APIVersions","versions":["v1"],"serverAddressByClientCIDRs":[{"clientCIDR":"0.0.0.0/0","serverAddress":"172.20.0.3:6443"},{"clientCIDR":"::/0","serverAddress":"[fd00::3]:6443"},{"clientCIDR":"10.0.0.0/8","serverAddress":"api.example"}]}`
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api" {
+			status = http.StatusNotFound
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	cs, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL})
+	must(t, err)
+	b := dastCluster(t).b
+	b.Client, b.InCluster = cs, true
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.96.0.1")
+	if got, err := b.Reserved(t.Context(), ""); err != nil || fmt.Sprint(got) != "[10.96.0.1 172.20.0.3 fd00::3]" {
+		t.Error(got, err)
+	}
+	status = http.StatusForbidden
+	if got, err := b.Reserved(t.Context(), ""); err != nil || fmt.Sprint(got) != "[10.96.0.1]" {
+		t.Error(got, err)
+	}
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	if got, err := b.Reserved(t.Context(), ""); err == nil {
+		t.Error("the API's address is unknown, and that is fine?", got)
 	}
 }
 

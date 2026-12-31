@@ -23,13 +23,13 @@ const (
 )
 
 // screen replaces the matched texts of c in place. The error is errDASTCancelled
-// or the context's.
-func (r *dastRun) screen(ctx context.Context, c *collected) error {
+// or the context's. late: the scan is known to be over, and cancelled perhaps.
+func (r *dastRun) screen(ctx context.Context, c *collected, late bool) error {
 	s := importer.NewScreen(dastStrings(c))
 	if s.Empty() {
 		return nil
 	}
-	lines, cancelled, err := r.runScreen(ctx, s)
+	lines, cancelled, err := r.runScreen(ctx, s, late)
 	if cancelled {
 		return errDASTCancelled
 	}
@@ -50,7 +50,12 @@ func (r *dastRun) screen(ctx context.Context, c *collected) error {
 	return nil
 }
 
-func (r *dastRun) runScreen(ctx context.Context, s *importer.Screen) ([]importer.Lines, bool, error) {
+// lateDeps are a scan's that was cancelled already, which is no reason to stop.
+type lateDeps struct{ orchestrator.Deps }
+
+func (lateDeps) IsCancelled(context.Context, string) (bool, error) { return false, nil }
+
+func (r *dastRun) runScreen(ctx context.Context, s *importer.Screen, late bool) ([]importer.Lines, bool, error) {
 	// Not the tools' directories: a scanner container could still write there.
 	dir := filepath.Join(r.scratch(), "screen")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -58,7 +63,10 @@ func (r *dastRun) runScreen(ctx context.Context, s *importer.Screen) ([]importer
 	}
 	rendered, _ := r.row.OrgRules.render(r.log)
 	job := orchestrator.Job{ScanID: r.scan.String(), OrgID: r.org.String(), OrgRules: rendered}
-	deps := &liveDeps{env: r.e, org: r.org, scan: r.scan, attempt: 1, kind: dast.Kind, orgRules: rendered}
+	var deps orchestrator.Deps = &liveDeps{env: r.e, org: r.org, scan: r.scan, attempt: 1, kind: dast.Kind, orgRules: rendered}
+	if late {
+		deps = lateDeps{deps}
+	}
 	return orchestrator.RunScreen(ctx, job, deps, dir, s)
 }
 
@@ -202,7 +210,9 @@ func withoutTexts(c *collected) {
 			s := "details removed"
 			o.Reason = &s
 		}
-		o.Leftover = make([]string, 0)
+		for j := range o.Leftover {
+			o.Leftover[j] = "details removed" // that there is something stays
+		}
 		for j := range o.Asserts {
 			if !plainSegment.MatchString(o.Asserts[j].ID) {
 				o.Asserts[j].ID = withheldText

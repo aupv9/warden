@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -25,6 +26,13 @@ func TestOwnAddresses(t *testing.T) {
 	cfg.OIDC.Issuer, cfg.SMTP.Host, cfg.SMTP.PublicBaseURL = "https://id.example.com/realms/x", "10.0.0.25", "https://warden.internal"
 	var logs bytes.Buffer
 	o := New(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+	o.interfaces = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.IPv4(172, 19, 0, 7), Mask: net.CIDRMask(16, 32)}}, nil
+	}
+	reserved := func(context.Context) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("172.19.0.1"), netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	o.Reserved = reserved
 	hosts := map[string]string{"db.internal": "10.0.0.5", "s3.internal": "fd12::8", "id.example.com": "203.0.113.7", "warden.internal": "10.0.0.9", "files.example.com": "8.8.4.4"}
 	o.lookup = func(_ context.Context, h string) ([]netip.Addr, error) {
 		ip, ok := hosts[h]
@@ -45,7 +53,7 @@ func TestOwnAddresses(t *testing.T) {
 		slices.Sort(out)
 		return strings.Join(out, " ")
 	}
-	want := "10.0.0.25/32 10.0.0.5/32 10.0.0.9/32 203.0.113.7/32 fd12::8/128"
+	want := "10.0.0.25/32 10.0.0.5/32 10.0.0.9/32 172.19.0.1/32 172.19.0.7/32 203.0.113.7/32 fd12::8/128"
 	if got := denied(); got != want {
 		t.Fatalf("%s, want %s", got, want)
 	}
@@ -54,6 +62,11 @@ func TestOwnAddresses(t *testing.T) {
 	if got := denied(); got != want {
 		t.Fatal(got)
 	}
+	o.Reserved = func(context.Context) ([]netip.Addr, error) { return nil, errors.New("docker is away") }
+	if got := denied(); got != "docker is away" {
+		t.Fatal("started without the host's address:", got)
+	}
+	o.Reserved = reserved
 	o.last = map[string][]netip.Addr{}
 	if got := denied(); !strings.Contains(got, "database doesn't resolve") || strings.Contains(got, pw) || strings.Contains(logs.String(), pw) {
 		t.Fatal("started without the database's address:", got)

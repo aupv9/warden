@@ -72,6 +72,9 @@ type Info struct {
 	Methods  []string // sorted
 	Paths    []string // of its requests, with {captures}
 	Asserts  []string
+	// Requests are the setup's and main steps', which all went out if the
+	// scenario has a result.
+	Requests []Request
 	// Canonical is the scenario rendered again from what was parsed; it is
 	// what is stored and run, and parses to the same scenario.
 	Canonical []byte
@@ -101,6 +104,9 @@ func Parse(body []byte) (Info, []Problem) {
 		if p := s.Request.Path.source(); !slices.Contains(in.Paths, p) {
 			in.Paths = append(in.Paths, p)
 		}
+	}
+	for _, s := range slices.Concat(d.Setup, d.Steps) {
+		in.Requests = append(in.Requests, Request{Step: s.ID, Method: s.Request.Method, Path: s.Request.Path.source()})
 	}
 	slices.Sort(in.Methods)
 	for _, a := range d.Asserts {

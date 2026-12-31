@@ -3,7 +3,9 @@
 // egress proxy, and writes /out/scenario.json. See internal/dast/scenario.
 //
 // SIGTERM stops the running scenario, but not its teardown: whoever stops the
-// container waits 30 seconds before killing it.
+// container waits 30 seconds before killing it (sandbox.ToolSpec.StopGrace).
+// "warden-scenario stop", run inside the container, sends that signal to the
+// runner there: kubernetes only offers a way to run commands.
 package main
 
 import (
@@ -16,6 +18,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "stop" {
+		if err := syscall.Kill(1, syscall.SIGTERM); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	code := scenario.Main(ctx, "/src", "/out", os.Stderr)
 	stop()

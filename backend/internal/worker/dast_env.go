@@ -46,7 +46,8 @@ type DASTSettings struct {
 	Images  map[string]string // dast.images
 	Caps    dast.Caps         // ceilings, applied again: they may have been lowered since a target was saved
 	Address dast.AddressPolicy
-	// Own resolves Warden's own services, which no scan may reach.
+	// Own are the addresses of Warden's own services and of what runs the scans,
+	// which no scan may reach.
 	Own       func(ctx context.Context) (dast.AddressPolicy, error)
 	Resolvers []string
 	Network   string // dast.docker_network
@@ -101,7 +102,9 @@ func newDASTSettings(cfg *config.Config, keys *secretbox.Keyring, sb Sandbox, lo
 		return s, errors.New("dast.enabled: the sandbox backend can't start an egress proxy")
 	}
 	s.Egress = egress
-	s.Own = own.New(cfg, log).Resolve
+	addrs := own.New(cfg, log)
+	addrs.Reserved = func(ctx context.Context) ([]netip.Addr, error) { return egress.Reserved(ctx, c.DockerNetwork) }
+	s.Own = addrs.Resolve
 	if len(s.Resolvers) == 0 {
 		s.Resolvers = systemResolvers("/etc/resolv.conf")
 	}
@@ -113,23 +116,37 @@ func newDASTSettings(cfg *config.Config, keys *secretbox.Keyring, sb Sandbox, lo
 
 // systemResolvers are the worker's own DNS servers, for the proxy: gVisor
 // can't use Docker's embedded one. A loopback server (Docker's 127.0.0.11,
-// systemd-resolved) means nothing inside another container; with no other,
-// the proxy uses its container's.
+// systemd-resolved) means nothing inside another container. In a container
+// whose only server is Docker's, the file's comment names the ones that forwards
+// to ("# ExtServers: [10.0.0.53 host(203.0.113.53)]"). Without any, the proxy
+// falls back to its container's, and the preflight complains.
 func systemResolvers(path string) []string {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	var out []string
+	var out, forwards []string
+	usable := func(to []string, s string) []string {
+		if ip, err := netip.ParseAddr(s); err == nil && !ip.IsLoopback() && ip.Zone() == "" {
+			return append(to, netip.AddrPortFrom(ip, 53).String())
+		}
+		return to
+	}
 	for sc := bufio.NewScanner(f); sc.Scan(); {
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 2 || fields[0] != "nameserver" {
-			continue
+		if list, ok := strings.CutPrefix(sc.Text(), "# ExtServers: ["); ok {
+			for _, s := range strings.Fields(strings.TrimSuffix(list, "]")) {
+				// host(…): asked from the host's network. From a bridge that works
+				// too, unless it is the host's loopback.
+				forwards = usable(forwards, strings.TrimSuffix(strings.TrimPrefix(s, "host("), ")"))
+			}
 		}
-		if ip, err := netip.ParseAddr(fields[1]); err == nil && !ip.IsLoopback() && ip.Zone() == "" {
-			out = append(out, netip.AddrPortFrom(ip, 53).String())
+		if fields := strings.Fields(sc.Text()); len(fields) > 1 && fields[0] == "nameserver" {
+			out = usable(out, fields[1])
 		}
+	}
+	if len(out) == 0 {
+		return forwards
 	}
 	return out
 }

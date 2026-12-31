@@ -61,7 +61,9 @@ type dynWorld struct {
 	started chan string
 	hold    bool
 	killed  chan string
-	screen  sandbox.ToolStatus
+	// windDown is what a tool with a StopGrace does when it is told to stop.
+	windDown func(ctx context.Context)
+	screen   sandbox.ToolStatus
 }
 
 type syncBuffer struct {
@@ -86,7 +88,7 @@ type fakeProc struct {
 func (p *fakeProc) Stdin() io.WriteCloser { return nil }
 func (p *fakeProc) Stdout() io.Reader     { return nil }
 func (p *fakeProc) Ref() sandbox.EgressRef {
-	return sandbox.EgressRef{Addr: "172.30.0.2:3128", Network: "n"}
+	return sandbox.EgressRef{Addr: "172.30.0.2:3128", Network: "n", Subnet: netip.MustParsePrefix("172.30.0.0/16")}
 }
 func (p *fakeProc) Done() <-chan struct{} { return p.closed }
 func (p *fakeProc) Err() error            { return nil }
@@ -127,13 +129,19 @@ func (e fakeEngine) Files(in engine.Input) (map[string][]byte, error) {
 	return map[string][]byte{"plan.json": []byte(in.ProxyToken)}, nil
 }
 func (e fakeEngine) Spec(engine.Input) sandbox.ToolSpec {
-	return sandbox.ToolSpec{Name: e.name, Network: true, SarifName: "report.json", Command: []string{"x"}}
+	s := sandbox.ToolSpec{Name: e.name, Network: true, SarifName: "report.json", Command: []string{"x"}}
+	if e.name == "scenario" {
+		s.StopGrace = 30 * time.Second
+	}
+	return s
 }
 func (e fakeEngine) Parse(string, engine.Input) (engine.Output, error) {
 	return e.w.outputs[e.name], nil
 }
 
-// StartEgress, Run and Kill make dynWorld the sandbox.
+// Reserved, StartEgress, Run and Kill make dynWorld the sandbox.
+func (w *dynWorld) Reserved(context.Context, string) ([]netip.Addr, error) { return nil, nil }
+
 func (w *dynWorld) StartEgress(_ context.Context, spec sandbox.EgressSpec) (sandbox.EgressProc, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -161,8 +169,17 @@ func (w *dynWorld) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.Run
 		w.started <- spec.Name
 	}
 	if w.hold {
-		<-ctx.Done()
-		return sandbox.ToolRun{Tool: spec.Name, Status: sandbox.Failed, Error: "cancelled"}
+		select {
+		case <-ctx.Done():
+		case <-c.Stop:
+			// A kill closes both, in no order.
+			if time.Sleep(20 * time.Millisecond); ctx.Err() == nil {
+				w.windDown(ctx)
+			}
+		}
+		if ctx.Err() != nil {
+			return sandbox.ToolRun{Tool: spec.Name, Status: sandbox.Failed, Error: "cancelled"}
+		}
 	}
 	_ = os.WriteFile(report, []byte("{}"), 0o600)
 	s := sandbox.Succeeded
@@ -365,7 +382,7 @@ func TestRunDAST(t *testing.T) {
 	w.runDAST(first)
 	status, code, sum := w.scanState(first)
 	if status != "completed" || code != "" || sum.Requests != 120 || sum.Blocked["scope"] != 3 || sum.Endpoints != 1 || // not nuclei's
-		 sum.Auth != dast.AuthOK || sum.GateProblem() != "" {
+		sum.Auth != dast.AuthOK || sum.GateProblem() != "" {
 		t.Fatalf("%s %s %+v", status, code, sum)
 	}
 	if got := w.issueStates(); got != "40012=open cve-x=open" {
@@ -374,7 +391,7 @@ func TestRunDAST(t *testing.T) {
 	p := w.policies[0]
 	if len(p.Actors) != 1 || p.Actors[0].Name != "alice" || p.Actors[0].Secret.Password != targetPassword || p.AuthCheck == nil ||
 		len(p.Clients) != 2 || p.Clients[0].Token == p.Clients[1].Token || len(p.Clients[0].Token) < 43 || p.Clients[0].Actor != "alice" ||
-		len(p.Address.Deny) != 1 || p.MaxRequests != 1000 || time.Until(p.Deadline) > time.Hour {
+		len(p.Address.Deny) != 2 || p.Address.Deny[1].String() != "172.30.0.0/16" || p.MaxRequests != 1000 || time.Until(p.Deadline) > time.Hour {
 		t.Fatalf("policy %+v", p)
 	}
 	// A tool gets its own token and nothing of the credential or the other tool.
@@ -554,6 +571,170 @@ func TestDASTKillSwitch(t *testing.T) {
 	}
 }
 
+// scenarioScan queues a scan of one approved scenario and returns once its
+// runner is up.
+func (w *dynWorld) scenarioScan(until time.Duration) (id uuid.UUID, done chan error) {
+	w.t.Helper()
+	w.credential("alice", false)
+	w.auth = map[string]dast.AuthState{"alice": dast.AuthOK}
+	other, sc := uuid.New(), uuid.New()
+	owner(w.t, w.org, fmt.Sprintf(`INSERT INTO app_user (id, keycloak_sub, email, display_name) VALUES ('%s', '%s', '%s@x.test', 'v')`, other, other, other),
+		fmt.Sprintf(`INSERT INTO dast_scenario (id, org_id, target_id, key, title, severity, created_by) VALUES ('%s', '%s', '%s', 'orders', 't', 'high', '%s')`, sc, w.org, w.target, w.user),
+		fmt.Sprintf(`INSERT INTO dast_scenario_version (id, org_id, scenario_id, version, body, sha256, created_by, approved_by, approved_at)
+			VALUES ('%s', '%s', '%s', 1, 'orders alice', '%s', '%s', '%s', now())`, uuid.New(), w.org, sc, strings.Repeat("0", 64), w.user, other))
+	why := "the scan was stopped"
+	w.outputs["scenario"] = engine.Output{Outcomes: []dast.ScenarioOutcome{{Key: "orders", Result: dast.Inconclusive, Reason: &why,
+		Leftover: []string{"undo (DELETE /orders/{id}): status 500 " + st.FakeSecret, "undo2 (DELETE /carts/{id}): status 500"}}}}
+	w.report = dast.EgressReport{Requests: 4}
+	w.hold, w.started = true, make(chan string, 1)
+	if until > 0 {
+		w.grant.Until = time.Now().Add(until)
+	}
+	id = w.queue("scenario", "scenario")
+	done = make(chan error, 1)
+	go func() { done <- w.env.RunDAST(context.Background(), RunDASTArgs{OrgID: w.org, ScanID: id}) }()
+	<-w.started
+	return id, done
+}
+
+func (w *dynWorld) wait(done chan error) {
+	w.t.Helper()
+	select {
+	case err := <-done:
+		if err != nil {
+			w.t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		w.t.Fatal("still running")
+	}
+}
+
+// A scenario scan that is cancelled, whose worker stops or whose time is up
+// cleans up first, with the proxy still there, and says what it couldn't.
+func TestDASTScenarioWindsDown(t *testing.T) {
+	cancel := func(w *dynWorld, id uuid.UUID) {
+		owner(w.t, w.org, fmt.Sprintf(`UPDATE scan SET status = 'cancelled', finished_at = now() WHERE id = '%s'`, id))
+	}
+	for name, c := range map[string]struct {
+		until              time.Duration
+		press              func(w *dynWorld, id uuid.UUID)
+		status, code, cuts string
+	}{
+		"cancel":        {0, cancel, "cancelled", "", ""},
+		"SIGTERM":       {0, func(w *dynWorld, _ uuid.UUID) { w.env.StopDAST() }, "failed", dast.ErrInterrupted, ""},
+		"window closes": {65 * time.Second, func(w *dynWorld, _ uuid.UUID) {}, "partial", "", dast.CutWindow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDynWorld(t)
+			if c.until > 0 { // the runner's grace starts in a moment
+				w.env.DAST.Engines["scenario"] = gracedEngine{w.env.DAST.Engines["scenario"], c.until - 3*time.Second}
+			}
+			cleaned := false
+			w.windDown = func(ctx context.Context) {
+				select {
+				case <-ctx.Done():
+				case <-time.After(300 * time.Millisecond): // several polls
+					cleaned = !isClosed(w.procs[0].closed)
+				}
+			}
+			id, done := w.scenarioScan(c.until)
+			c.press(w, id)
+			w.wait(done)
+			w.settled(id)
+			status, code, sum := w.scanState(id)
+			if !cleaned || status != c.status || code != c.code || (sum.Truncated == nil) != (c.cuts == "") || sum.Truncated != nil && *sum.Truncated != c.cuts {
+				t.Errorf("cleaned up: %v; %s %s %+v", cleaned, status, code, sum)
+			}
+			if len(sum.Scenarios) != 1 || !slices.Equal(sum.Scenarios[0].Leftover, []string{withheldText, "undo2 (DELETE /carts/{id}): status 500"}) || sum.Requests != 4 {
+				t.Errorf("%+v", sum)
+			}
+		})
+	}
+}
+
+// gracedEngine's tool wants this long to clean up.
+type gracedEngine struct {
+	engine.Tool
+	grace time.Duration
+}
+
+func (e gracedEngine) Spec(in engine.Input) sandbox.ToolSpec {
+	s := e.Tool.Spec(in)
+	s.StopGrace = e.grace
+	return s
+}
+
+// The kill switch takes no notice of test data, not even of a scan that is
+// cleaning up; and cleaning up has an end.
+func TestDASTKillSwitchBeatsCleaningUp(t *testing.T) {
+	owned := func(set string) func(w *dynWorld, id uuid.UUID) {
+		return func(w *dynWorld, id uuid.UUID) {
+			owner(w.t, w.org, fmt.Sprintf(`UPDATE scan SET status = 'cancelled', finished_at = now()%s WHERE id = '%s'`, set, id))
+		}
+	}
+	cancel := owned("")
+	refuse := func(code string) func(w *dynWorld, id uuid.UUID) {
+		return func(w *dynWorld, _ uuid.UUID) { w.mu.Lock(); w.refuse = code; w.mu.Unlock() }
+	}
+	for name, c := range map[string]struct {
+		press        []func(w *dynWorld, id uuid.UUID)
+		wind         bool // it winds down before it is killed
+		status, code string
+	}{
+		"pause":   {[]func(*dynWorld, uuid.UUID){refuse(dast.ErrPaused)}, false, "failed", dast.ErrPaused},
+		"changed": {[]func(*dynWorld, uuid.UUID){refuse(dast.ErrNotApproved)}, false, "failed", dast.ErrNotApproved},
+		"revoked": {[]func(*dynWorld, uuid.UUID){owned(", error_code = 'DAST_NOT_APPROVED'")}, false, "cancelled", dast.ErrNotApproved},
+		"archived": {[]func(*dynWorld, uuid.UUID){func(w *dynWorld, id uuid.UUID) { // in one transaction, really
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.refuse = dast.ErrNotApproved
+			cancel(w, id)
+		}}, false, "cancelled", ""},
+		"cancel+pause": {[]func(*dynWorld, uuid.UUID){cancel, refuse(dast.ErrPaused)}, true, "cancelled", ""},
+		"never ends":   {[]func(*dynWorld, uuid.UUID){cancel}, true, "cancelled", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDynWorld(t)
+			winding := make(chan struct{})
+			w.windDown = func(ctx context.Context) { close(winding); <-ctx.Done() }
+			old := dastWind
+			if dastWind = time.Minute; name == "never ends" {
+				dastWind = time.Second
+			}
+			defer func() { dastWind = old }()
+			id, done := w.scenarioScan(0)
+			c.press[0](w, id)
+			if c.wind {
+				select {
+				case <-winding:
+				case <-time.After(10 * time.Second):
+					t.Fatal("it doesn't wind down")
+				}
+			}
+			for _, press := range c.press[1:] {
+				press(w, id)
+			}
+			pressed := time.Now()
+			w.wait(done)
+			if took := time.Since(pressed); took > 8*time.Second {
+				t.Errorf("took %s", took)
+			}
+			if !c.wind && isClosed(winding) {
+				t.Error("it was allowed to clean up")
+			}
+			w.settled(id)
+			if status, code, _ := w.scanState(id); status != c.status || code != c.code {
+				t.Errorf("%s %s", status, code)
+			}
+			select {
+			case <-w.killed:
+			case <-time.After(5 * time.Second):
+				t.Error("the runner's container wasn't removed")
+			}
+		})
+	}
+}
+
 // A closing window ends the scan in good order: what was found counts.
 func TestDASTWindowCloses(t *testing.T) {
 	w := newDynWorld(t)
@@ -712,6 +893,55 @@ func TestDASTRetest(t *testing.T) {
 	}
 }
 
+// A certificate the proxy refuses fails the scan and is a finding; that scan
+// fixes nothing, not even another TLS issue it doesn't see.
+func TestDASTRefusedTLS(t *testing.T) {
+	w := newDynWorld(t)
+	finding := func(rule string) engine.Output {
+		return engine.Output{Rules: map[string]bool{"tls-expired": true, "tls-old": true}, Findings: []dast.Finding{{Tool: "tls", RuleID: rule, Title: "x",
+			Severity: severity.High, Confidence: dast.High, Method: "GET", Path: "/", Description: "Issued to " + st.FakeSecret}}}
+	}
+	w.env.DAST.TLS = func(_ dast.Origin, i *dast.TLSInfo, _ time.Time) engine.Output {
+		if i != nil && i.VerifyError == "expired" {
+			return finding("tls-expired")
+		}
+		return finding("tls-old")
+	}
+	w.runDAST(w.queue("full", allTools))
+	before := w.issueStates()
+	if !strings.Contains(before, "tls-old=open") {
+		t.Fatal(before)
+	}
+	w.startErr = &session.Error{Code: dast.ErrTargetTLS, TLS: &dast.TLSInfo{VerifyError: "expired"}}
+	id := w.queue("full", allTools)
+	w.runDAST(id)
+	w.settled(id)
+	status, code, sum := w.scanState(id)
+	if status != "failed" || code != dast.ErrTargetTLS || sum.Endpoints != 0 {
+		t.Errorf("%s %s %+v", status, code, sum)
+	}
+	after := w.issueStates()
+	if !strings.Contains(after, "tls-expired=open") || strings.Contains(after, "fixed") || len(after) <= len(before) {
+		t.Errorf("%s, then %s", before, after)
+	}
+	var leaked, events int
+	w.one(fmt.Sprintf(`SELECT count(*) FROM issue WHERE description LIKE '%%%s%%'`, st.FakeSecret), &leaked)
+	w.one(fmt.Sprintf(`SELECT count(*) FROM outbox_event WHERE type = 'scan.finished' AND payload->>'scan_id' = '%s'`, id), &events)
+	if leaked != 0 || events != 1 {
+		t.Errorf("%d descriptions with a secret, %d events", leaked, events)
+	}
+
+	// Without a finding, or for a scan that wasn't asked, it just fails.
+	w.startErr = &session.Error{Code: dast.ErrTargetTLS, TLS: &dast.TLSInfo{VerifyError: "expired"}}
+	w.env.DAST.TLS = func(dast.Origin, *dast.TLSInfo, time.Time) engine.Output { return engine.Output{} }
+	id = w.queue("full", allTools)
+	w.runDAST(id)
+	w.settled(id)
+	if status, code, _ := w.scanState(id); status != "failed" || code != dast.ErrTargetTLS || w.issueStates() != after {
+		t.Errorf("%s %s %s", status, code, w.issueStates())
+	}
+}
+
 func TestDASTScenarios(t *testing.T) {
 	w := newDynWorld(t)
 	w.credential("alice", false)
@@ -732,7 +962,7 @@ func TestDASTScenarios(t *testing.T) {
 	w.outputs["scenario"] = engine.Output{Findings: []dast.Finding{violated}, Outcomes: []dast.ScenarioOutcome{{Key: "orders", Result: dast.Violated}}}
 	w.report = dast.EgressReport{Requests: 4}
 	id := w.queue("scenario", "scenario")
-	w.runDAST(id)
+	w.runDAST(id) // a violation needs no witness; a pass does
 	status, _, sum := w.scanState(id)
 	if status != "completed" || w.issueStates() != "biz.orders=open" || len(sum.Scenarios) != 1 || len(sum.Warnings) != 1 {
 		t.Fatalf("%s %s %+v", status, w.issueStates(), sum)
@@ -751,6 +981,11 @@ func TestDASTScenarios(t *testing.T) {
 		t.Fatalf("%s %s %+v", status, w.issueStates(), sum)
 	}
 	w.auth["bob"] = dast.AuthOK
+	w.runDAST(w.queue("scenario", "scenario"))
+	if got := w.issueStates(); got != "biz.orders=open" {
+		t.Fatal("fixed by requests the proxy never saw:", got)
+	}
+	w.report.Endpoints = []dast.Endpoint{{Client: "scenario", Method: "GET", Path: "/orders/{id}", Requests: 2, Last: 403}}
 	w.runDAST(w.queue("scenario", "scenario"))
 	if got := w.issueStates(); got != "biz.orders=fixed" {
 		t.Fatal(got)

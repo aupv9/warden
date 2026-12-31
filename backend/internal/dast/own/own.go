@@ -24,8 +24,10 @@ import (
 )
 
 // A target in dast.allow_private_cidrs must not turn out to be Warden's own
-// database, object store or identity provider. dast.deny_cidrs can say so by
-// hand; this adds what this process's settings resolve to at that moment.
+// database, object store or identity provider, nor the machine or cluster the
+// scans run on. dast.deny_cidrs can say so by hand; this adds what is known at
+// that moment: what this process's settings resolve to, its own addresses, and
+// the sandbox backend's (sandbox.EgressBackend.Reserved).
 
 type host struct {
 	setting, name string
@@ -41,14 +43,18 @@ type host struct {
 type Addresses struct {
 	hosts  []host
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
-	log    *slog.Logger
+	// interfaces are this process's: its API, health port or metrics listen there.
+	interfaces func() ([]net.Addr, error)
+	// Reserved, if set, tells what else belongs to whatever runs the scans.
+	Reserved func(ctx context.Context) ([]netip.Addr, error)
+	log      *slog.Logger
 
 	mu   sync.Mutex
 	last map[string][]netip.Addr // the last good answers
 }
 
 func New(cfg *config.Config, log *slog.Logger) *Addresses {
-	o := &Addresses{log: log, last: map[string][]netip.Addr{},
+	o := &Addresses{log: log, last: map[string][]netip.Addr{}, interfaces: net.InterfaceAddrs,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		}}
@@ -87,6 +93,32 @@ func New(cfg *config.Config, log *slog.Logger) *Addresses {
 // Resolve returns the addresses as Deny ranges.
 func (o *Addresses) Resolve(ctx context.Context) (dast.AddressPolicy, error) {
 	var out dast.AddressPolicy
+	deny := func(ip netip.Addr) {
+		ip = ip.Unmap().WithZone("")
+		if p := netip.PrefixFrom(ip, ip.BitLen()); !slices.Contains(out.Deny, p) {
+			out.Deny = append(out.Deny, p)
+		}
+	}
+	as, err := o.interfaces()
+	if err != nil {
+		return out, fmt.Errorf("this process's own addresses are unknown: %w", err)
+	}
+	for _, a := range as {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok {
+				deny(ip)
+			}
+		}
+	}
+	if o.Reserved != nil {
+		ips, err := o.Reserved(ctx)
+		if err != nil {
+			return dast.AddressPolicy{}, err
+		}
+		for _, ip := range ips {
+			deny(ip)
+		}
+	}
 	for _, h := range o.hosts {
 		var ips []netip.Addr
 		if ip, err := netip.ParseAddr(h.name); err == nil {
@@ -108,13 +140,10 @@ func (o *Addresses) Resolve(ctx context.Context) (dast.AddressPolicy, error) {
 			}
 		}
 		for _, ip := range ips {
-			ip = ip.Unmap().WithZone("")
-			if h.privateOnly && !webhook.Blocked(ip) {
+			if h.privateOnly && !webhook.Blocked(ip.Unmap().WithZone("")) {
 				continue
 			}
-			if p := netip.PrefixFrom(ip, ip.BitLen()); !slices.Contains(out.Deny, p) {
-				out.Deny = append(out.Deny, p)
-			}
+			deny(ip)
 		}
 	}
 	return out, nil

@@ -216,7 +216,8 @@ type DASTInput struct {
 	OrgID, ProjectID, ScanID uuid.UUID
 	TargetID                 uuid.UUID
 	Target                   string // scan.target
-	Status                   string // completed or partial
+	Status                   string // completed, partial, or failed with an ErrorCode
+	ErrorCode                string
 	Runs                     []sandbox.ToolRun
 	Findings                 []DASTFinding
 	Proof                    dast.Proof
@@ -285,8 +286,8 @@ func ProcessDAST(ctx context.Context, db DB, in DASTInput) (DASTPlan, error) {
 	if err != nil {
 		return DASTPlan{}, err
 	}
-	if _, err := db.Exec(ctx, `UPDATE scan SET status = $2, error_code = NULL, stats = $3, needs_confirmation = $4, finished_at = $5,
-		dast_summary = $6 WHERE id = $1`, in.ScanID, in.Status, stats, plan.NeedsConfirmation, in.Now, summary); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE scan SET status = $2, error_code = nullif($7, ''), stats = $3, needs_confirmation = $4, finished_at = $5,
+		dast_summary = $6 WHERE id = $1`, in.ScanID, in.Status, stats, plan.NeedsConfirmation, in.Now, summary, in.ErrorCode); err != nil {
 		return DASTPlan{}, fmt.Errorf("finish scan: %w", err)
 	}
 	return plan, a.outbox(ctx, notify.ScanFinished, notify.Payload{ScanID: notify.ID(in.ScanID)})

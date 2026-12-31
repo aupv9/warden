@@ -50,6 +50,13 @@ type ToolSpec struct {
 	Network bool
 	// Pids overrides the process limit (default 256).
 	Pids int
+	// StopGrace is for a tool that has something to undo when it is stopped
+	// (the scenario runner's test data on the target): once RunConfig.Stop
+	// closes, or Timeout has passed, it gets SIGTERM and this long to end and
+	// write its report. Every other tool is just removed. Kubernetes can't
+	// signal a container, so Command[0] with the one argument "stop" must send
+	// SIGTERM to the container's process 1.
+	StopGrace time.Duration
 }
 
 // ArtifactSpec is one extra report: its file name under /out and the largest
@@ -413,6 +420,9 @@ type RunConfig struct {
 	// Egress is the scan's proxy; required by, and only used for, tools with
 	// ToolSpec.Network.
 	Egress EgressRef
+	// Stop, once closed, ends a tool with ToolSpec.StopGrace in good order; the
+	// others don't look at it. Ending the context still removes any tool at once.
+	Stop <-chan struct{}
 }
 
 func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
@@ -484,6 +494,51 @@ func Kill(scanID, tool string) {
 	_ = exec.CommandContext(ctx, "docker", "rm", "-f", ContainerName(scanID, tool)).Run()
 }
 
+// Stopped reports whether stop (RunConfig.Stop) has closed.
+func Stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// askAgain is how often WindDown repeats itself.
+const askAgain = time.Second
+
+// WindDown ends a running tool in good order, for both backends: when stop
+// closes or timeout has passed it asks the tool to end, and kills it if grace
+// goes by without that. It returns when ctx, the run's, ends. kill gets
+// context.DeadlineExceeded if it was the time that was up.
+func WindDown(ctx context.Context, stop <-chan struct{}, timeout, grace time.Duration, ask func(context.Context) error, kill context.CancelCauseFunc) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	why := context.Canceled
+	select {
+	case <-ctx.Done():
+		return
+	case <-stop:
+	case <-timer.C:
+		why = context.DeadlineExceeded
+	}
+	graced, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	for {
+		// More than once: the container may not run yet, and process 1 never
+		// sees a signal that came before it listened. A second one does nothing.
+		_ = ask(graced)
+		select {
+		case <-graced.Done():
+			if ctx.Err() == nil {
+				kill(why)
+			}
+			return
+		case <-time.After(askAgain):
+		}
+	}
+}
+
 // tailWriter keeps the last n bytes written.
 type tailWriter struct {
 	n   int
@@ -512,8 +567,18 @@ func Run(ctx context.Context, spec ToolSpec, c RunConfig) ToolRun {
 		return ToolRun{Tool: spec.Name, Status: Failed, Error: err.Error()}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, spec.Timeout)
+	if spec.StopGrace > 0 && Stopped(c.Stop) {
+		return ToolRun{Tool: spec.Name, Status: Failed, Error: "cancelled"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, spec.Timeout+spec.StopGrace)
 	defer cancel()
+	ctx, kill := context.WithCancelCause(ctx)
+	defer kill(nil)
+	if spec.StopGrace > 0 {
+		go WindDown(ctx, c.Stop, spec.Timeout, spec.StopGrace, func(ctx context.Context) error {
+			return exec.CommandContext(ctx, "docker", "kill", "--signal=TERM", ContainerName(c.ScanID, spec.Name)).Run()
+		}, kill)
+	}
 	started := time.Now()
 	stderr := &tailWriter{n: StderrTail}
 	cmd := exec.CommandContext(ctx, "docker", argv[1:]...) // argv[0] is always "docker"
@@ -526,7 +591,7 @@ func Run(ctx context.Context, spec ToolSpec, c RunConfig) ToolRun {
 	// Killing the docker CLI doesn't stop the container; remove it explicitly.
 	if ctx.Err() != nil {
 		Kill(c.ScanID, spec.Name)
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			return ToolRun{Tool: spec.Name, Status: Timeout, DurationMS: ms, Error: "timeout"}
 		}
 		return ToolRun{Tool: spec.Name, Status: Failed, DurationMS: ms, Error: "cancelled"}

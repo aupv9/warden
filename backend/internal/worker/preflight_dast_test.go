@@ -40,6 +40,7 @@ func TestDASTSandboxNeedsTheQueue(t *testing.T) {
 type dockerScript struct {
 	fakeDocker
 	version, inspect, networks string
+	isolated, probed           string // a scan's network
 	inspectErr                 error
 }
 
@@ -48,9 +49,17 @@ func (d *dockerScript) Run(ctx context.Context, argv ...string) ([]byte, error) 
 	if argv[1] == "network" {
 		d.calls = append(d.calls, argv)
 		switch argv[2] {
+		case "create":
+			if slices.Contains(argv, "--internal") {
+				d.probed = argv[len(argv)-1]
+			}
+			return nil, nil
 		case "ls":
 			return []byte(d.networks), nil
 		case "inspect":
+			if slices.Contains(argv, "{{json .}}") && argv[len(argv)-1] == d.probed {
+				return []byte(d.isolated), nil
+			}
 			if slices.Contains(argv, "{{json .}}") {
 				return []byte(d.inspect), d.inspectErr
 			}
@@ -78,7 +87,8 @@ func goodDocker() *dockerScript {
 		}
 	}
 	return &dockerScript{fakeDocker: fakeDocker{out: map[string]string{"info": runtimesJSON}, present: present}, version: "1.57 29.0",
-		inspect: `{"Name":"warden-dast-egress","Driver":"bridge","Options":{"com.docker.network.bridge.enable_icc":"false"}}`}
+		isolated: `{"Internal":true,"IPAM":{"Config":[{"Subnet":"172.18.0.0/16"}]}}`,
+		inspect:  `{"Name":"warden-dast-egress","Driver":"bridge","Options":{"com.docker.network.bridge.enable_icc":"false"}}`}
 }
 
 func TestPreflightDASTDocker(t *testing.T) {
@@ -89,6 +99,10 @@ func TestPreflightDASTDocker(t *testing.T) {
 	}{
 		{"good", nil, ""},
 		{"old docker", func(d *dockerScript, _ *Env) { d.version = "1.47 27.5.1" }, "Docker Engine 28"},
+		{"the host in a scan's network", func(d *dockerScript, _ *Env) {
+			d.isolated = `{"Internal":true,"IPAM":{"Config":[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"}]}}`
+		}, "without the host in them"},
+		{"no resolver", func(_ *dockerScript, e *Env) { e.DAST.Resolvers = nil }, "WARDEN_DAST__RESOLVERS"},
 		{"no image", func(_ *dockerScript, e *Env) {
 			e.DASTSandbox.Images = map[string]string{"egress": dastImages["egress"]}
 		}, "dast.images.zap is not set"},
@@ -103,6 +117,7 @@ func TestPreflightDASTDocker(t *testing.T) {
 				d := goodDocker()
 				env, _ := preflightEnv(t, nil, nil)
 				env.DASTSandbox = DASTSandbox{Enabled: enabled, Images: dastImages, DockerNetwork: "warden-dast-egress"}
+				env.DAST.Resolvers = []string{"10.0.0.53:53"}
 				if c.mutate != nil {
 					c.mutate(d, env)
 				}
@@ -128,6 +143,7 @@ func TestPreflightDASTDocker(t *testing.T) {
 	d.inspect, d.inspectErr = "", errors.New("Error response from daemon: network warden-dast-egress not found")
 	env, _ := preflightEnv(t, nil, nil)
 	env.DASTSandbox = DASTSandbox{Enabled: true, Images: dastImages, DockerNetwork: "warden-dast-egress"}
+	env.DAST.Resolvers = []string{"10.0.0.53:53"}
 	if err := env.Preflight(context.Background(), d, true); err != nil || !d.did("network create") {
 		t.Fatal(err, d.calls)
 	}

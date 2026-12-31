@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/scenario"
 	"github.com/aupv9/warden/backend/internal/metrics"
 	"github.com/aupv9/warden/backend/internal/scan/importer"
 	"github.com/aupv9/warden/backend/internal/scan/orchestrator"
@@ -126,12 +127,9 @@ func (r *dastRun) collect(t *dastTraffic) collected {
 			c.warnings = append(c.warnings, fmt.Sprintf("%s: %d findings that aren't its own were dropped", tool, foreign))
 		}
 	}
-	c.outcomes = append(r.scenarioOutcomes(t, signedOut), r.outcomes...)
+	outcomes, conclusive := r.scenarioOutcomes(t, signedOut)
+	c.outcomes = append(outcomes, r.outcomes...)
 	if out, ok := t.outputs[dast.ToolScenario]; ok {
-		conclusive := map[string]bool{}
-		for _, o := range c.outcomes {
-			conclusive[o.Key] = o.Result != dast.Inconclusive
-		}
 		for k := range out.Passed {
 			// A cut scan's refused requests can look like the target's own
 			// "forbidden", which is what many assertions wait for.
@@ -160,16 +158,19 @@ func (r *dastRun) collect(t *dastTraffic) collected {
 }
 
 // scenarioOutcomes gives every scenario the runner got an outcome: one it
-// doesn't mention, or whose actor wasn't signed in to the end, is inconclusive.
-// "User B can't read A's order" also holds when B isn't signed in.
-func (r *dastRun) scenarioOutcomes(t *dastTraffic, signedOut map[string]bool) []dast.ScenarioOutcome {
+// doesn't mention, whose actor wasn't signed in to the end, or whose requests
+// the proxy didn't see answered is inconclusive. "User B can't read A's order"
+// also holds when B isn't signed in. A violation stands, but what else of that
+// scenario passed counts as little: conclusive are those whose passed
+// assertions may fix an issue.
+func (r *dastRun) scenarioOutcomes(t *dastTraffic, signedOut map[string]bool) (out []dast.ScenarioOutcome, conclusive map[string]bool) {
+	conclusive = map[string]bool{}
 	reported := map[string]dast.ScenarioOutcome{}
 	for _, o := range t.outputs[dast.ToolScenario].Outcomes {
 		if _, dup := reported[o.Key]; !dup {
 			reported[o.Key] = o
 		}
 	}
-	var out []dast.ScenarioOutcome
 	for _, s := range t.asked {
 		o, ok := reported[s.Key]
 		if !ok || (o.Result != dast.Passed && o.Result != dast.Violated && o.Result != dast.Inconclusive) {
@@ -177,15 +178,36 @@ func (r *dastRun) scenarioOutcomes(t *dastTraffic, signedOut map[string]bool) []
 			continue
 		}
 		o.Version = s.Version
-		for _, a := range r.actorsOf[s.Key] {
-			if signedOut[a] && o.Result == dast.Passed {
-				why := "actor " + a + " wasn't signed in"
-				o.Result, o.Reason = dast.Inconclusive, &why
+		why := ""
+		if q, missing := scenario.Unseen(r.requestsOf[s.Key], t.report.Endpoints, r.spec.Templates()); missing {
+			why = fmt.Sprintf("the proxy saw no answer for step %s (%s %s)", q.Step, q.Method, q.Path)
+			if t.report.Dropped > 0 {
+				why += "; more endpoints were seen than are listed"
 			}
 		}
+		if len(r.requestsOf[s.Key]) == 0 {
+			why = "it is unknown what it asks for"
+		}
+		for _, a := range r.actorsOf[s.Key] {
+			if signedOut[a] {
+				why = "actor " + a + " wasn't signed in"
+			}
+		}
+		if why != "" {
+			if o.Result == dast.Passed {
+				o.Result, o.Reason = dast.Inconclusive, &why
+			}
+			o.Asserts = slices.Clone(o.Asserts)
+			for i := range o.Asserts {
+				if o.Asserts[i].Result == dast.Passed {
+					o.Asserts[i].Result = dast.Inconclusive
+				}
+			}
+		}
+		conclusive[s.Key] = why == "" && o.Result != dast.Inconclusive
 		out = append(out, o)
 	}
-	return out
+	return out, conclusive
 }
 
 // cleanOutcome bounds an outcome's texts and lists.
@@ -234,14 +256,50 @@ func (t *dastTraffic) summary(r *dastRun) dast.Summary {
 	return s
 }
 
-// store screens what the tools found and records it with the scan's status.
-func (r *dastRun) store(ctx context.Context, t *dastTraffic) error {
+// digest collects what the tools reported, cleaned and screened.
+func (r *dastRun) digest(ctx context.Context, t *dastTraffic, late bool) (collected, error) {
 	c := r.collect(t)
 	for i := range c.outcomes {
 		c.outcomes[i] = cleanOutcome(c.outcomes[i])
 	}
 	c.warnings = cleanWarnings(c.warnings)
-	if err := r.screen(ctx, &c); err != nil {
+	err := r.screen(ctx, &c, late)
+	return c, err
+}
+
+// remainsTime bounds screening what a stopped scan left: a stopping worker has
+// little time, and the rest of it goes to winding down.
+const remainsTime = 30 * time.Second
+
+// remains is the summary of a scenario scan that ends without results. What it
+// left on the target is worth knowing all the same; whatever else it found
+// isn't stored. It is nil for the other scans.
+func (r *dastRun) remains(ctx context.Context, t *dastTraffic) *dast.Summary {
+	if t == nil || !t.session || r.row.Profile != dast.Scenario {
+		return nil
+	}
+	screening, cancel := context.WithTimeout(ctx, remainsTime)
+	defer cancel()
+	c, err := r.digest(screening, t, true)
+	if err != nil {
+		withoutTexts(&c)
+	}
+	sum := t.summary(r)
+	sum.Endpoints, sum.Warnings = c.normal, cleanWarnings(c.warnings)
+	for _, o := range c.outcomes {
+		// One that never ran would hide what its last run said.
+		if o.Result != dast.Inconclusive || len(o.Leftover) > 0 {
+			sum.Scenarios = append(sum.Scenarios, o)
+		}
+	}
+	fitSummary(&sum)
+	return &sum
+}
+
+// store screens what the tools found and records it with the scan's status.
+func (r *dastRun) store(ctx context.Context, t *dastTraffic) error {
+	c, err := r.digest(ctx, t, false)
+	if err != nil {
 		return errors.Join(errDASTStored, err)
 	}
 
@@ -259,11 +317,34 @@ func (r *dastRun) store(ctx context.Context, t *dastTraffic) error {
 		slices.ContainsFunc(c.outcomes, func(o dast.ScenarioOutcome) bool { return o.Result == dast.Inconclusive }) {
 		status = orchestrator.Partial
 	}
+	return r.record(ctx, t, c, sum, status, "")
+}
+
+// storeTLS records why a target's TLS kept the scan from starting, which is a
+// finding of its own (an expired certificate). The scan failed all the same: it
+// looked at nothing else, so it proves nothing fixed. stored is false if there
+// is nothing to record.
+func (r *dastRun) storeTLS(ctx context.Context, t *dastTraffic) (stored bool, err error) {
+	c, err := r.digest(ctx, t, false)
+	if err != nil || len(c.findings) == 0 {
+		return false, err
+	}
+	c.proof = dast.Proof{}
+	sum := t.summary(r)
+	sum.Warnings = cleanWarnings(c.warnings)
+	fitSummary(&sum)
+	if err := r.record(ctx, t, c, sum, orchestrator.Failed, dast.ErrTargetTLS); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *dastRun) record(ctx context.Context, t *dastTraffic, c collected, sum dast.Summary, status orchestrator.ScanStatus, code string) error {
 	var plan results.DASTPlan
 	err := r.tx(ctx, func(db DB) error {
 		var err error
 		plan, err = results.ProcessDAST(ctx, db, results.DASTInput{
-			OrgID: r.org, ProjectID: r.row.ProjectID, ScanID: r.scan, TargetID: r.row.TargetID, Target: r.row.Target, Status: string(status),
+			OrgID: r.org, ProjectID: r.row.ProjectID, ScanID: r.scan, TargetID: r.row.TargetID, Target: r.row.Target, Status: string(status), ErrorCode: code,
 			Runs: t.runs, Findings: c.findings, Proof: c.proof, Endpoints: c.endpoints, Described: r.described(), Summary: sum,
 			Retest: r.row.RetestIssue, GuardRatio: r.e.GuardRatio, Now: r.e.Now().UTC(),
 		})

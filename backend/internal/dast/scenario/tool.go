@@ -80,7 +80,9 @@ func (Tool) Files(in engine.Input) (map[string][]byte, error) {
 func (Tool) Spec(in engine.Input) sandbox.ToolSpec {
 	return sandbox.ToolSpec{
 		// The runner ends by itself, teardown included; this is a backstop.
-		Name: dast.ToolScenario, Timeout: time.Duration(max(in.Minutes, 1))*time.Minute + 30*time.Second,
+		// Stopped, it waits stopGrace for an answer and takes cleanupTime.
+		StopGrace: cleanupTime + stopGrace + 2*time.Second,
+		Name:      dast.ToolScenario, Timeout: time.Duration(max(in.Minutes, 1))*time.Minute + 30*time.Second,
 		CPUs: "0.5", Memory: "512m",
 		Command: []string{"warden-scenario"}, SarifName: reportFile, Network: true,
 	}

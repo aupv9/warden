@@ -143,6 +143,7 @@ func (e *Env) signIn(ctx context.Context, r *dastRun, cred dastCredential) strin
 		}
 	}()
 	defer context.AfterFunc(ctx, func() { _ = proc.Close() })()
+	policy.Address = denyScanNetwork(policy.Address, proc.Ref())
 	sess, err := d.Start(ctx, proc, policy)
 	if err != nil {
 		var se *session.Error

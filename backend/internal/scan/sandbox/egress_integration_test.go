@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,6 +214,12 @@ func TestScannerReachesOnlyItsProxy(t *testing.T) {
 		if !slices.Contains(host, gateway) {
 			t.Fatalf("the egress network's gateway %s isn't the host's: %v", gateway, host)
 		}
+		if res, err := Reserved(context.Background(), network); err != nil || !slices.Contains(res, netip.MustParseAddr(firstHost(t, network))) {
+			t.Errorf("the host's address isn't reserved: %v %v", res, err)
+		}
+		if s := p.Ref().Subnet; !s.Contains(netip.MustParseAddrPort(p.Ref().Addr).Addr()) || s.Contains(netip.MustParseAddr(proxyOut)) {
+			t.Errorf("the scan's network is %s", s)
+		}
 		unreachable := append(slices.Clone(host),
 			net.JoinHostPort(firstHost(t, p.Ref().Network), port),
 			net.JoinHostPort(targetIP, "3128"), net.JoinHostPort(proxyOut, "3128"), other.Ref().Addr,
@@ -263,6 +270,12 @@ func TestScannerReachesOnlyItsProxy(t *testing.T) {
 			t.Fatal(nets, err)
 		}
 	})
+}
+
+func TestProbeIsolationForReal(t *testing.T) {
+	if err := ProbeIsolation(context.Background(), ExecRunner{}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestEgressProtocolStreams(t *testing.T) {

@@ -420,7 +420,7 @@
               "required": ["sizeLimit"],
               "properties": { "sizeLimit": { "$ref": "#/definitions/quantity" } }
             },
-            "terminationGracePeriodSeconds": { "type": "integer", "minimum": 30, "maximum": 3600 },
+            "terminationGracePeriodSeconds": { "type": "integer", "minimum": 90, "maximum": 3600 },
             "podAnnotations": { "$ref": "#/definitions/stringMap" },
             "nodeSelector": { "$ref": "#/definitions/scheduling/nodeSelector" },
             "tolerations": { "$ref": "#/definitions/scheduling/tolerations" },

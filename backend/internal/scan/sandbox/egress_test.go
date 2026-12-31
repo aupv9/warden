@@ -240,6 +240,63 @@ func TestEnsureEgressNetwork(t *testing.T) {
 	}
 }
 
+// The host's address on every bridge is reserved: its services answer there.
+func TestReserved(t *testing.T) {
+	const (
+		mine   = `{"Name":"x","Driver":"bridge","IPAM":{"Config":[{"Subnet":"10.1.0.0/16","Gateway":"10.1.0.1"},{"Subnet":"fd00:1::/64","Gateway":"fd00:1::1"}]}}`
+		other  = `{"Name":"bridge","Driver":"bridge","IPAM":{"Config":[{"Subnet":"172.17.0.0/16","Gateway":"172.17.0.1"}]}}`
+		scan   = `{"Name":"warden-dast-y","Driver":"bridge","IPAM":{"Config":[{"Subnet":"172.18.0.0/16"}]}}`
+		listed = "network inspect --format {{json .}} -- aa bb cc"
+	)
+	world := func(answer func() (string, error)) *scriptRunner {
+		return &scriptRunner{answers: map[string]func() (string, error){
+			"network ls": says("aa\nbb\ncc\n", nil), "network inspect": says(mine, nil), listed: answer}}
+	}
+	times := 0
+	got, err := reserved(context.Background(), world(func() (string, error) {
+		if times++; times == 1 { // another scan's network was removed since the listing
+			return mine, errors.New("Error response from daemon: network cc not found")
+		}
+		return mine + "\n" + other + "\n" + scan + "\n", nil
+	}), "x")
+	if want := "[10.1.0.1 fd00:1::1 172.17.0.1]"; err != nil || fmt.Sprint(got) != want {
+		t.Fatal(got, err)
+	}
+	for name, answer := range map[string]func() (string, error){
+		"daemon":          says("", errors.New("down")),
+		"no gateway of x": says(other+"\n"+scan, nil),
+		"nonsense":        says("x", nil),
+		"a bad gateway":   says(strings.Replace(mine, "10.1.0.1", "host", 1), nil),
+	} {
+		if got, err := reserved(context.Background(), world(answer), "x"); err == nil {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestProbeIsolation(t *testing.T) {
+	const inspect = "network inspect --format {{json .}}"
+	for name, c := range map[string]struct {
+		create, inspect func() (string, error)
+		ok              bool
+	}{
+		"isolated":     {says("", nil), says(`{"Internal":true,"IPAM":{"Config":[{"Subnet":"172.18.0.0/16"}]}}`, nil), true},
+		"with a host":  {says("", nil), says(`{"Internal":true,"IPAM":{"Config":[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"}]}}`, nil), false},
+		"with a way":   {says("", nil), says(`{"IPAM":{"Config":[{"Subnet":"172.18.0.0/16"}]}}`, nil), false},
+		"no subnet":    {says("", nil), says(`{"Internal":true}`, nil), false},
+		"not made":     {says("", errors.New("no")), nil, false},
+		"not readable": {says("", nil), says("", errors.New("down")), false},
+	} {
+		r := &scriptRunner{answers: map[string]func() (string, error){"network create": c.create, inspect: c.inspect, "network inspect --format {{range": says("", nil)}}
+		if err := ProbeIsolation(context.Background(), r); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		if name != "not made" && r.count("network rm -- warden-dast-") != 1 {
+			t.Errorf("%s: left its network: %v", name, r.calls)
+		}
+	}
+}
+
 // Nothing is made on a daemon that can't isolate, and a start that fails
 // halfway takes its container and network with it.
 func TestStartEgressCleansUp(t *testing.T) {

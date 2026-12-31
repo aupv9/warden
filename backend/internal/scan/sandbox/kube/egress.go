@@ -3,11 +3,13 @@ package kube
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -15,8 +17,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
@@ -132,6 +136,45 @@ func (b *Backend) StartEgress(ctx context.Context, spec sandbox.EgressSpec) (san
 		ref: sandbox.EgressRef{Addr: net.JoinHostPort(addr.String(), strconv.Itoa(dast.EgressPort))}}
 	p.run()
 	return p, nil
+}
+
+// Reserved are the API server's addresses: the service's, and those the server
+// says clients reach it at, which are behind the service. They back up the
+// NetworkPolicy, which is written by hand. sandbox.EgressBackend; there is no
+// network to name here.
+func (b *Backend) Reserved(ctx context.Context, _ string) ([]netip.Addr, error) {
+	var out []netip.Addr
+	if ip, err := netip.ParseAddr(os.Getenv("KUBERNETES_SERVICE_HOST")); err == nil {
+		out = append(out, ip.Unmap())
+	} else if b.InCluster {
+		return nil, errors.New("the Kubernetes API's address (KUBERNETES_SERVICE_HOST) is unknown")
+	}
+	rc, ok := b.Client.Discovery().RESTClient().(*rest.RESTClient)
+	if !ok || rc == nil { // a fake's
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, opTimeout)
+	defer cancel()
+	raw, err := rc.Get().AbsPath("/api").Do(ctx).Raw()
+	var v metav1.APIVersions
+	if err == nil {
+		err = json.Unmarshal(raw, &v)
+	}
+	if err != nil {
+		// A cluster may keep this from service accounts.
+		b.Log.Warn("the API server's own addresses can't be read; if dast.allow_private_cidrs covers them, list them in dast.deny_cidrs", "err", err)
+		return out, nil
+	}
+	for _, a := range v.ServerAddressByClientCIDRs {
+		host, _, err := net.SplitHostPort(a.ServerAddress)
+		if err != nil {
+			host = a.ServerAddress
+		}
+		if ip, err := netip.ParseAddr(host); err == nil && !slices.Contains(out, ip.Unmap()) {
+			out = append(out, ip.Unmap())
+		}
+	}
+	return out, nil
 }
 
 type egressProc struct {
