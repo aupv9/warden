@@ -327,6 +327,19 @@ func TestOwnPackMustBeFlawless(t *testing.T) {
 	}
 }
 
+// The repository's own pack is built the way a mirror is. The packtest package reads the
+// files by itself, so it wouldn't see one over a limit, such as maxRuleFile.
+func TestRepositoryPackBuilds(t *testing.T) {
+	up := writeTree(t, map[string]string{"go/a.yaml": "rules:\n" + ruleYAML("a", "go", securityMeta)})
+	p, err := Build(up, filepath.Join("..", "..", "..", "rules", "pack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(p.Manifest.Rules); n < 150 {
+		t.Errorf("%d rules", n)
+	}
+}
+
 func TestWriteReplaces(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "mirror/opengrep")
 	for i, up := range []map[string]string{

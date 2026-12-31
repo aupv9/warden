@@ -207,7 +207,8 @@ rules:
                     regex: (?i).*(pwned|breach)
           - focus-metavariable: $X
     pattern-sanitizers:
-      - pattern: $X.Length
+      - exact: true
+        pattern: $X.Length
 
   - id: insecure-random-token
     languages: [csharp]

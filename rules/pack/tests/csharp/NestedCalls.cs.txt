@@ -1,0 +1,22 @@
+using System.IO;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+
+// A dangerous call inside a call that cleans its result is still found.
+public class NestedCallsController : Controller
+{
+    [HttpGet]
+    public IActionResult Nested([FromQuery] string q, SqlConnection db)
+    {
+        // ruleid: path-traversal
+        var n = int.Parse(System.IO.File.ReadAllText("/srv/" + q));
+        // ruleid: sql-injection
+        var m = int.Parse(new SqlCommand("select n from t where a = '" + q + "'", db).ExecuteScalar().ToString());
+        // The result itself is clean.
+        // ok: sql-injection
+        new SqlCommand("select a from t where n > " + n, db);
+        // ok: sql-injection
+        new SqlCommand("select a from t where n > " + int.Parse(q), db);
+        return Ok(n + m);
+    }
+}

@@ -290,7 +290,8 @@ rules:
               - pattern-inside: |
                   $Z.getEntries().forEach($CB)
     pattern-sanitizers:
-      - pattern: path.basename(...)
+      - exact: true
+        pattern: path.basename(...)
       - by-side-effect: true
         patterns:
           - pattern-either:

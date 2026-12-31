@@ -1,0 +1,22 @@
+import sqlite3
+import subprocess
+
+import requests
+from flask import request
+
+
+# A dangerous call inside a call that cleans its result is still found.
+def nested():
+    q = request.args["q"]
+    db = sqlite3.connect("x").cursor()
+    # ruleid: sql-injection
+    n = int(db.execute("select n from t where a = '" + q + "'").fetchone()[0])
+    # ruleid: command-injection
+    m = len(subprocess.check_output("ls " + q, shell=True))
+    # ruleid: ssrf
+    k = int(requests.get(q).text)
+    # The result itself is clean.
+    # ok: sql-injection
+    db.execute("select n from t limit " + str(n))
+    # ok: sql-injection
+    db.execute("select n from t limit " + str(int(q)))

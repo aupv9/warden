@@ -75,7 +75,8 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: filter_var($X, $FILTER, ...)
           - metavariable-regex:
               metavariable: $FILTER
@@ -217,7 +218,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: preg_replace("$RE", $TO, $X)
           - metavariable-regex:
               metavariable: $RE
@@ -361,8 +363,10 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - pattern: escapeshellarg(...)
-      - pattern: escapeshellcmd(...)
+      - exact: true
+        pattern: escapeshellarg(...)
+      - exact: true
+        pattern: escapeshellcmd(...)
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -555,7 +559,8 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: filter_var($X, $FILTER, ...)
           - metavariable-regex:
               metavariable: $FILTER
@@ -692,7 +697,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: preg_replace("$RE", $TO, $X)
           - metavariable-regex:
               metavariable: $RE
@@ -801,7 +807,8 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - pattern: basename(...)
+      - exact: true
+        pattern: basename(...)
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -980,18 +987,24 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - pattern: basename(...)
-      - pattern: pathinfo(...)
-      - pattern: substr($X, strrpos($X, ...), ...)
-      - pattern: substr($X, strrpos($X, ...) + 1, ...)
-      - pattern: $FILES[$NAME]['tmp_name']
+      - exact: true
+        pattern: basename(...)
+      - exact: true
+        pattern: pathinfo(...)
+      - exact: true
+        pattern: substr($X, strrpos($X, ...), ...)
+      - exact: true
+        pattern: substr($X, strrpos($X, ...) + 1, ...)
+      - exact: true
+        pattern: $FILES[$NAME]['tmp_name']
       - exact: true
         patterns:
           - pattern: $F(...)
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $F->$M(...)
           - metavariable-regex:
               metavariable: $M
@@ -1176,8 +1189,10 @@ rules:
       - pattern: $F->getClientOriginalName()
       - pattern: $F->getClientFilename()
     pattern-sanitizers:
-      - pattern: pathinfo($X, PATHINFO_FILENAME)
-      - patterns:
+      - exact: true
+        pattern: pathinfo($X, PATHINFO_FILENAME)
+      - exact: true
+        patterns:
           - pattern: $F(...)
           - metavariable-regex:
               metavariable: $F
@@ -1280,9 +1295,12 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - pattern: urlencode(...)
-      - pattern: rawurlencode(...)
-      - pattern: http_build_query(...)
+      - exact: true
+        pattern: urlencode(...)
+      - exact: true
+        pattern: rawurlencode(...)
+      - exact: true
+        pattern: http_build_query(...)
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -1290,13 +1308,15 @@ rules:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
       # What follows a fixed host can't change it. "https://" . x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT . $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!['"]([a-zA-Z]+:)?(//)?([^/"']*[.@])?['"]$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1532,30 +1552,43 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - pattern: urlencode(...)
-      - pattern: rawurlencode(...)
-      - pattern: http_build_query(...)
-      - pattern: $_SERVER['REQUEST_URI']
-      - pattern: $_SERVER['PHP_SELF']
-      - pattern: $R->getRequestUri()
-      - pattern: $R->getPathInfo()
-      - pattern: route(...)
-      - pattern: action(...)
-      - pattern: $C->generateUrl(...)
-      - pattern: $C->generate(...)
+      - exact: true
+        pattern: urlencode(...)
+      - exact: true
+        pattern: rawurlencode(...)
+      - exact: true
+        pattern: http_build_query(...)
+      - exact: true
+        pattern: $_SERVER['REQUEST_URI']
+      - exact: true
+        pattern: $_SERVER['PHP_SELF']
+      - exact: true
+        pattern: $R->getRequestUri()
+      - exact: true
+        pattern: $R->getPathInfo()
+      - exact: true
+        pattern: route(...)
+      - exact: true
+        pattern: action(...)
+      - exact: true
+        pattern: $C->generateUrl(...)
+      - exact: true
+        pattern: $C->generate(...)
       - exact: true
         patterns:
           - pattern: $F(...)
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT . $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?si)^(?!['"](location:\s*)?([a-z]+:)?(//)?([^/"']*[.@])?['"]$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1808,7 +1841,8 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $F(...)
           - metavariable-regex:
               metavariable: $F
@@ -1819,7 +1853,8 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $O->$M(...)
               - pattern: $O::$M(...)
@@ -2013,9 +2048,12 @@ rules:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
       # Signed or encrypted by the application first
-      - pattern: decrypt(...)
-      - pattern: Crypt::$M(...)
-      - pattern: openssl_decrypt(...)
+      - exact: true
+        pattern: decrypt(...)
+      - exact: true
+        pattern: Crypt::$M(...)
+      - exact: true
+        pattern: openssl_decrypt(...)
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -2106,7 +2144,8 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: filter_var($X, $FILTER, ...)
           - metavariable-regex:
               metavariable: $FILTER
@@ -2243,7 +2282,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: preg_replace("$RE", $TO, $X)
           - metavariable-regex:
               metavariable: $RE
@@ -2341,7 +2381,8 @@ rules:
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
-      - pattern: ldap_escape(...)
+      - exact: true
+        pattern: ldap_escape(...)
       - exact: true
         patterns:
           - pattern: $F(...)
@@ -2477,7 +2518,8 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^\\?(intval|floatval|boolval|abs|count|strlen|mb_strlen|sizeof|md5|sha1|hash|crc32|bin2hex|base64_encode|empty|strtotime|date|number_format|password_verify|password_hash|random_\w+|uniqid|time|mktime|(mysqli|mysql|pg|sqlsrv|sqlite|oci|odbc)_(?!(multi_|real_)?query|prepare|parse|exec)\w+|quote\w*|esc_sql|addslashes|bindec|hexdec)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: filter_var($X, $FILTER, ...)
           - metavariable-regex:
               metavariable: $FILTER
@@ -2614,7 +2656,8 @@ rules:
                   - pattern-inside: |
                       if (<... preg_match("=~/^.\^.*\$.\w*$/", $X) ...>) { ... } else { ... }
           - pattern: $X
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: preg_replace("$RE", $TO, $X)
           - metavariable-regex:
               metavariable: $RE

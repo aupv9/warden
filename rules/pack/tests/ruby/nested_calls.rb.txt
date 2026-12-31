@@ -1,0 +1,17 @@
+# A dangerous call inside a call that cleans its result is still found.
+class NestedController < ApplicationController
+  def show
+    q = params[:q]
+    # ruleid: sql-injection
+    n = User.where("name = '#{q}'").count.to_i
+    # ruleid: command-injection
+    m = `wc #{q}`.to_i
+    # ruleid: path-traversal
+    k = File.read("/srv/" + q).to_i
+    # The result itself is clean.
+    # ok: sql-injection
+    User.where("age > #{q.to_i}")
+    # ok: sql-injection
+    User.where("age > #{m}")
+  end
+end

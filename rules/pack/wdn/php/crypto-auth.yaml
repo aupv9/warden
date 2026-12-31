@@ -117,10 +117,14 @@ rules:
               regex: ^\\?(rand|mt_rand|lcg_value|uniqid|str_shuffle|array_rand|shuffle|microtime)$
     pattern-sanitizers:
       # Mixed with a real random value
-      - pattern: $F(..., <... random_bytes(...) ...>, ...)
-      - pattern: $F(..., <... random_int(...) ...>, ...)
-      - pattern: $F(..., <... openssl_random_pseudo_bytes(...) ...>, ...)
-      - pattern: $A . random_bytes(...)
+      - exact: true
+        pattern: $F(..., <... random_bytes(...) ...>, ...)
+      - exact: true
+        pattern: $F(..., <... random_int(...) ...>, ...)
+      - exact: true
+        pattern: $F(..., <... openssl_random_pseudo_bytes(...) ...>, ...)
+      - exact: true
+        pattern: $A . random_bytes(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -209,9 +213,12 @@ rules:
     pattern-sanitizers:
       - pattern: $ARR[$KEY]
         exact: true
-      - pattern: $R->validated(...)
-      - pattern: $R->validate(...)
-      - pattern: Arr::only(...)
+      - exact: true
+        pattern: $R->validated(...)
+      - exact: true
+        pattern: $R->validate(...)
+      - exact: true
+        pattern: Arr::only(...)
     pattern-sinks:
       - patterns:
           - pattern-either:

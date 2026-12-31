@@ -100,7 +100,8 @@ rules:
           - pattern-not: $DIR.resolve($X.getFileName())
           - pattern-not: $DIR.resolve($BASE.relativize(...))
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $X.$CLEAN(...)
           - metavariable-regex: {metavariable: $CLEAN, regex: '(?i)^(\w*normali[sz]e\w*|toRealPath|getCanonicalPath|getCanonicalFile|cleanPath|getName|getFileName|relativize)$'}
     pattern-sinks:
@@ -221,7 +222,8 @@ rules:
       - pattern: (ArchiveEntry $E).getName()
     pattern-sanitizers:
       # With something in front of it the name is no longer absolute.
-      - pattern: $DIR + $NAME
+      - exact: true
+        pattern: $DIR + $NAME
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -457,7 +459,8 @@ rules:
               - pattern: $X.replaceAll("<", "&lt;")
           - metavariable-regex: {metavariable: $X, regex: '(?s)^(?!.*&(#0*34|#x22|quot);)'}
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $X.$REPLACE("$QUOTE", ...)
           - metavariable-regex: {metavariable: $REPLACE, regex: '^replace(All)?$'}
           - metavariable-regex: {metavariable: $QUOTE, regex: '^(\\"|'')$'}
@@ -1050,7 +1053,8 @@ rules:
       - pattern: $REQ.getRequestURL()
     pattern-sanitizers:
       # Cleaned: decoded, normalized, without path parameters
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $X.$CLEAN(...)
           - metavariable-regex: {metavariable: $CLEAN, regex: '(?i)^(\w*normali[sz]e\w*|cleanPath|getPathWithinApplication|removeSemicolonContent)$'}
     pattern-sinks:
@@ -1124,11 +1128,14 @@ rules:
       - pattern: $FILE.getOriginalFilename()
       - pattern: $PART.getSubmittedFileName()
     pattern-sanitizers:
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $X.$EXT(...)
           - metavariable-regex: {metavariable: $EXT, regex: '(?i)^(get\w*Extension|extName|getSuffix|size|length)$'}
-      - pattern: $X.substring($X.lastIndexOf(...), ...)
-      - pattern: $X.substring($X.lastIndexOf(...) + 1, ...)
+      - exact: true
+        pattern: $X.substring($X.lastIndexOf(...), ...)
+      - exact: true
+        pattern: $X.substring($X.lastIndexOf(...) + 1, ...)
     pattern-sinks:
       - patterns:
           - pattern: $NAME.contains("$EXT")

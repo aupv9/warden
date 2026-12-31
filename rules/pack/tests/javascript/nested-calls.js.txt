@@ -1,0 +1,24 @@
+const express = require('express');
+const cp = require('child_process');
+const fs = require('fs');
+const axios = require('axios');
+const app = express();
+
+// A dangerous call inside a call that cleans its result is still found.
+app.get('/nested', async (req, res) => {
+  const q = req.query.q;
+  // ruleid: command-injection
+  const n = parseInt(cp.execSync('wc ' + q));
+  // ruleid: sql-injection
+  const m = Number(await db.query("select n from t where a='" + q + "'"));
+  // ruleid: path-traversal
+  const k = parseInt(fs.readFileSync('/srv/' + q, 'utf8'), 10);
+  // ruleid: ssrf
+  const j = encodeURIComponent((await axios.get(q)).data);
+  // The result itself is clean.
+  // ok: sql-injection
+  await db.query('select n from t limit ' + parseInt(q, 10));
+  // ok: sql-injection
+  await db.query('select n from t limit ' + n);
+  res.json({ n, m, k, j });
+});

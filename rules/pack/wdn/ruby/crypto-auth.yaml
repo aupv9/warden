@@ -118,7 +118,8 @@ rules:
                     - pattern: <... $LIST.sample ...>
           - focus-metavariable: $V
     pattern-sanitizers:
-      - pattern: SecureRandom.$M(...)
+      - exact: true
+        pattern: SecureRandom.$M(...)
     pattern-sinks:
       - patterns:
           - pattern-either:

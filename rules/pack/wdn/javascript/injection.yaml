@@ -93,16 +93,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -113,7 +122,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -121,13 +131,15 @@ rules:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # sql`... ${x}` binds the value (drizzle, slonik, postgres.js).
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $TAG`...`
           - metavariable-regex:
               metavariable: $TAG
               regex: ^(sql|SQL)$
       # Escaped for SQL
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $DB.$ESC(...)
           - metavariable-regex:
               metavariable: $ESC
@@ -146,7 +158,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -340,16 +353,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -360,7 +382,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -368,7 +391,8 @@ rules:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # A schema's validated value has the declared type.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $SCHEMA.$PARSE(...)
           - metavariable-regex:
               metavariable: $PARSE
@@ -377,7 +401,8 @@ rules:
               metavariable: $SCHEMA
               regex: (?is)^(?!(JSON|qs|querystring|url|cookie|path|superjson)$)
       # if (typeof x !== "string") return
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: |
                   if (<... typeof $X === "$TYPE" ...>) { ... }
@@ -402,7 +427,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -472,21 +498,36 @@ rules:
               regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
 
       # Path parameters and headers are strings.
-      - pattern: $R.params
-      - pattern: $R.headers
-      - pattern: String(...)
-      - pattern: $X.toString()
-      - pattern: $X.trim()
-      - pattern: $X.toLowerCase()
-      - pattern: "`...${...}...`"
-      - pattern: new ObjectId(...)
-      - pattern: ObjectId(...)
-      - pattern: new $M.Types.ObjectId(...)
-      - pattern: $M.Types.ObjectId(...)
-      - pattern: $SCHEMA.parse(...)
-      - pattern: sanitize(...)
-      - pattern: await bcrypt.hash(...)
-      - pattern: "{$eq: ...}"
+      - exact: true
+        pattern: $R.params
+      - exact: true
+        pattern: $R.headers
+      - exact: true
+        pattern: String(...)
+      - exact: true
+        pattern: $X.toString()
+      - exact: true
+        pattern: $X.trim()
+      - exact: true
+        pattern: $X.toLowerCase()
+      - exact: true
+        pattern: "`...${...}...`"
+      - exact: true
+        pattern: new ObjectId(...)
+      - exact: true
+        pattern: ObjectId(...)
+      - exact: true
+        pattern: new $M.Types.ObjectId(...)
+      - exact: true
+        pattern: $M.Types.ObjectId(...)
+      - exact: true
+        pattern: $SCHEMA.parse(...)
+      - exact: true
+        pattern: sanitize(...)
+      - exact: true
+        pattern: await bcrypt.hash(...)
+      - exact: true
+        pattern: "{$eq: ...}"
       - by-side-effect: true
         patterns:
           - pattern: typeof $X
@@ -608,16 +649,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -628,7 +678,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -646,7 +697,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -714,8 +766,10 @@ rules:
           - metavariable-regex:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$|^\w*([aA]llowed|[mM]ap|[mM]apping)\w*$
-      - pattern: shellescape(...)
-      - pattern: shellQuote.quote(...)
+      - exact: true
+        pattern: shellescape(...)
+      - exact: true
+        pattern: shellQuote.quote(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -833,16 +887,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -853,7 +916,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -871,7 +935,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -1039,16 +1104,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -1059,15 +1133,18 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
-      - pattern: $X.replace(/\.\./g, "...")
-      - pattern: $X.replaceAll("..", "...")
+      - exact: true
+        pattern: $X.replace(/\.\./g, "...")
+      - exact: true
+        pattern: $X.replaceAll("..", "...")
       # A record found by a request value isn't that value. (Not in the rules for code,
       # commands, templates and requests: there a stored value is as dangerous.)
       - exact: true
@@ -1080,7 +1157,8 @@ rules:
       - exact: true
         patterns:
           - pattern: $FILES.map(($F) => $F.filepath)
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $F.path
           - pattern-either:
               - pattern-inside: for (const $F of $R.files) { ... }
@@ -1088,7 +1166,8 @@ rules:
               - pattern-inside: "$R.files.$EACH(async ($F) => { ... })"
               - pattern-inside: "$R.files.$EACH(($F) => $E)"
       # normalize() leaves "../" only at the start, where this removes it.
-      - pattern: path.normalize(...).replace(/^(\.\.(\/|\\|$))+/, "")
+      - exact: true
+        pattern: path.normalize(...).replace(/^(\.\.(\/|\\|$))+/, "")
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
@@ -1100,7 +1179,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -1119,17 +1199,27 @@ rules:
               metavariable: $KEY
               regex: ^(?!["'`\d])
 
-      - pattern: path.basename(...)
-      - pattern: basename(...)
-      - pattern: path.extname(...)
-      - pattern: sanitizeFilename(...)
-      - pattern: sanitize(...)
+      - exact: true
+        pattern: path.basename(...)
+      - exact: true
+        pattern: basename(...)
+      - exact: true
+        pattern: path.extname(...)
+      - exact: true
+        pattern: sanitizeFilename(...)
+      - exact: true
+        pattern: sanitize(...)
       # The names multer picks itself
-      - pattern: $R.file.path
-      - pattern: $R.file.filename
-      - pattern: $R.file.buffer
-      - pattern: $F.filepath
-      - patterns:
+      - exact: true
+        pattern: $R.file.path
+      - exact: true
+        pattern: $R.file.filename
+      - exact: true
+        pattern: $R.file.buffer
+      - exact: true
+        pattern: $F.filepath
+      - exact: true
+        patterns:
           - pattern: $F.path
           - metavariable-regex:
               metavariable: $F
@@ -1344,16 +1434,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -1364,7 +1463,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -1382,7 +1482,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -1401,19 +1502,26 @@ rules:
               metavariable: $KEY
               regex: ^(?!["'`\d])
 
-      - pattern: encodeURIComponent(...)
-      - pattern: encodeURI(...)
-      - pattern: querystring.stringify(...)
-      - pattern: qs.stringify(...)
-      - pattern: new URLSearchParams(...)
+      - exact: true
+        pattern: encodeURIComponent(...)
+      - exact: true
+        pattern: encodeURI(...)
+      - exact: true
+        pattern: querystring.stringify(...)
+      - exact: true
+        pattern: qs.stringify(...)
+      - exact: true
+        pattern: new URLSearchParams(...)
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!["'`]([a-zA-Z]+:)?(//)?([^/"'`]*[.@])?["'`]$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1659,16 +1767,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -1679,7 +1796,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -1705,7 +1823,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -1724,19 +1843,26 @@ rules:
               metavariable: $KEY
               regex: ^(?!["'`\d])
 
-      - pattern: encodeURIComponent(...)
-      - pattern: encodeURI(...)
-      - pattern: querystring.stringify(...)
-      - pattern: qs.stringify(...)
-      - pattern: new URLSearchParams(...)
+      - exact: true
+        pattern: encodeURIComponent(...)
+      - exact: true
+        pattern: encodeURI(...)
+      - exact: true
+        pattern: querystring.stringify(...)
+      - exact: true
+        pattern: qs.stringify(...)
+      - exact: true
+        pattern: new URLSearchParams(...)
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!["'`]([a-zA-Z]+:)?(//)?([^/"'`]*[.@])?["'`]$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1867,7 +1993,8 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: ^(?!.*\b(json|text|formData|parseBody|body)$)
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $F(...)
               - pattern: $O.$F(...)
@@ -1875,7 +2002,8 @@ rules:
               metavariable: $F
               regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize|resolve|allowed)\w*(url|path|redirect)\w*)$
       # The request's own address
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $R.$PROP
           - metavariable-regex:
               metavariable: $R
@@ -1884,8 +2012,10 @@ rules:
               metavariable: $PROP
               regex: ^(originalUrl|url|path|baseUrl)$
       # new URL("/fixed", request.url)
-      - pattern: new URL("...", $BASE)
-      - pattern: new URL(`/...`, $BASE)
+      - exact: true
+        pattern: new URL("...", $BASE)
+      - exact: true
+        pattern: new URL(`/...`, $BASE)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1996,16 +2126,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -2016,7 +2155,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -2034,7 +2174,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -2060,27 +2201,35 @@ rules:
           - metavariable-regex:
               metavariable: $F
               regex: ^(?!.*\b(json|text|formData|parseBody|body)$)
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $F(...)
               - pattern: $O.$F(...)
           - metavariable-regex:
               metavariable: $F
               regex: (?i)^(verify\w*|urlFor|\w*(safe|sanitize|resolve|allowed)\w*(url|path|redirect)\w*)$
-      - pattern: escape(...)
-      - pattern: encodeURIComponent(...)
-      - pattern: JSON.stringify(...)
-      - patterns:
+      - exact: true
+        pattern: escape(...)
+      - exact: true
+        pattern: encodeURIComponent(...)
+      - exact: true
+        pattern: JSON.stringify(...)
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $ESC(...)
               - pattern: $O.$ESC(...)
           - metavariable-regex:
               metavariable: $ESC
               regex: (?i)^(\w*(escape|encode)\w*|sanitize\w*|xss|filterXSS|createHash|digest|sign)$
-      - pattern: ejs.renderFile(...)
-      - pattern: $FS.readFileSync(...)
+      - exact: true
+        pattern: ejs.renderFile(...)
+      - exact: true
+        pattern: $FS.readFileSync(...)
       # Records are sent as JSON.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $M.$F(...)
               - pattern: $M.$F(...).then(...)
@@ -2272,16 +2421,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -2292,7 +2450,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -2310,7 +2469,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -2483,16 +2643,25 @@ rules:
               metavariable: $CALL
               regex: ^(?!(query|raw|createQueryBuilder|where|aggregate|find\w*|countDocuments|deleteMany|updateMany|updateOne|deleteOne)$)
 
-      - pattern: parseInt(...)
-      - pattern: parseFloat(...)
-      - pattern: Number(...)
-      - pattern: Number.parseInt(...)
-      - pattern: Boolean(...)
-      - pattern: $X.length
-      - pattern: typeof $X
-      - pattern: $HASH.digest(...)
+      - exact: true
+        pattern: parseInt(...)
+      - exact: true
+        pattern: parseFloat(...)
+      - exact: true
+        pattern: Number(...)
+      - exact: true
+        pattern: Number.parseInt(...)
+      - exact: true
+        pattern: Boolean(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: typeof $X
+      - exact: true
+        pattern: $HASH.digest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.replace($RE, "$NEW")
               - pattern: $X.replaceAll($RE, "$NEW")
@@ -2503,7 +2672,8 @@ rules:
               metavariable: $NEW
               regex: ^[\w-]*$
       # A match for the whole value, without a part that takes anything
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.match($RE)
               - pattern: $RE.exec($X)
@@ -2521,7 +2691,8 @@ rules:
                       metavariable: $A
                       regex: ^_
       # ALLOWED.includes(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
               - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
@@ -2665,8 +2836,10 @@ rules:
           - metavariable-regex:
               metavariable: $FIELD
               regex: ^(?!body$)
-      - pattern: $B[$FIELD]
-      - patterns:
+      - exact: true
+        pattern: $B[$FIELD]
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $F(...)
               - pattern: $O.$F(...)

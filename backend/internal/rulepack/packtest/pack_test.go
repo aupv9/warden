@@ -30,7 +30,9 @@ type rule struct {
 	Severity  string   `yaml:"severity"`
 	Message   string   `yaml:"message"`
 	Sources   []any    `yaml:"pattern-sources"`
-	Metadata  struct {
+	// Sanitizers holds each entry's own keys, such as "exact".
+	Sanitizers []map[string]any `yaml:"pattern-sanitizers"`
+	Metadata   struct {
 		Category         string   `yaml:"category"`
 		CWE              []string `yaml:"cwe"`
 		OWASP            []string `yaml:"owasp"`
@@ -164,6 +166,21 @@ func TestSharedSources(t *testing.T) {
 			}
 			if shared*3 > max(len(sa), len(sb))*2 && !reflect.DeepEqual(sa, sb) {
 				t.Errorf("%s and %s share most of their pattern-sources but not all", a, b)
+			}
+		}
+	}
+}
+
+// Opengrep doesn't look for sinks inside an expression that a sanitizer matches, unless the
+// sanitizer is exact: int(...) alone would hide int(db.execute("..." + x)). So each one says
+// what it is. "exact: false" is for a name taken from a path object, which opens no file.
+func TestSanitizersSayWhatTheyHide(t *testing.T) {
+	for key, r := range loadPack(t) {
+		for i, s := range r.Sanitizers {
+			_, exact := s["exact"]
+			_, side := s["by-side-effect"]
+			if !exact && !side {
+				t.Errorf("%s: sanitizer %d has neither exact nor by-side-effect", key, i+1)
 			}
 		}
 	}

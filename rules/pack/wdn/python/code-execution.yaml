@@ -1,0 +1,2377 @@
+# Taint rules like those of injection.yaml, whose header explains the repeated list of sources.
+rules:
+  - id: command-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request data becomes part of a shell command, so a caller can run their own commands on the server. Call
+      subprocess.run with a list of arguments, a fixed program and no shell=True, and accept only values from a
+      fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $OBJ
+              regex: ^(((flask|quart|bottle|cherrypy|self)\.)?request|websocket|web\.ctx|update\.(effective_)?message|st|streamlit|(self\.)?\w*[fF]orm\.(?!(fields|errors|instance|cleaned_data)$)\w+)$
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(path_args|path_kwargs|cleaned_data|validated_data)$
+      - patterns:
+          - pattern: $CALLEE(...)
+          - metavariable-regex:
+              metavariable: $CALLEE
+              regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern-inside: |
+              async for $MESSAGE in $SOCKET: ...
+          - pattern: $MESSAGE
+          - metavariable-regex:
+              metavariable: $SOCKET
+              regex: (?i)^(self\.)?\w*(ws|websocket|socket)$
+      - patterns:
+          - pattern-inside: |
+              class $CLASS(..., $BASE, ...): ...
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(\w+\.)*\w*(MethodView|MethodResource|Resource|View|ViewSet|Mixin|Handler|Endpoint)$
+          - pattern-either:
+              - patterns:
+                  - pattern: $SELF.$ATTR
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(path|headers|rfile)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            class $CLASS(..., $OTHER, ...): ...
+                        - metavariable-regex:
+                            metavariable: $OTHER
+                            regex: ^(?!.*(HTTP|Stream|Datagram)RequestHandler$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KWARGS["$KEY"]
+                      - pattern: $KWARGS.$GET("$KEY", ...)
+                  - metavariable-regex:
+                      metavariable: $KWARGS
+                      regex: ^(self\.)?kwargs$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: $KWARGS["$KEY"]
+                            - pattern: $KWARGS.$GET("$KEY", ...)
+                        - metavariable-regex:
+                            metavariable: $KEY
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+              - patterns:
+                  - pattern-inside: |
+                      def $METHOD(..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(get|post|put|patch|delete)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $METHOD(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^(self|request|req|resp|response|format|\W.*)$|^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+                  - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $ENVIRON["$KEY"]
+              - pattern: $ENVIRON.$GET("$KEY", ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(PATH_INFO|RAW_URI|REQUEST_URI|QUERY_STRING|wsgi\.input|HTTP_(X_\w+|REFERER|USER_AGENT|COOKIE|ACCEPT\w*|AUTHORIZATION|ORIGIN))$
+      - patterns:
+          - pattern: $PARSER.$PARSE_ARGS(...)
+          - pattern-inside: |
+              $PARSER = $R.RequestParser(...)
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $P, ...): ...
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          @$DECORATOR(...)
+                          def $FUNC(...): ...
+                      - pattern-inside: |
+                          @$DECORATOR
+                          def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $DECORATOR
+                      regex: ^(((?!\w*mock)\w+\.)+(get|post|put|delete|route|api_route|websocket|websocket_route|view|patch)|get|post|put|delete|route|api_route|websocket|websocket_route|view|(\w+\.)*(tool|use_args|use_kwargs|use_arguments|arguments|expose|on_message|message_handler|message)|\w*(socketio|sio)\.(on|event))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE($FUNC, ...)
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE(..., $KEYWORD=$FUNC, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(request, ..., $P, ...): ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(...): ...
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^_
+                  - pattern-not-inside: |
+                      import pytest
+                      ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(self|cls|request|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)[A-Za-z_]\w*$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(((typing\.|t\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\[\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\d?|uuid\.UUID|(Non|Positive|Negative)\w*(Int|Float)|con(int|float)|StrictInt|IPv\w+|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b|(\w+\.)*((Async)?Session|HTTPConnection|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\w*|User|\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))$|Annotated\[.*\b(Depends|Security)\()
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P = $DEPENDS(...), ...): ...
+                - metavariable-regex:
+                    metavariable: $DEPENDS
+                    regex: ^(\w+\.)*(Depends|Security)$
+          - pattern-not-inside: |
+              @$APP.$VERB("=~/<int:/", ...)
+              def $FUNC(...): ...
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.append($X)
+        from: $X
+        to: $L
+      - pattern: $L.extend($X)
+        from: $X
+        to: $L
+      - pattern: $L.insert($I, $X)
+        from: $X
+        to: $L
+      - pattern: $D.setdefault($K, $X)
+        from: $X
+        to: $D
+      - pattern: $B.write($X)
+        from: $X
+        to: $B
+    pattern-sanitizers:
+      # What a query, a service or a serializer returns for a request value isn't that
+      # value. (Never list the receiver of a sink here: Opengrep doesn't look for sinks
+      # in the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $SERVICE.objects.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $CALL
+                      regex: ^(?!(raw|extra)$)
+              - pattern: get_object_or_404(...)
+              - pattern: $Q.filter_by(...)
+              - pattern: $Q.get_or_404(...)
+              - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
+      - exact: true
+        pattern: int(...)
+      - exact: true
+        pattern: float(...)
+      - exact: true
+        pattern: bool(...)
+      - exact: true
+        pattern: len(...)
+      - exact: true
+        pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
+      - exact: true
+        pattern: uuid.UUID(...)
+      - exact: true
+        pattern: UUID(...)
+      - exact: true
+        pattern: shlex.quote(...)
+      - exact: true
+        pattern: pipes.quote(...)
+      - exact: true
+        pattern: shlex.join(...)
+      - pattern: shlex.split(...)
+        exact: true
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X in $ALLOWED
+                      - pattern: $X not in $ALLOWED
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: re.fullmatch(..., $X)
+              - pattern: re.match("=~/(\\$|\\\\Z)$/", $X)
+              - pattern: $RE.fullmatch($X)
+              - pattern: $X.isalnum()
+              - pattern: $X.isdigit()
+              - pattern: $X.isnumeric()
+              - pattern: $X.isdecimal()
+              - pattern: $X.isidentifier()
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RE.match($X)
+                      - pattern: $RE.search($X)
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>:
+                    ...
+                  else:
+                    ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>:
+                            ...
+                          else:
+                            ...
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - pattern: $X
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED[$KEY]
+              - pattern: $ALLOWED.get(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $CALLEE($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b((os\.)?(system|popen|popen[234]|startfile|execl|execle|execlp|execlpe|execv|execve|execvp|execvpe|posix_spawnp?)|((subprocess|commands)\.)?(getoutput|getstatusoutput)|(asyncio\.)?create_subprocess_(shell|exec)|(pty|pexpect)\.spawn|(pexpect|invoke|fabric\.api|envoy|delegator)\.(run|sudo|local)|([\w.]+\.)?PopenSpawn)\b$
+              - patterns:
+                  - pattern: $CALLEE($FIRST, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b(\w[\w.()]*\.(subprocess_shell|subprocess_exec|spawn(l|le|lp|lpe|v|ve|vp|vpe)))\b$
+              - patterns:
+                  - pattern-either:
+                      - pattern: subprocess.$RUN($X, ...)
+                      - pattern: subprocess.$RUN(..., args=$X, ...)
+                  - pattern-inside: subprocess.$RUN(..., shell=True, ...)
+              - pattern: subprocess.$RUN([$X, ...], ...)
+              # A command line for a shell, whoever runs it: ["docker", "exec", name, "sh", "-c", x]
+              - patterns:
+                  - pattern-either:
+                      - patterns:
+                          - pattern: '[..., "$SHELL", ..., "$OPTION", $X, ...]'
+                          # Opengrep can't search a file's text for a string, but for this.
+                          - pattern-either:
+                              - pattern-inside: |
+                                  import subprocess
+                                  ...
+                              - pattern-inside: |
+                                  from subprocess import $NAME
+                                  ...
+                      - patterns:
+                          - pattern: $CALLEE(..., "$SHELL", "$OPTION", $X, ...)
+                          - metavariable-regex:
+                              metavariable: $CALLEE
+                              regex: ^\b(asyncio\.create_subprocess_exec|os\.(exec|spawn|posix_spawn)\w+|sh\.\w+)\b$
+                  - metavariable-regex:
+                      metavariable: $SHELL
+                      regex: ^(/(usr/)?(local/)?bin/)?\b((ba|z|da|k|a)?sh|cmd|powershell|pwsh)\b(\.exe)?$
+                  - metavariable-regex:
+                      metavariable: $OPTION
+                      regex: ^(-[a-z]*c|/[cCkK]|-(C|Command|command|EncodedCommand))$
+              - patterns:
+                  - pattern: $CALLEE("-c", $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b(sh\.(ba|z|da)?sh)\b$
+              - pattern: $SSH.exec_command($X, ...)
+              # fabric, asyncssh
+              - patterns:
+                  - pattern: $CONNECTION.$RUN($X, ...)
+                  - metavariable-regex:
+                      metavariable: $RUN
+                      regex: ^\b(run|sudo|local|create_process)\b$
+                  - pattern-either:
+                      - pattern-inside: |
+                          $CONNECTION = $CONNECT(...)
+                          ...
+                      - pattern-inside: |
+                          with $CONNECT(...) as $CONNECTION: ...
+                      - pattern-inside: |
+                          async with $CONNECT(...) as $CONNECTION: ...
+                  - metavariable-regex:
+                      metavariable: $CONNECT
+                      regex: ^\b((fabric\.)?Connection|asyncssh\.connect)\b$
+          - focus-metavariable: $X
+
+  - id: argument-injection
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Request data is a separate argument of a program that has options to run commands or to read and write
+      files, so a value that starts with "-" is taken as an option (git clone --upload-pack=..., curl -o
+      ..., tar --checkpoint-action=...). Put "--" before the values, refuse those that start with "-", or
+      accept only values from a fixed list.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-88: Improper Neutralization of Argument Delimiters in a Command ('Argument Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.3"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $OBJ
+              regex: ^(((flask|quart|bottle|cherrypy|self)\.)?request|websocket|web\.ctx|update\.(effective_)?message|st|streamlit|(self\.)?\w*[fF]orm\.(?!(fields|errors|instance|cleaned_data)$)\w+)$
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(path_args|path_kwargs|cleaned_data|validated_data)$
+      - patterns:
+          - pattern: $CALLEE(...)
+          - metavariable-regex:
+              metavariable: $CALLEE
+              regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern-inside: |
+              async for $MESSAGE in $SOCKET: ...
+          - pattern: $MESSAGE
+          - metavariable-regex:
+              metavariable: $SOCKET
+              regex: (?i)^(self\.)?\w*(ws|websocket|socket)$
+      - patterns:
+          - pattern-inside: |
+              class $CLASS(..., $BASE, ...): ...
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(\w+\.)*\w*(MethodView|MethodResource|Resource|View|ViewSet|Mixin|Handler|Endpoint)$
+          - pattern-either:
+              - patterns:
+                  - pattern: $SELF.$ATTR
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(path|headers|rfile)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            class $CLASS(..., $OTHER, ...): ...
+                        - metavariable-regex:
+                            metavariable: $OTHER
+                            regex: ^(?!.*(HTTP|Stream|Datagram)RequestHandler$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KWARGS["$KEY"]
+                      - pattern: $KWARGS.$GET("$KEY", ...)
+                  - metavariable-regex:
+                      metavariable: $KWARGS
+                      regex: ^(self\.)?kwargs$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: $KWARGS["$KEY"]
+                            - pattern: $KWARGS.$GET("$KEY", ...)
+                        - metavariable-regex:
+                            metavariable: $KEY
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+              - patterns:
+                  - pattern-inside: |
+                      def $METHOD(..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(get|post|put|patch|delete)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $METHOD(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^(self|request|req|resp|response|format|\W.*)$|^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+                  - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $ENVIRON["$KEY"]
+              - pattern: $ENVIRON.$GET("$KEY", ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(PATH_INFO|RAW_URI|REQUEST_URI|QUERY_STRING|wsgi\.input|HTTP_(X_\w+|REFERER|USER_AGENT|COOKIE|ACCEPT\w*|AUTHORIZATION|ORIGIN))$
+      - patterns:
+          - pattern: $PARSER.$PARSE_ARGS(...)
+          - pattern-inside: |
+              $PARSER = $R.RequestParser(...)
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $P, ...): ...
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          @$DECORATOR(...)
+                          def $FUNC(...): ...
+                      - pattern-inside: |
+                          @$DECORATOR
+                          def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $DECORATOR
+                      regex: ^(((?!\w*mock)\w+\.)+(get|post|put|delete|route|api_route|websocket|websocket_route|view|patch)|get|post|put|delete|route|api_route|websocket|websocket_route|view|(\w+\.)*(tool|use_args|use_kwargs|use_arguments|arguments|expose|on_message|message_handler|message)|\w*(socketio|sio)\.(on|event))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE($FUNC, ...)
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE(..., $KEYWORD=$FUNC, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(request, ..., $P, ...): ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(...): ...
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^_
+                  - pattern-not-inside: |
+                      import pytest
+                      ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(self|cls|request|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)[A-Za-z_]\w*$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(((typing\.|t\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\[\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\d?|uuid\.UUID|(Non|Positive|Negative)\w*(Int|Float)|con(int|float)|StrictInt|IPv\w+|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b|(\w+\.)*((Async)?Session|HTTPConnection|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\w*|User|\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))$|Annotated\[.*\b(Depends|Security)\()
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P = $DEPENDS(...), ...): ...
+                - metavariable-regex:
+                    metavariable: $DEPENDS
+                    regex: ^(\w+\.)*(Depends|Security)$
+          - pattern-not-inside: |
+              @$APP.$VERB("=~/<int:/", ...)
+              def $FUNC(...): ...
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.append($X)
+        from: $X
+        to: $L
+      - pattern: $L.extend($X)
+        from: $X
+        to: $L
+      - pattern: $L.insert($I, $X)
+        from: $X
+        to: $L
+      - pattern: $D.setdefault($K, $X)
+        from: $X
+        to: $D
+      - pattern: $B.write($X)
+        from: $X
+        to: $B
+    pattern-sanitizers:
+      # What a query, a service or a serializer returns for a request value isn't that
+      # value. (Never list the receiver of a sink here: Opengrep doesn't look for sinks
+      # in the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $SERVICE.objects.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $CALL
+                      regex: ^(?!(raw|extra)$)
+              - pattern: get_object_or_404(...)
+              - pattern: $Q.filter_by(...)
+              - pattern: $Q.get_or_404(...)
+              - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
+      - exact: true
+        pattern: int(...)
+      - exact: true
+        pattern: float(...)
+      - exact: true
+        pattern: bool(...)
+      - exact: true
+        pattern: len(...)
+      - exact: true
+        pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
+      - exact: true
+        pattern: uuid.UUID(...)
+      - exact: true
+        pattern: UUID(...)
+      - exact: true
+        pattern: os.path.abspath(...)
+      - exact: true
+        pattern: os.path.realpath(...)
+      - exact: true
+        pattern: os.path.join($DIR, $NAME, ...)
+      - exact: true
+        pattern: $PATH.resolve()
+      - exact: true
+        pattern: urllib.parse.urlparse(...)
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X in $ALLOWED
+                      - pattern: $X not in $ALLOWED
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: re.fullmatch(..., $X)
+              - pattern: re.match("=~/(\\$|\\\\Z)$/", $X)
+              - pattern: $RE.fullmatch($X)
+              - pattern: $X.isalnum()
+              - pattern: $X.isdigit()
+              - pattern: $X.isnumeric()
+              - pattern: $X.isdecimal()
+              - pattern: $X.isidentifier()
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RE.match($X)
+                      - pattern: $RE.search($X)
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>:
+                    ...
+                  else:
+                    ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>:
+                            ...
+                          else:
+                            ...
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - pattern: $X
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED[$KEY]
+              - pattern: $ALLOWED.get(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+      # A test for a leading "-", or a check of its own
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.startswith(...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CHECK($X, ...)
+                      - pattern: $M.$CHECK($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^_*(is|check|validate|verify|ensure|assert)_*\w+$
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if <... $X.startswith(...) ...>: ...
+              - pattern-inside: |
+                  if <... $X.startswith(...) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.startswith(...) ...>:
+                    ...
+                  else:
+                    ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $CHECK($X, ...) ...>: ...
+                      - pattern-inside: |
+                          if <... $CHECK($X, ...) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $CHECK($X, ...) ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $M.$CHECK($X, ...) ...>: ...
+                      - pattern-inside: |
+                          if <... $M.$CHECK($X, ...) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $M.$CHECK($X, ...) ...>:
+                            ...
+                          else:
+                            ...
+                  - metavariable-regex:
+                      metavariable: $CHECK
+                      regex: (?i)^_*(is|check|validate|verify|ensure|assert)_*\w+$
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - patterns:
+                          - pattern: '["$PROGRAM", ..., $X, ...]'
+                          # Opengrep can't search a file's text for a string, but for this.
+                          - pattern-either:
+                              - pattern-inside: |
+                                  import subprocess
+                                  ...
+                              - pattern-inside: |
+                                  from subprocess import $NAME
+                                  ...
+                      - pattern: asyncio.create_subprocess_exec("$PROGRAM", ..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $PROGRAM
+                      regex: ^(/(usr/)?(local/)?bin/)?\b(git|hg|svn|ssh|scp|sftp|rsync|curl|wget|tar|zip|unzip|7z|find|awk|sed|xargs|env|nmap|tcpdump|psql|mysql|mysqldump|pg_dump|convert|magick|man|less|vim?|python3?|perl|node|php|docker|kubectl|helm|ansible|ansible-playbook|terraform|yt-dlp|youtube-dl|chromium|google-chrome|wkhtmltopdf|pandoc|pip3?|npm|npx|sendmail|openssl|gpg|java|make|sudo)\b$
+                  - pattern-not: '["$PROGRAM", ..., "--", ..., $X, ...]'
+                  - pattern-not: asyncio.create_subprocess_exec("$PROGRAM", ..., "--", ..., $X, ...)
+                  # The value of the option before it
+                  - pattern-not: '[..., "=~/^-(?!(q|v|f|r|R|rf|l|la|s|S|L|k|y|-fail|-silent|-location|-quiet|-bare|-mirror|-recursive|-force|-verbose|-no-\S+|-\S+=.*)$)/", $X, ...]'
+                  - pattern-not: asyncio.create_subprocess_exec(..., "=~/^-(?!(q|v|f|r|R|rf|l|la|s|S|L|k|y|-fail|-silent|-location|-quiet|-bare|-mirror|-recursive|-force|-verbose|-no-\S+|-\S+=.*)$)/", $X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $COMMAND.append($X)
+                      - pattern: $COMMAND.extend([..., $X, ...])
+                      - pattern: '$COMMAND += [..., $X, ...]'
+                  - pattern-inside: |
+                      $COMMAND = ["$PROGRAM", ...]
+                      ...
+                  - pattern-either:
+                      - pattern-inside: |
+                          import subprocess
+                          ...
+                      - pattern-inside: |
+                          from subprocess import $NAME
+                          ...
+                  - metavariable-regex:
+                      metavariable: $PROGRAM
+                      regex: ^(/(usr/)?(local/)?bin/)?\b(git|hg|svn|ssh|scp|sftp|rsync|curl|wget|tar|zip|unzip|7z|find|awk|sed|xargs|env|nmap|tcpdump|psql|mysql|mysqldump|pg_dump|convert|magick|man|less|vim?|python3?|perl|node|php|docker|kubectl|helm|ansible|ansible-playbook|terraform|yt-dlp|youtube-dl|chromium|google-chrome|wkhtmltopdf|pandoc|pip3?|npm|npx|sendmail|openssl|gpg|java|make|sudo)\b$
+                  - pattern-not: '$COMMAND.extend([..., "=~/^-(?!(q|v|f|r|R|rf|l|la|s|S|L|k|y|-fail|-silent|-location|-quiet|-bare|-mirror|-recursive|-force|-verbose|-no-\S+|-\S+=.*)$)/", $X, ...])'
+                  - pattern-not: '$COMMAND += [..., "=~/^-(?!(q|v|f|r|R|rf|l|la|s|S|L|k|y|-fail|-silent|-location|-quiet|-bare|-mirror|-recursive|-force|-verbose|-no-\S+|-\S+=.*)$)/", $X, ...]'
+                  - pattern-not: '$COMMAND += [..., "--", ..., $X, ...]'
+                  - pattern-not-inside: |
+                      $COMMAND.append("=~/^-(?!(q|v|f|r|R|rf|l|la|s|S|L|k|y|-fail|-silent|-location|-quiet|-bare|-mirror|-recursive|-force|-verbose|-no-\S+|-\S+=.*)$)/")
+                      $COMMAND.append($X)
+                  - pattern-not-inside: |
+                      $COMMAND.append("--")
+                      ...
+              - pattern: $REPOSITORY.git.$COMMAND(..., $X, ...)
+              - pattern: subprocess.$RUN(shlex.split($X), ...)
+              - pattern: subprocess.$RUN($X.split(...), ...)
+              - pattern: subprocess.$RUN($COMMAND + $X.split(...), ...)
+          - focus-metavariable: $X
+          # Not "--name=" + x and the like: a constant start can't become an option.
+          - metavariable-regex:
+              metavariable: $X
+              regex: ^(?![fFrRbBuU]*["'][^{"'])
+
+  - id: code-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request data is evaluated as Python code, which gives a caller code execution on the server. Don't
+      evaluate request data: parse it with json.loads or ast.literal_eval, or map it to a fixed set of
+      operations.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://owasp.org/www-community/attacks/Code_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $OBJ
+              regex: ^(((flask|quart|bottle|cherrypy|self)\.)?request|websocket|web\.ctx|update\.(effective_)?message|st|streamlit|(self\.)?\w*[fF]orm\.(?!(fields|errors|instance|cleaned_data)$)\w+)$
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(path_args|path_kwargs|cleaned_data|validated_data)$
+      - patterns:
+          - pattern: $CALLEE(...)
+          - metavariable-regex:
+              metavariable: $CALLEE
+              regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern-inside: |
+              async for $MESSAGE in $SOCKET: ...
+          - pattern: $MESSAGE
+          - metavariable-regex:
+              metavariable: $SOCKET
+              regex: (?i)^(self\.)?\w*(ws|websocket|socket)$
+      - patterns:
+          - pattern-inside: |
+              class $CLASS(..., $BASE, ...): ...
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(\w+\.)*\w*(MethodView|MethodResource|Resource|View|ViewSet|Mixin|Handler|Endpoint)$
+          - pattern-either:
+              - patterns:
+                  - pattern: $SELF.$ATTR
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(path|headers|rfile)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            class $CLASS(..., $OTHER, ...): ...
+                        - metavariable-regex:
+                            metavariable: $OTHER
+                            regex: ^(?!.*(HTTP|Stream|Datagram)RequestHandler$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KWARGS["$KEY"]
+                      - pattern: $KWARGS.$GET("$KEY", ...)
+                  - metavariable-regex:
+                      metavariable: $KWARGS
+                      regex: ^(self\.)?kwargs$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: $KWARGS["$KEY"]
+                            - pattern: $KWARGS.$GET("$KEY", ...)
+                        - metavariable-regex:
+                            metavariable: $KEY
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+              - patterns:
+                  - pattern-inside: |
+                      def $METHOD(..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(get|post|put|patch|delete)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $METHOD(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^(self|request|req|resp|response|format|\W.*)$|^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+                  - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $ENVIRON["$KEY"]
+              - pattern: $ENVIRON.$GET("$KEY", ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(PATH_INFO|RAW_URI|REQUEST_URI|QUERY_STRING|wsgi\.input|HTTP_(X_\w+|REFERER|USER_AGENT|COOKIE|ACCEPT\w*|AUTHORIZATION|ORIGIN))$
+      - patterns:
+          - pattern: $PARSER.$PARSE_ARGS(...)
+          - pattern-inside: |
+              $PARSER = $R.RequestParser(...)
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $P, ...): ...
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          @$DECORATOR(...)
+                          def $FUNC(...): ...
+                      - pattern-inside: |
+                          @$DECORATOR
+                          def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $DECORATOR
+                      regex: ^(((?!\w*mock)\w+\.)+(get|post|put|delete|route|api_route|websocket|websocket_route|view|patch)|get|post|put|delete|route|api_route|websocket|websocket_route|view|(\w+\.)*(tool|use_args|use_kwargs|use_arguments|arguments|expose|on_message|message_handler|message)|\w*(socketio|sio)\.(on|event))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE($FUNC, ...)
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE(..., $KEYWORD=$FUNC, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(request, ..., $P, ...): ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(...): ...
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^_
+                  - pattern-not-inside: |
+                      import pytest
+                      ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(self|cls|request|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)[A-Za-z_]\w*$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(((typing\.|t\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\[\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\d?|uuid\.UUID|(Non|Positive|Negative)\w*(Int|Float)|con(int|float)|StrictInt|IPv\w+|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b|(\w+\.)*((Async)?Session|HTTPConnection|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\w*|User|\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))$|Annotated\[.*\b(Depends|Security)\()
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P = $DEPENDS(...), ...): ...
+                - metavariable-regex:
+                    metavariable: $DEPENDS
+                    regex: ^(\w+\.)*(Depends|Security)$
+          - pattern-not-inside: |
+              @$APP.$VERB("=~/<int:/", ...)
+              def $FUNC(...): ...
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.append($X)
+        from: $X
+        to: $L
+      - pattern: $L.extend($X)
+        from: $X
+        to: $L
+      - pattern: $L.insert($I, $X)
+        from: $X
+        to: $L
+      - pattern: $D.setdefault($K, $X)
+        from: $X
+        to: $D
+      - pattern: $B.write($X)
+        from: $X
+        to: $B
+    pattern-sanitizers:
+      # What a query, a service or a serializer returns for a request value isn't that
+      # value. (Never list the receiver of a sink here: Opengrep doesn't look for sinks
+      # in the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $SERVICE.objects.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $CALL
+                      regex: ^(?!(raw|extra)$)
+              - pattern: get_object_or_404(...)
+              - pattern: $Q.filter_by(...)
+              - pattern: $Q.get_or_404(...)
+              - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
+      - exact: true
+        pattern: int(...)
+      - exact: true
+        pattern: float(...)
+      - exact: true
+        pattern: bool(...)
+      - exact: true
+        pattern: len(...)
+      - exact: true
+        pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
+      - exact: true
+        pattern: uuid.UUID(...)
+      - exact: true
+        pattern: UUID(...)
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X in $ALLOWED
+                      - pattern: $X not in $ALLOWED
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: re.fullmatch(..., $X)
+              - pattern: re.match("=~/(\\$|\\\\Z)$/", $X)
+              - pattern: $RE.fullmatch($X)
+              - pattern: $X.isalnum()
+              - pattern: $X.isdigit()
+              - pattern: $X.isnumeric()
+              - pattern: $X.isdecimal()
+              - pattern: $X.isidentifier()
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RE.match($X)
+                      - pattern: $RE.search($X)
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>:
+                    ...
+                  else:
+                    ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>:
+                            ...
+                          else:
+                            ...
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - pattern: $X
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED[$KEY]
+              - pattern: $ALLOWED.get(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $CALLEE($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b((builtins\.)?(eval|exec|compile|__import__))\b$
+              - patterns:
+                  - pattern: $CALLEE($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b(((importlib|runpy|sympy)\.)?(import_module|run_path|run_module|sympify|parse_expr)|(timeit\.timeit|cProfile\.run|(pandas|pd)\.eval|(numexpr|ne)\.evaluate|(PIL\.)?ImageMath\.(unsafe_)?eval))\b$
+              - patterns:
+                  - pattern: $CALLEE($NAME, $X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b(([\w.]+\.)?(spec_from_file_location|SourceFileLoader))\b$
+              # DataFrame.query and eval run Python: "@pd.io.common.os.system(...)"
+              - patterns:
+                  - pattern: $CALLEE($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b((self\.)?\w*(df|[dD]ata_?[fF]rame|frame)\d*\.(query|eval))\b$
+              - patterns:
+                  - pattern: $DATAFRAME.$FUNCTION($X, ...)
+                  - metavariable-regex:
+                      metavariable: $FUNCTION
+                      regex: ^\b(query|eval)\b$
+                  - pattern-inside: |
+                      $DATAFRAME = pandas.$READ(...)
+                      ...
+              - patterns:
+                  - pattern: $CALLEE($X, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^\b(\w[\w.()]*\.(runsource|runcode|run_cell))\b$
+          - focus-metavariable: $X
+
+  - id: template-injection
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Request data becomes part of a template's source, so a caller can run Python code through it. Keep
+      templates constant and pass request data as variables.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine", "CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.5"
+      license: MIT
+      references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $OBJ
+              regex: ^(((flask|quart|bottle|cherrypy|self)\.)?request|websocket|web\.ctx|update\.(effective_)?message|st|streamlit|(self\.)?\w*[fF]orm\.(?!(fields|errors|instance|cleaned_data)$)\w+)$
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(path_args|path_kwargs|cleaned_data|validated_data)$
+      - patterns:
+          - pattern: $CALLEE(...)
+          - metavariable-regex:
+              metavariable: $CALLEE
+              regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern-inside: |
+              async for $MESSAGE in $SOCKET: ...
+          - pattern: $MESSAGE
+          - metavariable-regex:
+              metavariable: $SOCKET
+              regex: (?i)^(self\.)?\w*(ws|websocket|socket)$
+      - patterns:
+          - pattern-inside: |
+              class $CLASS(..., $BASE, ...): ...
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(\w+\.)*\w*(MethodView|MethodResource|Resource|View|ViewSet|Mixin|Handler|Endpoint)$
+          - pattern-either:
+              - patterns:
+                  - pattern: $SELF.$ATTR
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(path|headers|rfile)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            class $CLASS(..., $OTHER, ...): ...
+                        - metavariable-regex:
+                            metavariable: $OTHER
+                            regex: ^(?!.*(HTTP|Stream|Datagram)RequestHandler$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KWARGS["$KEY"]
+                      - pattern: $KWARGS.$GET("$KEY", ...)
+                  - metavariable-regex:
+                      metavariable: $KWARGS
+                      regex: ^(self\.)?kwargs$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: $KWARGS["$KEY"]
+                            - pattern: $KWARGS.$GET("$KEY", ...)
+                        - metavariable-regex:
+                            metavariable: $KEY
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+              - patterns:
+                  - pattern-inside: |
+                      def $METHOD(..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(get|post|put|patch|delete)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $METHOD(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^(self|request|req|resp|response|format|\W.*)$|^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+                  - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $ENVIRON["$KEY"]
+              - pattern: $ENVIRON.$GET("$KEY", ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(PATH_INFO|RAW_URI|REQUEST_URI|QUERY_STRING|wsgi\.input|HTTP_(X_\w+|REFERER|USER_AGENT|COOKIE|ACCEPT\w*|AUTHORIZATION|ORIGIN))$
+      - patterns:
+          - pattern: $PARSER.$PARSE_ARGS(...)
+          - pattern-inside: |
+              $PARSER = $R.RequestParser(...)
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $P, ...): ...
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          @$DECORATOR(...)
+                          def $FUNC(...): ...
+                      - pattern-inside: |
+                          @$DECORATOR
+                          def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $DECORATOR
+                      regex: ^(((?!\w*mock)\w+\.)+(get|post|put|delete|route|api_route|websocket|websocket_route|view|patch)|get|post|put|delete|route|api_route|websocket|websocket_route|view|(\w+\.)*(tool|use_args|use_kwargs|use_arguments|arguments|expose|on_message|message_handler|message)|\w*(socketio|sio)\.(on|event))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE($FUNC, ...)
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE(..., $KEYWORD=$FUNC, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(request, ..., $P, ...): ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(...): ...
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^_
+                  - pattern-not-inside: |
+                      import pytest
+                      ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(self|cls|request|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)[A-Za-z_]\w*$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(((typing\.|t\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\[\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\d?|uuid\.UUID|(Non|Positive|Negative)\w*(Int|Float)|con(int|float)|StrictInt|IPv\w+|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b|(\w+\.)*((Async)?Session|HTTPConnection|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\w*|User|\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))$|Annotated\[.*\b(Depends|Security)\()
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P = $DEPENDS(...), ...): ...
+                - metavariable-regex:
+                    metavariable: $DEPENDS
+                    regex: ^(\w+\.)*(Depends|Security)$
+          - pattern-not-inside: |
+              @$APP.$VERB("=~/<int:/", ...)
+              def $FUNC(...): ...
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.append($X)
+        from: $X
+        to: $L
+      - pattern: $L.extend($X)
+        from: $X
+        to: $L
+      - pattern: $L.insert($I, $X)
+        from: $X
+        to: $L
+      - pattern: $D.setdefault($K, $X)
+        from: $X
+        to: $D
+      - pattern: $B.write($X)
+        from: $X
+        to: $B
+    pattern-sanitizers:
+      # What a query, a service or a serializer returns for a request value isn't that
+      # value. (Never list the receiver of a sink here: Opengrep doesn't look for sinks
+      # in the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $SERVICE.objects.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $CALL
+                      regex: ^(?!(raw|extra)$)
+              - pattern: get_object_or_404(...)
+              - pattern: $Q.filter_by(...)
+              - pattern: $Q.get_or_404(...)
+              - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
+      - exact: true
+        pattern: int(...)
+      - exact: true
+        pattern: float(...)
+      - exact: true
+        pattern: bool(...)
+      - exact: true
+        pattern: len(...)
+      - exact: true
+        pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
+      - exact: true
+        pattern: uuid.UUID(...)
+      - exact: true
+        pattern: UUID(...)
+      # An allow-list or a full-match test of the value
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X in $ALLOWED
+                      - pattern: $X not in $ALLOWED
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern: re.fullmatch(..., $X)
+              - pattern: re.match("=~/(\\$|\\\\Z)$/", $X)
+              - pattern: $RE.fullmatch($X)
+              - pattern: $X.isalnum()
+              - pattern: $X.isdigit()
+              - pattern: $X.isnumeric()
+              - pattern: $X.isdecimal()
+              - pattern: $X.isidentifier()
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RE.match($X)
+                      - pattern: $RE.search($X)
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - focus-metavariable: $X
+      # The same check as a part of a condition: x != null && check(x)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $X not in $ALLOWED ...>:
+                            ...
+                          else:
+                            ...
+                  # Not f(x).y: an outer match would hide the sanitizer for x.
+                  - metavariable-regex:
+                      metavariable: $X
+                      regex: ^[\w.]+(\[[^\]]*\])*$
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.fullmatch(..., $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... re.match("=~/(\\$|\\\\Z)$/", $X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $RE.fullmatch($X) ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isalnum() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdigit() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isnumeric() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isdecimal() ...>:
+                    ...
+                  else:
+                    ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>: ...
+                  ...
+              - pattern-inside: |
+                  if <... $X.isidentifier() ...>:
+                    ...
+                  else:
+                    ...
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.match($X) ...>:
+                            ...
+                          else:
+                            ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>: ...
+                          ...
+                      - pattern-inside: |
+                          if <... $RE.search($X) ...>:
+                            ...
+                          else:
+                            ...
+                  # A compiled expression that ends in "$": without one, match() accepts any suffix.
+                  - pattern-inside: |
+                      $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
+                      ...
+          - pattern: $X
+
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED[$KEY]
+              - pattern: $ALLOWED.get(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.render_template_string($X, ...)
+              - pattern: render_template_string($X, ...)
+              - pattern: flask.stream_template_string($X, ...)
+              - pattern: quart.render_template_string($X, ...)
+              - pattern: jinja2.Template($X, ...)
+              - pattern: jinja2.Template(source=$X, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $ENV.from_string($X, ...)
+                      - pattern: $ENV.from_string(source=$X, ...)
+                  # Jinja2's sandbox refuses the attributes that lead to code.
+                  - pattern-not: jinja2.sandbox.$SANDBOX(...).from_string(...)
+                  - pattern-not-inside: |
+                      $ENV = jinja2.sandbox.$SANDBOX(...)
+                      ...
+              - pattern: mako.template.Template($X, ...)
+              - pattern: mako.template.Template(text=$X, ...)
+              - pattern: tornado.template.Template($X, ...)
+              - pattern: django.template.Template($X, ...)
+              - pattern: django.template.base.Template($X, ...)
+              - pattern: bottle.template($X, ...)
+              - pattern: bottle.SimpleTemplate($X, ...)
+              - pattern: chameleon.PageTemplate($X, ...)
+              - pattern: genshi.template.MarkupTemplate($X, ...)
+              - pattern: Cheetah.Template.Template($X, ...)
+              - pattern: web.template.Template($X, ...)
+              - pattern: airspeed.Template($X, ...)
+          - focus-metavariable: $X
+
+  - id: unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Data from the request is deserialized by a format that can run code while loading (pickle, unsafe YAML,
+      jsonpickle), which gives a caller code execution on the server. Exchange data as JSON, and use
+      yaml.safe_load for YAML.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      security-severity: "9.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    pattern-sources:
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $OBJ
+              regex: ^(((flask|quart|bottle|cherrypy|self)\.)?request|websocket|web\.ctx|update\.(effective_)?message|st|streamlit|(self\.)?\w*[fF]orm\.(?!(fields|errors|instance|cleaned_data)$)\w+)$
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(path_args|path_kwargs|cleaned_data|validated_data)$
+      - patterns:
+          - pattern: $CALLEE(...)
+          - metavariable-regex:
+              metavariable: $CALLEE
+              regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
+      - patterns:
+          - pattern-inside: |
+              async for $MESSAGE in $SOCKET: ...
+          - pattern: $MESSAGE
+          - metavariable-regex:
+              metavariable: $SOCKET
+              regex: (?i)^(self\.)?\w*(ws|websocket|socket)$
+      - patterns:
+          - pattern-inside: |
+              class $CLASS(..., $BASE, ...): ...
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(\w+\.)*\w*(MethodView|MethodResource|Resource|View|ViewSet|Mixin|Handler|Endpoint)$
+          - pattern-either:
+              - patterns:
+                  - pattern: $SELF.$ATTR
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(path|headers|rfile)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            class $CLASS(..., $OTHER, ...): ...
+                        - metavariable-regex:
+                            metavariable: $OTHER
+                            regex: ^(?!.*(HTTP|Stream|Datagram)RequestHandler$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KWARGS["$KEY"]
+                      - pattern: $KWARGS.$GET("$KEY", ...)
+                  - metavariable-regex:
+                      metavariable: $KWARGS
+                      regex: ^(self\.)?kwargs$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: $KWARGS["$KEY"]
+                            - pattern: $KWARGS.$GET("$KEY", ...)
+                        - metavariable-regex:
+                            metavariable: $KEY
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+              - patterns:
+                  - pattern-inside: |
+                      def $METHOD(..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(get|post|put|patch|delete)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $METHOD(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^(self|request|req|resp|response|format|\W.*)$|^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+                  - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $ENVIRON["$KEY"]
+              - pattern: $ENVIRON.$GET("$KEY", ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(PATH_INFO|RAW_URI|REQUEST_URI|QUERY_STRING|wsgi\.input|HTTP_(X_\w+|REFERER|USER_AGENT|COOKIE|ACCEPT\w*|AUTHORIZATION|ORIGIN))$
+      - patterns:
+          - pattern: $PARSER.$PARSE_ARGS(...)
+          - pattern-inside: |
+              $PARSER = $R.RequestParser(...)
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $P, ...): ...
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          @$DECORATOR(...)
+                          def $FUNC(...): ...
+                      - pattern-inside: |
+                          @$DECORATOR
+                          def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $DECORATOR
+                      regex: ^(((?!\w*mock)\w+\.)+(get|post|put|delete|route|api_route|websocket|websocket_route|view|patch)|get|post|put|delete|route|api_route|websocket|websocket_route|view|(\w+\.)*(tool|use_args|use_kwargs|use_arguments|arguments|expose|on_message|message_handler|message)|\w*(socketio|sio)\.(on|event))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE($FUNC, ...)
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE(..., $KEYWORD=$FUNC, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(request, ..., $P, ...): ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(...): ...
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^_
+                  - pattern-not-inside: |
+                      import pytest
+                      ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+          - metavariable-regex:
+              metavariable: $P
+              regex: ^(?!(self|cls|request|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)[A-Za-z_]\w*$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(((typing\.|t\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\[\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\d?|uuid\.UUID|(Non|Positive|Negative)\w*(Int|Float)|con(int|float)|StrictInt|IPv\w+|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b|(\w+\.)*((Async)?Session|HTTPConnection|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\w*|User|\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))$|Annotated\[.*\b(Depends|Security)\()
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P = $DEPENDS(...), ...): ...
+                - metavariable-regex:
+                    metavariable: $DEPENDS
+                    regex: ^(\w+\.)*(Depends|Security)$
+          - pattern-not-inside: |
+              @$APP.$VERB("=~/<int:/", ...)
+              def $FUNC(...): ...
+          - focus-metavariable: $P
+    pattern-propagators:
+      - pattern: $L.append($X)
+        from: $X
+        to: $L
+      - pattern: $L.extend($X)
+        from: $X
+        to: $L
+      - pattern: $L.insert($I, $X)
+        from: $X
+        to: $L
+      - pattern: $D.setdefault($K, $X)
+        from: $X
+        to: $D
+      - pattern: $B.write($X)
+        from: $X
+        to: $B
+    pattern-sanitizers:
+      # What a query, a service or a serializer returns for a request value isn't that
+      # value. (Never list the receiver of a sink here: Opengrep doesn't look for sinks
+      # in the arguments of a call that a sanitizer matches.)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $SERVICE.objects.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $CALL
+                      regex: ^(?!(raw|extra)$)
+              - pattern: get_object_or_404(...)
+              - pattern: $Q.filter_by(...)
+              - pattern: $Q.get_or_404(...)
+              - pattern: $SERVICE.query.get(...)
+              - patterns:
+                  - pattern: $SERVICE.$CALL(...)
+                  - metavariable-regex:
+                      metavariable: $SERVICE
+                      regex: (?i)^(self\.)?\w*(service|repo|repository|manager|dao|store|crud|mixins)$
+      - exact: true
+        pattern: int(...)
+      - exact: true
+        pattern: float(...)
+      - exact: true
+        pattern: bool(...)
+      - exact: true
+        pattern: len(...)
+      - exact: true
+        pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
+      - exact: true
+        pattern: uuid.UUID(...)
+      - exact: true
+        pattern: UUID(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: pickle.loads($X, ...)
+              - pattern: pickle.load($X, ...)
+              - pattern: pickle.Unpickler($X, ...)
+              - pattern: cPickle.loads($X)
+              - pattern: cPickle.load($X)
+              - pattern: _pickle.loads($X)
+              - pattern: _pickle.load($X)
+              - pattern: dill.loads($X, ...)
+              - pattern: dill.load($X, ...)
+              - pattern: cloudpickle.loads($X, ...)
+              - pattern: cloudpickle.load($X, ...)
+              - pattern: joblib.load($X, ...)
+              - pattern: marshal.loads($X)
+              - pattern: marshal.load($X)
+              - pattern: shelve.open($X, ...)
+              - pattern: jsonpickle.decode($X, ...)
+              - pattern: jsonpickle.loads($X, ...)
+              - pattern: numpy.load($X, ..., allow_pickle=True, ...)
+              - pattern: pandas.read_pickle($X, ...)
+              - pattern: keras.models.load_model($X, ...)
+              - pattern: tensorflow.keras.models.load_model($X, ...)
+              - patterns:
+                  - pattern: torch.load($X, ...)
+                  - pattern-not: torch.load($X, ..., weights_only=True, ...)
+              - patterns:
+                  - pattern: yaml.$LOAD($X, ...)
+                  - metavariable-regex:
+                      metavariable: $LOAD
+                      regex: ^(unsafe_load|unsafe_load_all|full_load|full_load_all)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: yaml.$LOAD($X)
+                      - pattern: yaml.$LOAD($X, Loader=yaml.$LOADER)
+                      - pattern: yaml.$LOAD($X, yaml.$LOADER)
+                  - metavariable-regex:
+                      metavariable: $LOAD
+                      regex: ^(load|load_all)$
+                  - pattern-not: yaml.$LOAD($X, Loader=yaml.SafeLoader)
+                  - pattern-not: yaml.$LOAD($X, Loader=yaml.CSafeLoader)
+                  - pattern-not: yaml.$LOAD($X, Loader=yaml.BaseLoader)
+                  - pattern-not: yaml.$LOAD($X, Loader=yaml.CBaseLoader)
+                  - pattern-not: yaml.$LOAD($X, yaml.SafeLoader)
+                  - pattern-not: yaml.$LOAD($X, yaml.CSafeLoader)
+                  - pattern-not: yaml.$LOAD($X, yaml.BaseLoader)
+              - pattern: ruamel.yaml.YAML(typ="unsafe").load($X)
+              - patterns:
+                  - pattern: $YAML.load($X)
+                  - pattern-inside: |
+                      $YAML = ruamel.yaml.YAML(typ="unsafe")
+                      ...
+          - focus-metavariable: $X

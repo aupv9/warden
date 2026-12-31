@@ -42,26 +42,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -69,15 +88,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -94,7 +116,8 @@ rules:
       - exact: true
         pattern: "{...}[$KEY]"
       # Escaped for SQL
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $DB.$ESC(...)
               - pattern: $ESC(...)
@@ -122,14 +145,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -139,7 +164,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -319,26 +345,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -346,15 +391,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -396,14 +444,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -413,7 +463,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -515,10 +566,14 @@ rules:
           - metavariable-regex:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$
-      - pattern: Shellwords.escape(...)
-      - pattern: Shellwords.shellescape(...)
-      - pattern: $X.shellescape
-      - pattern: Shellwords.join(...)
+      - exact: true
+        pattern: Shellwords.escape(...)
+      - exact: true
+        pattern: Shellwords.shellescape(...)
+      - exact: true
+        pattern: $X.shellescape
+      - exact: true
+        pattern: Shellwords.join(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -577,26 +632,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -604,15 +678,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -649,14 +726,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -666,7 +745,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -821,26 +901,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -848,15 +947,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -893,14 +995,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -910,7 +1014,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -1060,26 +1165,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -1087,15 +1211,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -1132,14 +1259,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -1149,7 +1278,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -1252,15 +1382,24 @@ rules:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$
 
-      - pattern: File.basename(...)
-      - pattern: File.extname(...)
-      - pattern: $D.hexdigest(...)
-      - pattern: ActiveStorage::Filename.new(...)
-      - pattern: $X.parameterize
-      - pattern: $X.tempfile
-      - pattern: $X[:tempfile]
-      - pattern: $X.path
-      - pattern: $X.read
+      - exact: true
+        pattern: File.basename(...)
+      - exact: true
+        pattern: File.extname(...)
+      - exact: true
+        pattern: $D.hexdigest(...)
+      - exact: true
+        pattern: ActiveStorage::Filename.new(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.tempfile
+      - exact: true
+        pattern: $X[:tempfile]
+      - exact: true
+        pattern: $X.path
+      - exact: true
+        pattern: $X.read
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1383,26 +1522,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -1410,15 +1568,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -1456,14 +1617,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -1473,7 +1636,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -1576,18 +1740,25 @@ rules:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$
 
-      - pattern: CGI.escape(...)
-      - pattern: ERB::Util.url_encode(...)
-      - pattern: URI.encode_www_form_component(...)
-      - pattern: URI.encode_www_form(...)
-      - pattern: $X.to_query
+      - exact: true
+        pattern: CGI.escape(...)
+      - exact: true
+        pattern: ERB::Util.url_encode(...)
+      - exact: true
+        pattern: URI.encode_www_form_component(...)
+      - exact: true
+        pattern: URI.encode_www_form(...)
+      - exact: true
+        pattern: $X.to_query
       # What follows a fixed host can't change it. "https://#{x}" still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
               regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][\w:]*(\}|\[|\.\w+[.}\[])|[\w.]*(base|config|settings|endpoint|host)))
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
@@ -1744,26 +1915,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -1771,15 +1961,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -1817,14 +2010,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -1834,7 +2029,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -1937,18 +2133,25 @@ rules:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$
 
-      - pattern: CGI.escape(...)
-      - pattern: ERB::Util.url_encode(...)
-      - pattern: URI.encode_www_form_component(...)
-      - pattern: URI.encode_www_form(...)
-      - pattern: $X.to_query
+      - exact: true
+        pattern: CGI.escape(...)
+      - exact: true
+        pattern: ERB::Util.url_encode(...)
+      - exact: true
+        pattern: URI.encode_www_form_component(...)
+      - exact: true
+        pattern: URI.encode_www_form(...)
+      - exact: true
+        pattern: $X.to_query
       # What follows a fixed host can't change it. "https://#{x}" still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
               regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][\w:]*(\}|\[|\.\w+[.}\[])|[\w.]*(base|config|settings|endpoint|host)))
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
@@ -2044,17 +2247,23 @@ rules:
                       # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
                       regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
           - pattern: $X
-      - pattern: url_from(...)
-      - pattern: request.fullpath
-      - pattern: request.original_url
-      - pattern: url_for(...)
-      - patterns:
+      - exact: true
+        pattern: url_from(...)
+      - exact: true
+        pattern: request.fullpath
+      - exact: true
+        pattern: request.original_url
+      - exact: true
+        pattern: url_for(...)
+      - exact: true
+        patterns:
           - pattern: $HELPER(...)
           - metavariable-regex:
               metavariable: $HELPER
               regex: ^(\w+_(path|url)|\w*(safe|sanitize|valid)\w*)$
       # Routes.title_path(story), and a record built from the request
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $O.$HELPER(...)
           - metavariable-regex:
               metavariable: $HELPER
@@ -2122,26 +2331,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -2149,15 +2377,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -2194,14 +2425,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -2211,7 +2444,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -2314,22 +2548,38 @@ rules:
               metavariable: $ALLOWED
               regex: ^[A-Z][A-Z0-9_]+$
 
-      - pattern: sanitize(...)
-      - pattern: $O.sanitize(...)
-      - pattern: strip_tags(...)
-      - pattern: h(...)
-      - pattern: html_escape(...)
-      - pattern: ERB::Util.html_escape(...)
-      - pattern: ERB::Util.h(...)
-      - pattern: CGI.escapeHTML(...)
-      - pattern: CGI.escape(...)
-      - pattern: Rack::Utils.escape_html(...)
-      - pattern: Sanitize.fragment(...)
-      - pattern: link_to(...)
-      - pattern: content_tag(...)
-      - pattern: t(...)
-      - pattern: I18n.t(...)
-      - pattern: $X.to_json
+      - exact: true
+        pattern: sanitize(...)
+      - exact: true
+        pattern: $O.sanitize(...)
+      - exact: true
+        pattern: strip_tags(...)
+      - exact: true
+        pattern: h(...)
+      - exact: true
+        pattern: html_escape(...)
+      - exact: true
+        pattern: ERB::Util.html_escape(...)
+      - exact: true
+        pattern: ERB::Util.h(...)
+      - exact: true
+        pattern: CGI.escapeHTML(...)
+      - exact: true
+        pattern: CGI.escape(...)
+      - exact: true
+        pattern: Rack::Utils.escape_html(...)
+      - exact: true
+        pattern: Sanitize.fragment(...)
+      - exact: true
+        pattern: link_to(...)
+      - exact: true
+        pattern: content_tag(...)
+      - exact: true
+        pattern: t(...)
+      - exact: true
+        pattern: I18n.t(...)
+      - exact: true
+        pattern: $X.to_json
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -2377,26 +2627,45 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: $X.to_i
-      - pattern: $X.to_f
-      - pattern: $X.to_sym
-      - pattern: Integer(...)
-      - pattern: Float(...)
-      - pattern: $X.length
-      - pattern: $X.to_sql
-      - pattern: $X.id
-      - pattern: $X.size
-      - pattern: $X.present?
-      - pattern: $X.blank?
-      - pattern: $X.nil?
-      - pattern: $X == $Y
-      - pattern: $LIST.map(&:to_i)
-      - pattern: $LIST.map(&:to_f)
-      - pattern: "$LIST.map { |$E| $E.to_i }"
-      - pattern: "$LIST.map { |$E| Integer($E) }"
-      - pattern: $X.hexdigest(...)
+      - exact: true
+        pattern: $X.to_i
+      - exact: true
+        pattern: $X.to_f
+      - exact: true
+        pattern: $X.to_sym
+      - exact: true
+        pattern: Integer(...)
+      - exact: true
+        pattern: Float(...)
+      - exact: true
+        pattern: $X.length
+      - exact: true
+        pattern: $X.to_sql
+      - exact: true
+        pattern: $X.id
+      - exact: true
+        pattern: $X.size
+      - exact: true
+        pattern: $X.present?
+      - exact: true
+        pattern: $X.blank?
+      - exact: true
+        pattern: $X.nil?
+      - exact: true
+        pattern: $X == $Y
+      - exact: true
+        pattern: $LIST.map(&:to_i)
+      - exact: true
+        pattern: $LIST.map(&:to_f)
+      - exact: true
+        pattern: "$LIST.map { |$E| $E.to_i }"
+      - exact: true
+        pattern: "$LIST.map { |$E| Integer($E) }"
+      - exact: true
+        pattern: $X.hexdigest(...)
       # Only letters, digits, "_" and "-" are left.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.gsub($RE, "")
               - pattern: $X.gsub($RE, "_")
@@ -2404,15 +2673,18 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $X.delete($CHARS)
               - pattern: $X.tr($CHARS, "")
           - metavariable-regex:
               metavariable: $CHARS
               regex: ^["']\^[\w-]+["']$
-      - pattern: $X.parameterize
-      - pattern: $X.presence_in(...)
+      - exact: true
+        pattern: $X.parameterize
+      - exact: true
+        pattern: $X.presence_in(...)
       # A value looked up in a table of the source code
       - exact: true
         patterns:
@@ -2428,7 +2700,8 @@ rules:
               regex: ^(?!["':\d])
       - exact: true
         pattern: "{...}[$KEY]"
-      - pattern: Marshal.dump(...)
+      - exact: true
+        pattern: Marshal.dump(...)
       - exact: true
         pattern: Rails.cache.$READ(...)
       # A test the application has for such names: Setting.has_setting?(name)
@@ -2452,14 +2725,16 @@ rules:
               regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
           - focus-metavariable: $X
       # ALLOWED.include?(x) ? x : fallback
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
               - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
               - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
           - pattern: $X
       # ok = x && ALLOWED.include?(x), then: if ok
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               $OK = <... $ALLOWED.include?($X) ...>
               ...
@@ -2469,7 +2744,8 @@ rules:
               end
           - pattern: $X
       # when "a", "b": the value is one of them
-      - patterns:
+      - exact: true
+        patterns:
           - pattern-inside: |
               case $X
               when "...", ...
@@ -2550,7 +2826,8 @@ rules:
         from: $X
         to: $L
     pattern-sanitizers:
-      - pattern: Net::LDAP::Filter.escape(...)
+      - exact: true
+        pattern: Net::LDAP::Filter.escape(...)
 
       # An allow-list
       - by-side-effect: true

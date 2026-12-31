@@ -1,0 +1,56 @@
+import java.io.*;
+import java.nio.file.*;
+import javax.servlet.ServletContext;
+import javax.servlet.http.*;
+import org.springframework.core.io.ResourceLoader;
+import io.javalin.http.Context;
+import io.vertx.ext.web.RoutingContext;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.reactive.function.server.ServerRequest;
+
+// path-traversal knows the same requests as the other taint rules.
+class PathSources {
+  ServletContext servletContext;
+  ResourceLoader resourceLoader;
+
+  void javalin(Context ctx) throws Exception {
+    // ruleid: path-traversal
+    new FileInputStream("/srv/" + ctx.queryParam("f")).read();
+  }
+
+  void vertx(RoutingContext rc) {
+    // ruleid: path-traversal
+    File f = new File("/srv/" + rc.request().getParam("f"));
+  }
+
+  void webflux(ServerRequest request) throws Exception {
+    // ruleid: path-traversal
+    Files.readAllBytes(Paths.get("/srv", request.pathVariable("f")));
+  }
+
+  void lines(HttpServletRequest request) throws Exception {
+    BufferedReader reader = request.getReader();
+    String line = reader.readLine();
+    // ruleid: path-traversal
+    new FileReader("/srv/" + line).read();
+  }
+
+  void moreSinks(HttpServletRequest request, Path base) throws Exception {
+    String name = request.getParameter("f");
+    // ruleid: path-traversal
+    servletContext.getResource("/files/" + name);
+    // ruleid: path-traversal
+    resourceLoader.getResource("file:/srv/" + name).getInputStream();
+    // ruleid: path-traversal
+    base.resolveSibling(name);
+    // ruleid: path-traversal
+    request.getPart("f").write("/srv/" + name);
+    Part part = request.getPart("f");
+    // ruleid: path-traversal
+    part.write("/srv/" + name);
+    // ok: path-traversal
+    base.resolveSibling(new File(name).getName());
+    // ok: path-traversal
+    resourceLoader.getResource("classpath:logo.png");
+  }
+}

@@ -179,14 +179,22 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -440,14 +448,22 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
       - by-side-effect: true
         patterns:
@@ -676,24 +692,41 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
-      - pattern: filepath.Base(...)
-      - pattern: path.Base(...)
-      - pattern: filepath.Ext(...)
-      - pattern: path.Ext(...)
-      - pattern: filepath.Clean("/" + ...)
-      - pattern: path.Clean("/" + ...)
-      - pattern: securejoin.SecureJoin(...)
-      - pattern: $F.Open()
-      - pattern: $F.Size
+      - exact: true
+        pattern: filepath.Base(...)
+      - exact: true
+        pattern: path.Base(...)
+      - exact: true
+        pattern: filepath.Ext(...)
+      - exact: true
+        pattern: path.Ext(...)
+      - exact: true
+        pattern: filepath.Clean("/" + ...)
+      - exact: true
+        pattern: path.Clean("/" + ...)
+      - exact: true
+        pattern: securejoin.SecureJoin(...)
+      - exact: true
+        pattern: $F.Open()
+      - exact: true
+        pattern: $F.Size
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1001,32 +1034,46 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
-      - pattern: url.QueryEscape(...)
-      - pattern: url.PathEscape(...)
-      - pattern: $V.Encode()
+      - exact: true
+        pattern: url.QueryEscape(...)
+      - exact: true
+        pattern: url.PathEscape(...)
+      - exact: true
+        pattern: $V.Encode()
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!["`]([a-zA-Z]+:)?(//)?([^/"`]*[.@])?["`]$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: fmt.Sprintf("$FMT", ...)
           - metavariable-regex:
               metavariable: $FMT
               regex: ^(?!([a-zA-Z]+://)?([^/%]*[.@])?%[sv])
       # fmt.Sprintf("%s/items/%s", base, x)
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: fmt.Sprintf("$FMT", $BASE, ...)
           - metavariable-regex:
               metavariable: $FMT
@@ -1337,32 +1384,46 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
-      - pattern: url.QueryEscape(...)
-      - pattern: url.PathEscape(...)
-      - pattern: $V.Encode()
+      - exact: true
+        pattern: url.QueryEscape(...)
+      - exact: true
+        pattern: url.PathEscape(...)
+      - exact: true
+        pattern: $V.Encode()
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!["`]([a-zA-Z]+:)?(//)?([^/"`]*[.@])?["`]$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: fmt.Sprintf("$FMT", ...)
           - metavariable-regex:
               metavariable: $FMT
               regex: ^(?!([a-zA-Z]+://)?([^/%]*[.@])?%[sv])
       # fmt.Sprintf("%s/items/%s", base, x)
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: fmt.Sprintf("$FMT", $BASE, ...)
           - metavariable-regex:
               metavariable: $FMT
@@ -1484,10 +1545,14 @@ rules:
                   - pattern-inside: |
                       if <... $RE.MatchString($X) ...> { ... } else { ... }
           - pattern: $X
-      - pattern: $R.URL.Path
-      - pattern: $R.URL.RequestURI()
-      - pattern: $R.RequestURI
-      - pattern: $R.URL.String()
+      - exact: true
+        pattern: $R.URL.Path
+      - exact: true
+        pattern: $R.URL.RequestURI()
+      - exact: true
+        pattern: $R.RequestURI
+      - exact: true
+        pattern: $R.URL.String()
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1673,28 +1738,49 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
-      - pattern: html.EscapeString(...)
-      - pattern: template.HTMLEscapeString(...)
-      - pattern: template.JSEscapeString(...)
-      - pattern: template.URLQueryEscaper(...)
-      - pattern: url.QueryEscape(...)
-      - pattern: url.PathEscape(...)
-      - pattern: json.Marshal(...)
-      - pattern: os.ReadFile(...)
-      - pattern: strconv.Quote(...)
-      - pattern: $POLICY.Sanitize(...)
-      - pattern: $POLICY.SanitizeBytes(...)
-      - pattern: hex.EncodeToString(...)
-      - pattern: base64.$ENC.EncodeToString(...)
+      - exact: true
+        pattern: html.EscapeString(...)
+      - exact: true
+        pattern: template.HTMLEscapeString(...)
+      - exact: true
+        pattern: template.JSEscapeString(...)
+      - exact: true
+        pattern: template.URLQueryEscaper(...)
+      - exact: true
+        pattern: url.QueryEscape(...)
+      - exact: true
+        pattern: url.PathEscape(...)
+      - exact: true
+        pattern: json.Marshal(...)
+      - exact: true
+        pattern: os.ReadFile(...)
+      - exact: true
+        pattern: strconv.Quote(...)
+      - exact: true
+        pattern: $POLICY.Sanitize(...)
+      - exact: true
+        pattern: $POLICY.SanitizeBytes(...)
+      - exact: true
+        pattern: hex.EncodeToString(...)
+      - exact: true
+        pattern: base64.$ENC.EncodeToString(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1898,14 +1984,22 @@ rules:
               metavariable: $SERVICE
               regex: (?i)^([\w.]*\.)?\w*(service|svc|store|storage|repository|repo|manager|usecase)$
 
-      - pattern: strconv.Atoi(...)
-      - pattern: strconv.ParseInt(...)
-      - pattern: strconv.ParseUint(...)
-      - pattern: strconv.ParseBool(...)
-      - pattern: strconv.ParseFloat(...)
-      - pattern: uuid.Parse(...)
-      - pattern: uuid.MustParse(...)
-      - pattern: len(...)
+      - exact: true
+        pattern: strconv.Atoi(...)
+      - exact: true
+        pattern: strconv.ParseInt(...)
+      - exact: true
+        pattern: strconv.ParseUint(...)
+      - exact: true
+        pattern: strconv.ParseBool(...)
+      - exact: true
+        pattern: strconv.ParseFloat(...)
+      - exact: true
+        pattern: uuid.Parse(...)
+      - exact: true
+        pattern: uuid.MustParse(...)
+      - exact: true
+        pattern: len(...)
 
       - by-side-effect: true
         patterns:
@@ -2119,8 +2213,10 @@ rules:
         from: $X
         to: $V
     pattern-sanitizers:
-      - pattern: ldap.EscapeFilter(...)
-      - pattern: ldap.EscapeDN(...)
+      - exact: true
+        pattern: ldap.EscapeFilter(...)
+      - exact: true
+        pattern: ldap.EscapeDN(...)
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -2345,10 +2441,14 @@ rules:
         from: $X
         to: $V
     pattern-sanitizers:
-      - pattern: filepath.Base(...)
-      - pattern: path.Base(...)
-      - pattern: filepath.Clean("/" + ...)
-      - pattern: securejoin.SecureJoin(...)
+      - exact: true
+        pattern: filepath.Base(...)
+      - exact: true
+        pattern: path.Base(...)
+      - exact: true
+        pattern: filepath.Clean("/" + ...)
+      - exact: true
+        pattern: securejoin.SecureJoin(...)
       - by-side-effect: true
         patterns:
           - pattern-either:

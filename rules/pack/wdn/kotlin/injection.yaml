@@ -106,14 +106,22 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
-      - pattern: $X.toIntOrNull()
-      - pattern: $X.toLongOrNull()
-      - pattern: $X.toDouble()
-      - pattern: $X.toBoolean()
-      - pattern: $ENUM.valueOf(...)
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
+      - exact: true
+        pattern: $X.toIntOrNull()
+      - exact: true
+        pattern: $X.toLongOrNull()
+      - exact: true
+        pattern: $X.toDouble()
+      - exact: true
+        pattern: $X.toBoolean()
+      - exact: true
+        pattern: $ENUM.valueOf(...)
       # An allow-list or a full-match test of the value
       - by-side-effect: true
         patterns:
@@ -288,14 +296,22 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
-      - pattern: $X.toIntOrNull()
-      - pattern: $X.toLongOrNull()
-      - pattern: $X.toDouble()
-      - pattern: $X.toBoolean()
-      - pattern: $ENUM.valueOf(...)
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
+      - exact: true
+        pattern: $X.toIntOrNull()
+      - exact: true
+        pattern: $X.toLongOrNull()
+      - exact: true
+        pattern: $X.toDouble()
+      - exact: true
+        pattern: $X.toBoolean()
+      - exact: true
+        pattern: $ENUM.valueOf(...)
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -446,16 +462,26 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: FilenameUtils.getName(...)
-      - pattern: File(...).name
-      - pattern: Paths.get(...).fileName
-      - pattern: $P.fileName
-      - pattern: $F.getExtension()
-      - pattern: $F.extension
-      - pattern: $X.substringAfterLast(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: FilenameUtils.getName(...)
+      - exact: false # only names a file
+        pattern: File(...).name
+      - exact: false # only names a file
+        pattern: Paths.get(...).fileName
+      - exact: true
+        pattern: $P.fileName
+      - exact: true
+        pattern: $F.getExtension()
+      - exact: true
+        pattern: $F.extension
+      - exact: true
+        pattern: $X.substringAfterLast(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -657,24 +683,36 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: URLEncoder.encode(...)
-      - pattern: $X.encodeURLParameter(...)
-      - pattern: $X.encodeURLPathPart(...)
-      - pattern: $B.queryParam(...)
-      - pattern: $B.pathSegment(...)
-      - pattern: $B.addQueryParameter(...)
-      - pattern: $B.appendQueryParameter(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: URLEncoder.encode(...)
+      - exact: true
+        pattern: $X.encodeURLParameter(...)
+      - exact: true
+        pattern: $X.encodeURLPathPart(...)
+      - exact: true
+        pattern: $B.queryParam(...)
+      - exact: true
+        pattern: $B.pathSegment(...)
+      - exact: true
+        pattern: $B.addQueryParameter(...)
+      - exact: true
+        pattern: $B.appendQueryParameter(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!"(redirect:)?([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -942,24 +980,36 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: URLEncoder.encode(...)
-      - pattern: $X.encodeURLParameter(...)
-      - pattern: $X.encodeURLPathPart(...)
-      - pattern: $B.queryParam(...)
-      - pattern: $B.pathSegment(...)
-      - pattern: $B.addQueryParameter(...)
-      - pattern: $B.appendQueryParameter(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: URLEncoder.encode(...)
+      - exact: true
+        pattern: $X.encodeURLParameter(...)
+      - exact: true
+        pattern: $X.encodeURLPathPart(...)
+      - exact: true
+        pattern: $B.queryParam(...)
+      - exact: true
+        pattern: $B.pathSegment(...)
+      - exact: true
+        pattern: $B.addQueryParameter(...)
+      - exact: true
+        pattern: $B.appendQueryParameter(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!"(redirect:)?([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1200,12 +1250,18 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
-      - pattern: HtmlUtils.$ESC(...)
-      - pattern: Encode.$ESC(...)
-      - pattern: Jsoup.clean(...)
-      - pattern: $X.escapeHTML()
-      - pattern: $X.toInt()
-      - patterns:
+      - exact: true
+        pattern: HtmlUtils.$ESC(...)
+      - exact: true
+        pattern: Encode.$ESC(...)
+      - exact: true
+        pattern: Jsoup.clean(...)
+      - exact: true
+        pattern: $X.escapeHTML()
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        patterns:
           - pattern-either:
               - pattern: $O.$ESC(...)
               - pattern: $ESC(...)
@@ -1331,14 +1387,22 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
-      - pattern: $X.toIntOrNull()
-      - pattern: $X.toLongOrNull()
-      - pattern: $X.toDouble()
-      - pattern: $X.toBoolean()
-      - pattern: $ENUM.valueOf(...)
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
+      - exact: true
+        pattern: $X.toIntOrNull()
+      - exact: true
+        pattern: $X.toLongOrNull()
+      - exact: true
+        pattern: $X.toDouble()
+      - exact: true
+        pattern: $X.toBoolean()
+      - exact: true
+        pattern: $ENUM.valueOf(...)
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1493,14 +1557,22 @@ rules:
           - metavariable-regex:
               metavariable: $GET
               regex: ^(get|getOrDefault|getValue)$
-      - pattern: UUID.fromString(...)
-      - pattern: $X.toInt()
-      - pattern: $X.toLong()
-      - pattern: $X.toIntOrNull()
-      - pattern: $X.toLongOrNull()
-      - pattern: $X.toDouble()
-      - pattern: $X.toBoolean()
-      - pattern: $ENUM.valueOf(...)
+      - exact: true
+        pattern: UUID.fromString(...)
+      - exact: true
+        pattern: $X.toInt()
+      - exact: true
+        pattern: $X.toLong()
+      - exact: true
+        pattern: $X.toIntOrNull()
+      - exact: true
+        pattern: $X.toLongOrNull()
+      - exact: true
+        pattern: $X.toDouble()
+      - exact: true
+        pattern: $X.toBoolean()
+      - exact: true
+        pattern: $ENUM.valueOf(...)
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1608,8 +1680,10 @@ rules:
         from: $COLL
         to: $X
     pattern-sanitizers:
-      - pattern: File(...).name
-      - pattern: $X.substringAfterLast(...)
+      - exact: false # only names a file
+        pattern: File(...).name
+      - exact: true
+        pattern: $X.substringAfterLast(...)
       - by-side-effect: true
         patterns:
           - pattern: $X.contains("..")

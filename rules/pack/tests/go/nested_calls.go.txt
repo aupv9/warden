@@ -1,0 +1,23 @@
+package nested
+
+import (
+	"database/sql"
+	"net/http"
+	"os/exec"
+	"strconv"
+)
+
+// A dangerous call inside a call that cleans its result is still found.
+func nested(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		n, _ := strconv.Atoi(func() string {
+			// ruleid: command-injection
+			b, _ := exec.Command("sh", "-c", "wc "+q).Output()
+			return string(b)
+		}())
+		// The result itself is clean.
+		// ok: sql-injection
+		db.Query("select a from t limit " + strconv.Itoa(n))
+	}
+}

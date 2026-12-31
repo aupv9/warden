@@ -104,21 +104,36 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Guid.Parse(...)
-      - pattern: new Guid(...)
-      - pattern: int.Parse(...)
-      - pattern: long.Parse(...)
-      - pattern: decimal.Parse(...)
-      - pattern: DateTime.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: Convert.ToInt64(...)
-      - pattern: Convert.ToInt16(...)
-      - pattern: Convert.ToBoolean(...)
-      - pattern: Convert.ToDateTime(...)
-      - pattern: Convert.ToDecimal(...)
-      - pattern: Enum.Parse(...)
-      - pattern: $X.Length
-      - pattern: $X.Count
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: new Guid(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: long.Parse(...)
+      - exact: true
+        pattern: decimal.Parse(...)
+      - exact: true
+        pattern: DateTime.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: Convert.ToInt64(...)
+      - exact: true
+        pattern: Convert.ToInt16(...)
+      - exact: true
+        pattern: Convert.ToBoolean(...)
+      - exact: true
+        pattern: Convert.ToDateTime(...)
+      - exact: true
+        pattern: Convert.ToDecimal(...)
+      - exact: true
+        pattern: Enum.Parse(...)
+      - exact: true
+        pattern: $X.Length
+      - exact: true
+        pattern: $X.Count
       # An allow-list or a full-match test of the value
       - by-side-effect: true
         patterns:
@@ -420,21 +435,36 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Guid.Parse(...)
-      - pattern: new Guid(...)
-      - pattern: int.Parse(...)
-      - pattern: long.Parse(...)
-      - pattern: decimal.Parse(...)
-      - pattern: DateTime.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: Convert.ToInt64(...)
-      - pattern: Convert.ToInt16(...)
-      - pattern: Convert.ToBoolean(...)
-      - pattern: Convert.ToDateTime(...)
-      - pattern: Convert.ToDecimal(...)
-      - pattern: Enum.Parse(...)
-      - pattern: $X.Length
-      - pattern: $X.Count
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: new Guid(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: long.Parse(...)
+      - exact: true
+        pattern: decimal.Parse(...)
+      - exact: true
+        pattern: DateTime.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: Convert.ToInt64(...)
+      - exact: true
+        pattern: Convert.ToInt16(...)
+      - exact: true
+        pattern: Convert.ToBoolean(...)
+      - exact: true
+        pattern: Convert.ToDateTime(...)
+      - exact: true
+        pattern: Convert.ToDecimal(...)
+      - exact: true
+        pattern: Enum.Parse(...)
+      - exact: true
+        pattern: $X.Length
+      - exact: true
+        pattern: $X.Count
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -615,18 +645,30 @@ rules:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|dao|cache|helper|processor)$
       # A random name without an extension: the request picks a folder at most, never an existing file
-      - pattern: Path.Combine(..., Guid.NewGuid().ToString(...))
-      - pattern: Path.GetFileName(...)
-      - pattern: Path.GetFileNameWithoutExtension(...)
-      - pattern: Path.GetExtension(...)
-      - pattern: Guid.Parse(...)
-      - pattern: int.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: $F.OpenReadStream()
-      - pattern: $F.Length
-      - pattern: $F.ContentType
-      - pattern: $X.Substring($X.LastIndexOf(...), ...)
-      - pattern: $X.Substring($X.LastIndexOf(...) + 1, ...)
+      - exact: true
+        pattern: Path.Combine(..., Guid.NewGuid().ToString(...))
+      - exact: true
+        pattern: Path.GetFileName(...)
+      - exact: true
+        pattern: Path.GetFileNameWithoutExtension(...)
+      - exact: true
+        pattern: Path.GetExtension(...)
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: $F.OpenReadStream()
+      - exact: true
+        pattern: $F.Length
+      - exact: true
+        pattern: $F.ContentType
+      - exact: true
+        pattern: $X.Substring($X.LastIndexOf(...), ...)
+      - exact: true
+        pattern: $X.Substring($X.LastIndexOf(...) + 1, ...)
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -851,22 +893,31 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Uri.EscapeDataString(...)
-      - pattern: HttpUtility.UrlEncode(...)
-      - pattern: WebUtility.UrlEncode(...)
-      - pattern: $BUILDER.AddQueryString(...)
-      - pattern: QueryHelpers.AddQueryString(...)
-      - pattern: Guid.Parse(...)
-      - pattern: int.Parse(...)
+      - exact: true
+        pattern: Uri.EscapeDataString(...)
+      - exact: true
+        pattern: HttpUtility.UrlEncode(...)
+      - exact: true
+        pattern: WebUtility.UrlEncode(...)
+      - exact: true
+        pattern: $BUILDER.AddQueryString(...)
+      - exact: true
+        pattern: QueryHelpers.AddQueryString(...)
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: int.Parse(...)
       # What follows a fixed host can't change it. "https://" + x still can.
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!"([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
           - focus-metavariable: $RIGHT
       # $"https://host/{x}", or a base address from a field, a constant or the configuration first
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1106,22 +1157,33 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Uri.EscapeDataString(...)
-      - pattern: HttpUtility.UrlEncode(...)
-      - pattern: WebUtility.UrlEncode(...)
-      - pattern: Server.UrlEncode(...)
-      - pattern: Url.Action(...)
-      - pattern: Url.RouteUrl(...)
-      - pattern: Url.Page(...)
-      - pattern: Url.Content(...)
-      - pattern: Request.RawUrl
-      - patterns:
+      - exact: true
+        pattern: Uri.EscapeDataString(...)
+      - exact: true
+        pattern: HttpUtility.UrlEncode(...)
+      - exact: true
+        pattern: WebUtility.UrlEncode(...)
+      - exact: true
+        pattern: Server.UrlEncode(...)
+      - exact: true
+        pattern: Url.Action(...)
+      - exact: true
+        pattern: Url.RouteUrl(...)
+      - exact: true
+        pattern: Url.Page(...)
+      - exact: true
+        pattern: Url.Content(...)
+      - exact: true
+        pattern: Request.RawUrl
+      - exact: true
+        patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
               metavariable: $LEFT
               regex: (?s)^(?!"([a-zA-Z]+:)?(//)?([^/"]*[.@])?"$)
           - focus-metavariable: $RIGHT
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
@@ -1384,14 +1446,18 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - patterns:
+      - exact: true
+        patterns:
           - pattern: $E.$ENC(...)
           - metavariable-regex:
               metavariable: $ENC
               regex: ^((Html|Url|HtmlAttribute|JavaScriptString|Xml)Encode|Encode|EncodeHtml|EscapeDataString|Sanitize|Serialize|SerializeObject|ToBase64String|GetSafeHtmlFragment)$
-      - pattern: int.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: Guid.Parse(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: Guid.Parse(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1514,21 +1580,36 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Guid.Parse(...)
-      - pattern: new Guid(...)
-      - pattern: int.Parse(...)
-      - pattern: long.Parse(...)
-      - pattern: decimal.Parse(...)
-      - pattern: DateTime.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: Convert.ToInt64(...)
-      - pattern: Convert.ToInt16(...)
-      - pattern: Convert.ToBoolean(...)
-      - pattern: Convert.ToDateTime(...)
-      - pattern: Convert.ToDecimal(...)
-      - pattern: Enum.Parse(...)
-      - pattern: $X.Length
-      - pattern: $X.Count
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: new Guid(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: long.Parse(...)
+      - exact: true
+        pattern: decimal.Parse(...)
+      - exact: true
+        pattern: DateTime.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: Convert.ToInt64(...)
+      - exact: true
+        pattern: Convert.ToInt16(...)
+      - exact: true
+        pattern: Convert.ToBoolean(...)
+      - exact: true
+        pattern: Convert.ToDateTime(...)
+      - exact: true
+        pattern: Convert.ToDecimal(...)
+      - exact: true
+        pattern: Enum.Parse(...)
+      - exact: true
+        pattern: $X.Length
+      - exact: true
+        pattern: $X.Count
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1710,21 +1791,36 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Guid.Parse(...)
-      - pattern: new Guid(...)
-      - pattern: int.Parse(...)
-      - pattern: long.Parse(...)
-      - pattern: decimal.Parse(...)
-      - pattern: DateTime.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: Convert.ToInt64(...)
-      - pattern: Convert.ToInt16(...)
-      - pattern: Convert.ToBoolean(...)
-      - pattern: Convert.ToDateTime(...)
-      - pattern: Convert.ToDecimal(...)
-      - pattern: Enum.Parse(...)
-      - pattern: $X.Length
-      - pattern: $X.Count
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: new Guid(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: long.Parse(...)
+      - exact: true
+        pattern: decimal.Parse(...)
+      - exact: true
+        pattern: DateTime.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: Convert.ToInt64(...)
+      - exact: true
+        pattern: Convert.ToInt16(...)
+      - exact: true
+        pattern: Convert.ToBoolean(...)
+      - exact: true
+        pattern: Convert.ToDateTime(...)
+      - exact: true
+        pattern: Convert.ToDecimal(...)
+      - exact: true
+        pattern: Enum.Parse(...)
+      - exact: true
+        pattern: $X.Length
+      - exact: true
+        pattern: $X.Count
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1891,8 +1987,10 @@ rules:
         from: $COLL
         to: $X
     pattern-sanitizers:
-      - pattern: Encoder.LdapFilterEncode(...)
-      - pattern: Encoder.LdapDistinguishedNameEncode(...)
+      - exact: true
+        pattern: Encoder.LdapFilterEncode(...)
+      - exact: true
+        pattern: Encoder.LdapDistinguishedNameEncode(...)
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -2044,21 +2142,36 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|provider|dao|cache|helper|processor)$
-      - pattern: Guid.Parse(...)
-      - pattern: new Guid(...)
-      - pattern: int.Parse(...)
-      - pattern: long.Parse(...)
-      - pattern: decimal.Parse(...)
-      - pattern: DateTime.Parse(...)
-      - pattern: Convert.ToInt32(...)
-      - pattern: Convert.ToInt64(...)
-      - pattern: Convert.ToInt16(...)
-      - pattern: Convert.ToBoolean(...)
-      - pattern: Convert.ToDateTime(...)
-      - pattern: Convert.ToDecimal(...)
-      - pattern: Enum.Parse(...)
-      - pattern: $X.Length
-      - pattern: $X.Count
+      - exact: true
+        pattern: Guid.Parse(...)
+      - exact: true
+        pattern: new Guid(...)
+      - exact: true
+        pattern: int.Parse(...)
+      - exact: true
+        pattern: long.Parse(...)
+      - exact: true
+        pattern: decimal.Parse(...)
+      - exact: true
+        pattern: DateTime.Parse(...)
+      - exact: true
+        pattern: Convert.ToInt32(...)
+      - exact: true
+        pattern: Convert.ToInt64(...)
+      - exact: true
+        pattern: Convert.ToInt16(...)
+      - exact: true
+        pattern: Convert.ToBoolean(...)
+      - exact: true
+        pattern: Convert.ToDateTime(...)
+      - exact: true
+        pattern: Convert.ToDecimal(...)
+      - exact: true
+        pattern: Enum.Parse(...)
+      - exact: true
+        pattern: $X.Length
+      - exact: true
+        pattern: $X.Count
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -2269,8 +2382,10 @@ rules:
           - pattern-inside: |
               foreach (var $E in $ARCHIVE.Entries) { ... }
     pattern-sanitizers:
-      - pattern: Path.GetFileName(...)
-      - pattern: Path.GetExtension(...)
+      - exact: true
+        pattern: Path.GetFileName(...)
+      - exact: true
+        pattern: Path.GetExtension(...)
       - by-side-effect: true
         patterns:
           - pattern: $X.Contains("..", ...)

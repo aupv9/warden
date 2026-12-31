@@ -1,0 +1,21 @@
+import java.io.File
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.web.bind.annotation.*
+
+// A dangerous call inside a call that cleans its result is still found.
+@RestController
+class NestedCalls(private val jdbcTemplate: JdbcTemplate) {
+    @GetMapping("/nested")
+    fun nested(@RequestParam q: String): Int {
+        // ruleid: path-traversal
+        val n = File("/srv/" + q).readText().toInt()
+        // ruleid: sql-injection
+        val m = jdbcTemplate.queryForList("select n from t where a = '" + q + "'").toString().toInt()
+        // The result itself is clean.
+        // ok: sql-injection
+        jdbcTemplate.queryForList("select n from t limit " + n)
+        // ok: sql-injection
+        jdbcTemplate.queryForList("select n from t limit " + q.toInt())
+        return n + m
+    }
+}
