@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("Zq9-canary/8+x&ampy")
+byte('\x00')
+byte('\x00')
