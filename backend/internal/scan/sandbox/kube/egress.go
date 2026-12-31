@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,6 +132,16 @@ func (b *Backend) StartEgress(ctx context.Context, spec sandbox.EgressSpec) (san
 	if err != nil {
 		b.remove(pod.Name, uid)
 		return nil, errors.New("egress: the pod's address can't be read")
+	}
+	// As scanners do, wait for the NetworkPolicy: some CNIs apply it a moment
+	// after a Pod starts, and until then only the proxy's own checks hold.
+	r, err := b.probeAsProxy(ctx, pod.Name, isolationWithin)
+	if err == nil && len(r.Reached) > 0 {
+		err = failed("the egress pod reaches %s: the namespace's NetworkPolicy doesn't hold", strings.Join(r.Reached, ", "))
+	}
+	if err != nil {
+		b.remove(pod.Name, uid)
+		return nil, b.classify(ctx, err)
 	}
 	p := &egressProc{b: b, pod: pod.Name, uid: uid, done: make(chan struct{}),
 		ref: sandbox.EgressRef{Addr: net.JoinHostPort(addr.String(), strconv.Itoa(dast.EgressPort))}}
@@ -282,19 +293,25 @@ func (b *Backend) DASTCanary(ctx context.Context) (CanaryResult, error) {
 	}
 	res = CanaryResult{Reached: r.Reached, Tried: r.Tried, Early: r.Early, GVisor: r.GVisor, NoProxy: len(r.Missing) > 0}
 
+	r, err = b.probeAsProxy(ctx, proxy.Name, canaryWithin)
+	res.ProxyReached = r.Reached
+	return res, err
+}
+
+// probeAsProxy tries EgressForbidden from a proxy's Pod until none connects,
+// for at most within.
+func (b *Backend) probeAsProxy(ctx context.Context, pod string, within time.Duration) (r sandboxio.ProbeReport, err error) {
 	var out bytes.Buffer
 	stderr := &tail{n: 1024}
-	cmd := append([]string{ioBinary}, probeArgs(EgressForbidden)...)
-	err = b.Exec.Exec(ctx, b.Namespace, proxy.Name, containerEgress, cmd, nil, &capped{&out, 4097}, stderr)
+	cmd := append([]string{ioBinary}, probeArgs(EgressForbidden, within)...)
+	err = b.Exec.Exec(ctx, b.Namespace, pod, containerEgress, cmd, nil, &capped{&out, 4097}, stderr)
 	code := 0
 	if err != nil {
 		if code = ExitCode(err); code != sandboxio.ExitReached {
-			return res, execErr("probing from the proxy's canary", err, stderr)
+			return r, execErr("probing from the proxy's pod", err, stderr)
 		}
 	}
-	r, err = parseReport(code, out.String())
-	res.ProxyReached = r.Reached
-	return res, err
+	return parseReport(code, out.String())
 }
 
 func dastCanaryProxy(cfg Config, name string) *corev1.Pod {
@@ -304,7 +321,7 @@ func dastCanaryProxy(cfg Config, name string) *corev1.Pod {
 
 func dastCanaryScanner(cfg Config, name, proxy string, targets []string) *corev1.Pod {
 	return probePod(cfg, name, map[string]string{LabelRole: RoleDASTScanner, LabelCanary: "true", labelManagedBy: managedBy},
-		append(probeArgs(targets), "-reach", proxy))
+		append(probeArgs(targets, canaryWithin), "-reach", proxy))
 }
 
 // capped keeps the first n bytes.

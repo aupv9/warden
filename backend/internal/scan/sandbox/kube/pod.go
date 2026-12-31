@@ -431,11 +431,11 @@ const (
 // settings, trying TCP connections to targets in rounds until none connects
 // (for at most canaryWithin), and checking it runs on gVisor.
 func canaryPod(cfg Config, name string, targets []string) *corev1.Pod {
-	return probePod(cfg, name, map[string]string{LabelRole: RoleCanary, labelManagedBy: managedBy}, probeArgs(targets))
+	return probePod(cfg, name, map[string]string{LabelRole: RoleCanary, labelManagedBy: managedBy}, probeArgs(targets, canaryWithin))
 }
 
-func probeArgs(targets []string) []string {
-	args := []string{"probe", "-timeout", "3s", "-within", canaryWithin.String()}
+func probeArgs(targets []string, within time.Duration) []string {
+	args := []string{"probe", "-timeout", "3s", "-within", within.String()}
 	for _, t := range targets {
 		args = append(args, "-connect", t)
 	}

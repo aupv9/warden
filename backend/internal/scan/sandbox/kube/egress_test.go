@@ -164,6 +164,10 @@ func dastCluster(t *testing.T) *cluster {
 		}
 		p.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.244.0.9", ContainerStatuses: []corev1.ContainerStatus{running(containerEgress)}}
 	}
+	c.probe = func(_ []string, stdout io.Writer) error {
+		_, err := io.WriteString(stdout, `{"reached":[],"early":["10.96.0.1:443"],"gvisor":true}`)
+		return err
+	}
 	return c
 }
 
@@ -407,6 +411,29 @@ func TestStartEgressFailures(t *testing.T) {
 	if got := c.dastPods(t); len(got) != 0 {
 		t.Fatalf("left %v", got)
 	}
+
+	// The proxy gets neither its policy nor credentials where the
+	// NetworkPolicy doesn't hold, or nobody can tell.
+	c = dastCluster(t)
+	c.egress = func(context.Context, io.Reader, io.Writer, io.Writer) error {
+		t.Error("the proxy was started")
+		return nil
+	}
+	for report, want := range map[string]string{`{"reached":["10.96.0.1:443"],"gvisor":true}`: "NetworkPolicy", "": "without a readable report"} {
+		c.probe = func(cmd []string, stdout io.Writer) error {
+			if s := strings.Join(cmd, " "); !strings.Contains(s, "-connect 169.254.169.254:80") || !strings.Contains(s, "-within 1m0s") {
+				t.Errorf("probe %q", s)
+			}
+			_, _ = io.WriteString(stdout, report)
+			return utilexec.CodeExitError{Err: errors.New("exit"), Code: sandboxio.ExitReached}
+		}
+		if _, err := c.b.StartEgress(context.Background(), egressSpec()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", report, err)
+		}
+	}
+	if got := c.dastPods(t); len(got) != 0 {
+		t.Fatalf("left %v", got)
+	}
 }
 
 func TestDASTPodsListedAndKilled(t *testing.T) {
@@ -452,7 +479,7 @@ func TestDASTCanary(t *testing.T) {
 		{"missing hidden by the exit", 0, `{"missing":["` + proxyAddr + `"],"gvisor":true}`, 0, ok, CanaryResult{}, "disagrees"},
 		{"proxy reaches the API", 0, ok, sandboxio.ExitReached, `{"reached":["10.96.0.1:443"],"gvisor":true}`,
 			CanaryResult{Tried: []string{"1.1.1.1:443"}, GVisor: true, ProxyReached: []string{"10.96.0.1:443"}}, ""},
-		{"probe fails", 0, ok, 2, "", CanaryResult{}, "probing from the proxy's canary"},
+		{"probe fails", 0, ok, 2, "", CanaryResult{}, "probing from the proxy's pod"},
 		{"probe floods", 0, ok, 0, strings.Repeat("x", 1<<20), CanaryResult{}, "without a readable report"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
