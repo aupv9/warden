@@ -76,7 +76,7 @@ func (s *Service) validateScanInput(in CreateScanInput) fieldErrors {
 	fe := fieldErrors{}
 	image, history := in.Kind == KindImage, in.Kind == KindHistory
 	if in.Kind != "" && in.Kind != KindSource && !image && !history {
-		fe.add("kind", "must be source, image or history (imports: POST …/scans/import)")
+		fe.add("kind", "must be source, image or history (imports: POST …/scans/import; dynamic scans: POST …/dast/targets/{id}/scans)")
 	}
 	ext, maxBytes := ".zip", s.cfg.UploadMaxBytes
 	switch {
@@ -434,7 +434,11 @@ func (s *Service) CancelScan(ctx context.Context, a *Actor, scanID uuid.UUID) (S
 		if err != nil {
 			return err
 		}
-		if !rbac.Can(rbac.RunScan, a.OrgRole, role, false) {
+		perm := rbac.RunScan
+		if sc.Kind == KindDast {
+			perm = rbac.RunDAST
+		}
+		if !rbac.Can(perm, a.OrgRole, role, false) {
 			return errForbidden()
 		}
 		switch sc.Status {

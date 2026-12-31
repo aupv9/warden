@@ -21,16 +21,22 @@ var gateFailOn = []severity.Severity{severity.Critical, severity.High, severity.
 // GateRepo is the scan-gate part of Repo. Both methods count only active issues
 // (open, assigned, in_progress, reopened) that have an occurrence in the scan.
 type GateRepo interface {
-	// ScanIssueCounts counts those issues per severity, and those with a CVE
-	// in KEV.
-	ScanIssueCounts(ctx context.Context, scanID uuid.UUID) (SeverityCounts, int, error)
-	// ScanIssues lists those issues with one of severities (or, with kev, a
-	// CVE in KEV), most severe first.
+	ScanIssueCounts(ctx context.Context, scanID uuid.UUID) (GateCounts, error)
+	// ScanIssues lists those issues that can block (see GateCounts) with one of
+	// severities (or, with kev, a CVE in KEV), most severe first.
 	ScanIssues(ctx context.Context, scanID uuid.UUID, severities []string, kev bool, now time.Time, limit int) ([]IssueSummary, error)
 	// ScanNewIssues returns those of issueIDs that the scan created
 	// (first seen in it) or reopened, with the same truth as the scan's
 	// stats: the issue's first_seen_scan_id and the events the scan wrote.
 	ScanNewIssues(ctx context.Context, scanID uuid.UUID, issueIDs []uuid.UUID) ([]uuid.UUID, error)
+}
+
+// GateCounts are a scan's active issues per severity, and those with a CVE in
+// KEV. Blockable and BlockableKEV leave out a dynamic scan's low-confidence
+// findings: they are shown and counted, but a guess never fails a build.
+type GateCounts struct {
+	All, Blockable    SeverityCounts
+	KEV, BlockableKEV int
 }
 
 // Gate is a CI verdict on one scan.
@@ -48,6 +54,8 @@ type Gate struct {
 	// created or reopened; the rest were already open. `warden scan
 	// --comment` marks them New on the pull request.
 	BlockingNew []uuid.UUID `json:"blocking_new"`
+	// Problem: why a dynamic scan can't pass whatever it found.
+	Problem *string `json:"problem"`
 }
 
 func finishedStatus(s string) bool {
@@ -74,7 +82,9 @@ func (c SeverityCounts) of(s severity.Severity) int {
 // partial; failed and cancelled scans never pass) with no active issue at or
 // above failOn (default high) and, with failOnKEV ("true"), none with a CVE in
 // KEV whatever its severity. false_positive and risk_accepted issues never
-// block. Readable with view_results; for API tokens, scan:write.
+// block, nor do low-confidence dynamic findings; a dynamic scan that was cut
+// short, lost its login or saw too little doesn't pass even without issues.
+// Readable with view_results; for API tokens, scan:write.
 func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, failOnKEV string) (Gate, error) {
 	if failOn == "" {
 		failOn = string(severity.High)
@@ -104,7 +114,7 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, 
 		if err := fe.err(); err != nil {
 			return err
 		}
-		counts, kevCount, err := r.ScanIssueCounts(ctx, scanID)
+		counts, err := r.ScanIssueCounts(ctx, scanID)
 		if err != nil {
 			return err
 		}
@@ -112,9 +122,9 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, 
 		n := 0
 		for _, sv := range severity.All[:severity.Rank(level)+1] {
 			blockingLevels = append(blockingLevels, string(sv))
-			n += counts.of(sv)
+			n += counts.Blockable.of(sv)
 		}
-		blocked := n > 0 || (kev && kevCount > 0)
+		blocked := n > 0 || (kev && counts.BlockableKEV > 0)
 		blocking, err := r.ScanIssues(ctx, scanID, blockingLevels, kev, s.now(), maxBlocking)
 		if err != nil {
 			return err
@@ -127,10 +137,14 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, failOn, 
 			return err
 		}
 		finished := finishedStatus(sc.Status)
+		problem := dastGateProblem(sc)
 		out = Gate{
 			ScanID: scanID, Status: sc.Status, Finished: finished, FailOn: failOn, FailOnKEV: kev,
-			Pass:   finished && (sc.Status == "completed" || sc.Status == "partial") && !blocked,
-			Counts: counts, KEV: kevCount, Blocking: blocking, BlockingNew: newIDs,
+			Pass:   finished && (sc.Status == "completed" || sc.Status == "partial") && !blocked && problem == "",
+			Counts: counts.All, KEV: counts.KEV, Blocking: blocking, BlockingNew: newIDs,
+		}
+		if problem != "" {
+			out.Problem = &problem
 		}
 		return nil
 	})

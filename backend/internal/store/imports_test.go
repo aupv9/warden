@@ -16,7 +16,8 @@ func TestRepoImportScan(t *testing.T) {
 	row := []any{scan, org, proj, "pending_upload", "codeql.sarif", int64(10), []string{"external"}, nil, service.ScanStats{},
 		now, nil, nil, nil, "key", "sum", user, "a@b.c", "A", nil, nil, nil, "import", "(import) codeql /language:go/", nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, service.ScanRuleRefs{}, false,
-		"codeql", "/language:go/", "sarif", "2.19.0", 12, 1, nil}
+		"codeql", "/language:go/", "sarif", "2.19.0", 12, 1, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil}
 	var inserted []any
 	r, _ := repoWith(func(sql string, args []any) ([][]any, error) {
 		if strings.HasPrefix(sql, "INSERT INTO scan") {

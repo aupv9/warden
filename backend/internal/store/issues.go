@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/rules"
 	"github.com/aupv9/warden/backend/internal/service"
 	"github.com/aupv9/warden/backend/internal/worker"
@@ -29,7 +30,7 @@ func issueSummaryCols(now string) string {
 		i.file_path, i.start_line, i.package_name, i.package_version, i.fixed_version,
 		au.id, au.email::text, au.display_name, i.due_at,
 		(i.due_at IS NOT NULL AND i.due_at < ` + now + ` AND i.status IN ` + activeStatuses + `), i.updated_at,
-		i.target, coalesce(vi.kev, false), vi.epss, i.license_category, i.external_tool`
+		i.target, coalesce(vi.kev, false), vi.epss, i.license_category, i.external_tool, i.http_method, i.http_path`
 }
 
 // issueBase is the issue/project join every issue query filters on.
@@ -61,7 +62,7 @@ func summaryDest(s *service.IssueSummary, aID **uuid.UUID, aEmail, aName **strin
 	return []any{&s.ID, &s.Key, &s.ProjectID, &s.Title, &s.Severity, &s.Status, &s.Tool, &s.RuleID,
 		&s.FilePath, &s.StartLine, &s.PackageName, &s.PackageVersion, &s.FixedVersion,
 		aID, aEmail, aName, &s.DueAt, &s.PastSLA, &s.UpdatedAt,
-		&s.Target, &s.KEV, &s.EPSS, &s.LicenseCategory, &s.ExternalTool}
+		&s.Target, &s.KEV, &s.EPSS, &s.LicenseCategory, &s.ExternalTool, &s.HTTPMethod, &s.HTTPPath}
 }
 
 func scanSummary(row pgx.CollectableRow) (service.IssueSummary, error) {
@@ -132,13 +133,19 @@ func issueWhere(a *args, q service.IssueQuery) string {
 	case "code":
 		w = append(w, `i.target = ''`)
 	case "image":
-		w = append(w, `i.target <> '' AND i.target <> `+a.add(service.HistoryTarget)+` AND i.tool <> `+a.add(service.ToolExternal))
+		w = append(w, `i.target <> '' AND i.target <> `+a.add(service.HistoryTarget)+` AND i.tool <> `+a.add(service.ToolExternal)+
+			` AND NOT starts_with(i.target, `+a.add(dast.TargetPrefix)+`)`)
 	case "history":
 		w = append(w, `i.target = `+a.add(service.HistoryTarget))
 	case "import":
 		// Imported issues are exactly those of tool external, and all of
 		// them have an '(import) …' target (issue_external_tool/_target).
 		w = append(w, `i.tool = `+a.add(service.ToolExternal))
+	case service.KindDast:
+		w = append(w, `starts_with(i.target, `+a.add(dast.TargetPrefix)+`)`)
+	}
+	if q.DastTarget != "" {
+		w = append(w, `i.target = `+a.add(dast.TargetName(q.DastTarget)))
 	}
 	if q.Target != "" {
 		w = append(w, `i.target = `+a.add(q.Target))
@@ -147,7 +154,8 @@ func issueWhere(a *args, q service.IssueQuery) string {
 		w = append(w, `p.key = `+a.add(q.KeyProject)+` AND i.number = `+a.add(q.KeyNumber))
 	} else if q.Text != "" {
 		pat := a.add(likePattern(q.Text))
-		w = append(w, `(i.title ILIKE `+pat+` OR i.rule_id ILIKE `+pat+` OR i.file_path ILIKE `+pat+`)`)
+		w = append(w, `(i.title ILIKE `+pat+` OR i.rule_id ILIKE `+pat+` OR i.file_path ILIKE `+pat+
+			` OR i.http_path ILIKE `+pat+`)`)
 	}
 	if c := q.After; c != nil {
 		id := a.add(c.ID)
@@ -228,7 +236,8 @@ func buildIssueExport(q service.IssueQuery) (string, args) {
 	var a args
 	q.After = nil
 	return `SELECT p.key || '-' || i.number, p.name, i.title, i.severity::text, i.status::text, i.tool, i.external_tool, i.rule_id,
-		i.file_path, i.start_line, i.target, i.cve, coalesce(vi.kev, false), vi.epss, au.email::text, i.due_at, i.created_at, i.updated_at` +
+		i.file_path, i.start_line, i.target, i.cve, coalesce(vi.kev, false), vi.epss, au.email::text, i.due_at, i.created_at, i.updated_at,
+		i.http_method, i.http_path` +
 		issueFrom + issueWhere(&a, q) + issueOrder(q.Sort) + ` LIMIT ` + a.add(q.Limit), a
 }
 
@@ -244,7 +253,8 @@ func (r *Repo) ExportIssues(ctx context.Context, q service.IssueQuery, fn func(s
 	for rows.Next() {
 		var e service.IssueExportRow
 		if err := rows.Scan(&e.Key, &e.ProjectName, &e.Title, &e.Severity, &e.Status, &e.Tool, &e.ExternalTool, &e.RuleID, &e.FilePath, &e.Line,
-			&e.Target, &e.CVE, &e.KEV, &e.EPSS, &e.Assignee, &e.DueAt, &e.CreatedAt, &e.UpdatedAt); err != nil {
+			&e.Target, &e.CVE, &e.KEV, &e.EPSS, &e.Assignee, &e.DueAt, &e.CreatedAt, &e.UpdatedAt,
+			&e.HTTPMethod, &e.HTTPPath); err != nil {
 			return err
 		}
 		if err := fn(e); err != nil {
@@ -275,7 +285,8 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 			(SELECT count(*) FROM occurrence o WHERE o.issue_id = i.id), i.version, i.assignee_id, i.number, p.key,
 			vi.epss_percentile, to_char(vi.kev_added, 'YYYY-MM-DD'), coalesce(vi.kev_ransomware, false),
 			i.commit_sha, i.committed_at, i.commit_count, orl.id, orl.name,
-			i.image_layer_digest, i.image_layer_index, i.image_layer_count` +
+			i.image_layer_digest, i.image_layer_index, i.image_layer_count,
+			i.http_param, i.http_url_count, i.confidence, i.http_evidence, ` + retestable +
 		issueFrom + ` JOIN scan fs ON fs.id = i.first_seen_scan_id JOIN scan ls ON ls.id = i.last_seen_scan_id` +
 		orgRuleJoin + ` WHERE i.id = $1`
 	if forUpdate {
@@ -293,13 +304,17 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 		layerDigest   *string
 		layerIndex    *int
 		layerCount    *int
+		http          service.IssueHTTP
+		confidence    *string
+		evidence      []byte
 	)
 	dest := append(summaryDest(&iss.IssueSummary, &aID, &aEmail, &aName),
 		&iss.Description, &iss.Remediation, &iss.Snippet, &iss.EndLine, &iss.CWE, &iss.CVE,
 		&iss.FirstSeenScan.ID, &iss.FirstSeenScan.CreatedAt, &iss.LastSeenScan.ID, &iss.LastSeenScan.CreatedAt,
 		&iss.Occurrences, &iss.Version, &iss.AssigneeID, &iss.Number, &iss.ProjectKey,
 		&iss.EPSSPercentile, &iss.KEVAdded, &iss.KEVRansomware, &commitSHA, &committedAt, &commitCount,
-		&orgRuleID, &orgRuleName, &layerDigest, &layerIndex, &layerCount)
+		&orgRuleID, &orgRuleName, &layerDigest, &layerIndex, &layerCount,
+		&http.Param, &http.URLCount, &confidence, &evidence, &iss.Retestable)
 	err := r.tx.QueryRow(ctx, q, issueID, now).Scan(dest...)
 	if isOrgRule(iss.Tool, iss.RuleID) {
 		iss.OrgRule = &service.IssueOrgRule{RuleID: iss.RuleID, Name: orgRuleName, ScanRuleID: orgRuleID}
@@ -311,6 +326,12 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 	// All three or none (issue_image_layer_all_or_none).
 	if layerDigest != nil && layerIndex != nil && layerCount != nil {
 		iss.ImageLayer = &service.IssueImageLayer{Digest: *layerDigest, Index: *layerIndex, Count: *layerCount}
+	}
+	// All three or none (issue_dast_http).
+	if iss.HTTPMethod != nil && iss.HTTPPath != nil && confidence != nil {
+		http.Method, http.Path, http.Confidence = *iss.HTTPMethod, *iss.HTTPPath, *confidence
+		http.Evidence = service.DecodeEvidence(evidence)
+		iss.HTTP = &http
 	}
 	return iss, mapErr(err)
 }

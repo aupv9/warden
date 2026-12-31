@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/domain/ecosystem"
 	"github.com/aupv9/warden/backend/internal/service"
 )
@@ -200,9 +201,12 @@ func buildTargets(a *args, projects, kind string, limit int) string {
 		w = ` WHERE t.target = ` + a.add(service.HistoryTarget)
 	case service.KindImage:
 		w = ` WHERE t.target <> '' AND t.target <> ` + a.add(service.HistoryTarget) +
-			` AND NOT starts_with(t.target, ` + a.add(service.ImportTargetPrefix) + `)`
+			` AND NOT starts_with(t.target, ` + a.add(service.ImportTargetPrefix) + `)` +
+			` AND NOT starts_with(t.target, ` + a.add(dast.TargetPrefix) + `)`
 	case service.KindImport:
 		w = ` WHERE starts_with(t.target, ` + a.add(service.ImportTargetPrefix) + `)`
+	case service.KindDast:
+		w = ` WHERE starts_with(t.target, ` + a.add(dast.TargetPrefix) + `)`
 	}
 	return `WITH vp AS (` + projects + `), t AS (
 			SELECT s.project_id, s.target FROM scan s JOIN vp ON vp.id = s.project_id WHERE s.status <> 'pending_upload'
@@ -226,6 +230,8 @@ func scanTarget(row pgx.CollectableRow) (service.OrgTarget, error) {
 		t.Kind = service.KindImage
 		if strings.HasPrefix(t.Target, service.ImportTargetPrefix) {
 			t.Kind = service.KindImport
+		} else if strings.HasPrefix(t.Target, dast.TargetPrefix) {
+			t.Kind = service.KindDast
 		}
 	}
 	return t, err

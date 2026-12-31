@@ -182,8 +182,10 @@ const scanSelect = `SELECT s.id, s.org_id, s.project_id, s.status::text, s.file_
 	vt.id, vt.name, vt.prefix::text, s.kind, s.target, s.image_ref,
 	CASE WHEN s.sbom_expires_at > now() THEN s.sbom_key END, s.sbom_size, s.sbom_sha256, s.sbom_components,
 	s.sbom_spdx_key, s.sbom_spdx_size, s.sbom_spdx_sha256, s.history_commits, s.history_truncated, s.org_rules, s.pulled,
-	s.import_tool, s.import_category, s.import_format, s.import_tool_version, s.import_results, s.import_dropped, s.import_screened
-	FROM scan s JOIN app_user u ON u.id = s.created_by LEFT JOIN api_token vt ON vt.id = s.via_token`
+	s.import_tool, s.import_category, s.import_format, s.import_tool_version, s.import_results, s.import_dropped, s.import_screened,
+	dt.id, dt.key, dt.name, dt.base_url, dv.version, s.dast_profile, s.dast_retest_issue_id, s.dast_summary
+	FROM scan s JOIN app_user u ON u.id = s.created_by LEFT JOIN api_token vt ON vt.id = s.via_token
+	LEFT JOIN dast_target dt ON dt.id = s.dast_target_id LEFT JOIN dast_target_version dv ON dv.id = s.dast_version_id`
 
 func scanScan(row pgx.CollectableRow) (service.Scan, error) {
 	var (
@@ -201,13 +203,16 @@ func scanScan(row pgx.CollectableRow) (service.Scan, error) {
 		importCategory   *string
 		importFormat     *string
 		im               service.ScanImport
+		d                dastScanCols
 	)
 	err := row.Scan(&s.ID, &s.OrgID, &s.ProjectID, &s.Status, &s.FileName, &s.FileSize, &s.Tools,
 		&s.ErrorCode, &s.Stats, &s.CreatedAt, &s.QueuedAt, &s.StartedAt, &s.FinishedAt,
 		&s.ObjectKey, &s.SHA256, &s.CreatedBy.ID, &s.CreatedBy.Email, &s.CreatedBy.DisplayName, &vtID, &vtName, &vtPrefix,
 		&s.Kind, &s.Target, &s.ImageRef, &sbomKey, &sbomSize, &sbomSum, &sbomComponents, &spdxKey, &spdxSize, &spdxSum,
 		&historyCommits, &historyTruncated, &s.OrgRules, &s.Pulled,
-		&importTool, &importCategory, &importFormat, &im.ToolVersion, &im.Results, &im.Dropped, &im.Screened)
+		&importTool, &importCategory, &importFormat, &im.ToolVersion, &im.Results, &im.Dropped, &im.Screened,
+		&d.id, &d.key, &d.name, &d.baseURL, &d.version, &d.profile, &d.retest, &d.summary)
+	s.Dast = d.scan()
 	// Set together on import scans only (scan_import_fields).
 	if importTool != nil && importCategory != nil && importFormat != nil {
 		im.Tool, im.Category, im.Format = *importTool, *importCategory, *importFormat

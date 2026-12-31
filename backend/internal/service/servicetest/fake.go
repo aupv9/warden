@@ -72,6 +72,10 @@ type IssueRow struct {
 	ImageLayer *service.IssueImageLayer
 	// ExternalTool: imported issues (Tool external) only.
 	ExternalTool *string
+	Snippet      *string
+	// HTTP and Retestable: issues of dynamic scans.
+	HTTP       *service.IssueHTTP
+	Retestable bool
 }
 
 type eventRow struct {
@@ -117,6 +121,7 @@ type state struct {
 	hooks      webhookState  // v0.4 wave 2 (webhooks.go)
 	rules      ruleState     // v0.6 (scanrules.go)
 	registries registryState // v0.7 wave 2 (registries.go)
+	dastScen   dastScenarioState
 }
 
 func (s *state) clone() *state {
@@ -143,6 +148,7 @@ func (s *state) clone() *state {
 	c.hooks = s.hooks.clone()
 	c.rules = s.rules.clone()
 	c.registries = s.registries.clone()
+	c.dastScen = s.dastScen.clone()
 	return &c
 }
 
@@ -824,6 +830,9 @@ func (f *Fake) summary(id uuid.UUID, now time.Time) service.IssueSummary {
 		out.DueAt = &t
 		out.PastSLA = i.DueAt.Before(now) && active(i.Status)
 	}
+	if i.HTTP != nil {
+		out.HTTPMethod, out.HTTPPath = &i.HTTP.Method, &i.HTTP.Path
+	}
 	return out
 }
 
@@ -913,7 +922,8 @@ func (f *Fake) Issue(_ context.Context, id uuid.UUID, _ bool, now time.Time) (se
 	in := f.intel(i.CVE)
 	out := service.Issue{IssueSummary: f.summary(id, now), CWE: i.CWE, CVE: i.CVE, FirstSeenScan: scan, LastSeenScan: scan,
 		Occurrences: 1, Version: i.Version, AssigneeID: i.AssigneeID, Number: i.Number, ProjectKey: f.st.Projects[i.ProjectID].Key,
-		EPSSPercentile: in.Percentile, KEVRansomware: in.Ransomware, OrgRule: f.orgRule(i), ImageLayer: i.ImageLayer}
+		EPSSPercentile: in.Percentile, KEVRansomware: in.Ransomware, OrgRule: f.orgRule(i), ImageLayer: i.ImageLayer,
+		Snippet: i.Snippet, HTTP: i.HTTP, Retestable: i.Retestable}
 	if in.KEVAdded != nil {
 		d := in.KEVAdded.Format(time.DateOnly)
 		out.KEVAdded = &d

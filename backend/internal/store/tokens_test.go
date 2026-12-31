@@ -15,11 +15,11 @@ func TestRepoTokens(t *testing.T) {
 	hash := strings.Repeat("f", 64)
 	tokRow := []any{tok, "CI", "abcdefgh", []string{"scan:write"}, user, "a@b.c", "A", now, now, nil, nil}
 	r, tx := repoWith(on(map[string][][]any{
-		"FROM warden_lookup_token":        {{tok, org, proj, user, hash, []string{"scan:write"}, now, nil}},
-		"FROM app_user WHERE id":          {{user, "sub", "a@b.c", "A", true, nil, nil}},
-		"FROM api_token t JOIN app_user":  {tokRow},
-		"SELECT i.severity::text, count(": {{"critical", 2, 1}, {"low", 1, 0}},
-		"JOIN occurrence o":               {issueRow(iss, proj, scan, false)},
+		"FROM warden_lookup_token":              {{tok, org, proj, user, hash, []string{"scan:write"}, now, nil}},
+		"FROM app_user WHERE id":                {{user, "sub", "a@b.c", "A", true, nil, nil}},
+		"FROM api_token t JOIN app_user":        {tokRow},
+		"SELECT i.severity::text, i.confidence": {{"critical", true, 2, 1}, {"critical", false, 1, 1}, {"low", true, 1, 0}},
+		"JOIN occurrence o":                     {issueRow(iss, proj, scan, false)},
 	}))
 	rec, err := r.LookupToken(ctx, "abcdefgh")
 	if err != nil || rec.Hash != hash || rec.OrgID != org || rec.UserID != user || rec.RevokedAt != nil {
@@ -48,13 +48,14 @@ func TestRepoTokens(t *testing.T) {
 			t.Fatalf("token hash read outside the lookup function: %s", sql)
 		}
 	}
-	if c, kev, err := r.ScanIssueCounts(ctx, scan); err != nil || c.Critical != 2 || c.Low != 1 || kev != 1 {
-		t.Fatal(c, kev, err)
+	if c, err := r.ScanIssueCounts(ctx, scan); err != nil || c.All.Critical != 3 || c.Blockable.Critical != 2 || c.All.Low != 1 ||
+		c.KEV != 2 || c.BlockableKEV != 1 {
+		t.Fatal(c, err)
 	}
 	if l, err := r.ScanIssues(ctx, scan, []string{"critical", "high"}, true, now, 100); err != nil || len(l) != 1 || l[0].ID != iss {
 		t.Fatal(l, err)
 	}
-	if q := tx.sqls[len(tx.sqls)-1]; !strings.Contains(q, "OR vi.kev)") {
+	if q := tx.sqls[len(tx.sqls)-1]; !strings.Contains(q, "OR vi.kev)") || !strings.Contains(q, canBlock) {
 		t.Fatal(q)
 	}
 
@@ -69,7 +70,7 @@ func TestRepoTokens(t *testing.T) {
 		t.Fatal(l, err)
 	}
 	bad, _ := repoWith(failing)
-	if _, _, err := bad.ScanIssueCounts(ctx, scan); !errors.Is(err, errDB) {
+	if _, err := bad.ScanIssueCounts(ctx, scan); !errors.Is(err, errDB) {
 		t.Fatal(err)
 	}
 	if _, err := bad.ScanIssues(ctx, scan, nil, false, now, 1); !errors.Is(err, errDB) {

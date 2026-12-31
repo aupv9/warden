@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/service"
 )
 
@@ -39,6 +40,9 @@ func targetKind(target string) string {
 	default:
 		if strings.HasPrefix(target, service.ImportTargetPrefix) {
 			return service.KindImport
+		}
+		if strings.HasPrefix(target, dast.TargetPrefix) {
+			return service.KindDast
 		}
 		return service.KindImage
 	}
