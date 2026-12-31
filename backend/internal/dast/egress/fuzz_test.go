@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -21,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/net/http/httpguts"
+	"golang.org/x/text/encoding/charmap"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 )
@@ -98,6 +100,75 @@ func phpMultipart(ct, body string) map[string]string {
 	return out
 }
 
+var (
+	rackDisposition = regexp.MustCompile(`(?i)Content-Disposition:.*;\s*name=("(?:\\"|[^"])*"|[^\s()<>,;:\\"/\[\]?=]+)`)
+	rackFile        = regexp.MustCompile(`(?i)Content-Disposition:.*;\s*filename=("(?:\\"|[^"])*"|[^\s()<>,;:\\"/\[\]?=]+)`)
+	rackID          = regexp.MustCompile(`(?i)Content-ID:\s*([^\r\n]*)`)
+	rackName        = regexp.MustCompile(`^[\[\]]*([^\[\]]+)\]*$`)
+)
+
+// rackMultipart is Rack 2.2's parser, after its regular expressions.
+func rackMultipart(ct, body string) map[string]string {
+	out := map[string]string{}
+	m := regexp.MustCompile(`(?i)^multipart/.*boundary="?([^";,]+)"?`).FindStringSubmatch(ct)
+	if m == nil {
+		return out
+	}
+	for _, p := range regexp.MustCompile(`(?:^|\r\n)--`+regexp.QuoteMeta(m[1])+`(?:--)?`).Split(body, -1)[1:] {
+		head, value, ok := strings.Cut(strings.TrimPrefix(p, "\r\n"), "\r\n\r\n")
+		if !ok {
+			continue
+		}
+		name := ""
+		for _, re := range []*regexp.Regexp{rackDisposition, rackID, rackFile} {
+			if m := re.FindStringSubmatch(head); m != nil && name == "" {
+				name = regexp.MustCompile(`\\(.)`).ReplaceAllString(strings.Trim(m[1], `"`), "$1")
+			}
+		}
+		if m := rackName.FindStringSubmatch(name); m != nil {
+			out[m[1]] = value
+		}
+	}
+	return out
+}
+
+// tomcat reads a part's parameters one after the other, the last of a name
+// counts, and decodes encoded words; and forms in the charset of the request.
+func tomcat(ct, body string) map[string]string {
+	out := map[string]string{}
+	_, params, _ := mime.ParseMediaType(ct)
+	if b := params["boundary"]; strings.HasPrefix(strings.ToLower(ct), "multipart/form-data") && b != "" {
+		for _, p := range strings.Split("\r\n"+body, "\r\n--"+b)[1:] {
+			head, value, _ := strings.Cut(strings.TrimPrefix(p, "\r\n"), "\r\n\r\n")
+			for _, l := range strings.Split(head, "\r\n") {
+				if k, v, _ := strings.Cut(l, ":"); strings.EqualFold(k, "Content-Disposition") {
+					name := ""
+					for _, m := range regexp.MustCompile(`;\s*([^=;]*)=\s*("(?:\\.|[^"\\])*"|[^;]*)`).FindAllStringSubmatch(v, -1) {
+						if strings.EqualFold(strings.TrimSpace(m[1]), "name") {
+							name, _ = (&mime.WordDecoder{}).DecodeHeader(strings.Trim(m[2], `"`))
+						}
+					}
+					out[name] = value
+				}
+			}
+		}
+		return out
+	}
+	decode := func(s string) string { return s }
+	_, cs, _ := strings.Cut(strings.ToLower(strings.NewReplacer(" ", "", "\t", "", `"`, "").Replace(ct)), "charset=")
+	switch {
+	case strings.HasPrefix(cs, "ibm037"):
+		decode = func(s string) string { d, _ := charmap.CodePage037.NewDecoder().String(s); return d }
+	case strings.HasPrefix(cs, "utf-16be"):
+		decode = func(s string) string { return strings.ReplaceAll(s, "\x00", "") }
+	}
+	for _, p := range strings.Split(body, "&") {
+		k, v, _ := strings.Cut(p, "=")
+		out[decode(formDecode(k))] = decode(formDecode(v))
+	}
+	return out
+}
+
 // FuzzRequest: whatever a scanner sends, what leaves is exactly one request
 // that an independent parser reads as the origin's, in scope, and with
 // nothing left over that could be taken for a second one. No framework finds
@@ -125,6 +196,12 @@ func FuzzRequest(f *testing.F) {
 		post("multipart/form-data; xboundary=c; boundary=b", strings.ReplaceAll(part("_method", "DELETE"), "--b", "--c")+part("a", "1")+"--b--\r\n"),
 		post("multipart/form-data; boundary=b", part("a", "1")+"--b--\r\n"+part("_method", "DELETE")+"--b--\r\n"),
 		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name='_method'; y\r\n\r\nDELETE\r\n--b--\r\n"),
+		post("multipart/mixed; boundary=b", "--b\r\nContent-ID: _method\r\n\r\nDELETE\r\n--b--\r\n"),
+		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: Content-Disposition: x; name=_method\r\n\r\nDELETE\r\n--b--\r\n"),
+		post("multipart/form-data; boundary=b", part(`a"; filename="x"; name="_method`, "DELETE")+"--b--\r\n"),
+		post("multipart/form-data; boundary=b", part("=?UTF-8?B?X21ldGhvZA==?=", "DELETE")+"--b--\r\n"),
+		post("application/x-www-form-urlencoded; charset=IBM037", "%6D%94%85%A3%88%96%84=%C4%C5%D3%C5%E3%C5"),
+		post("application/x-www-form-urlencoded; charset=UTF-16BE", "%00_%00m%00e%00t%00h%00o%00d=%00D%00E%00L%00E%00T%00E"),
 	} {
 		f.Add([]byte(s), false)
 		f.Add([]byte(s), true)
@@ -140,12 +217,18 @@ func FuzzRequest(f *testing.F) {
 		}
 		r, connect, err := parseHead(head, false)
 		if err != nil || connect || r.scheme != o.Scheme || !sameOrigin(r.authority, o) || r.host != "" && !sameOrigin(r.host, o) ||
-			r.readBody(br, always) != nil || r.refused(scope) != "" {
+			r.readBody(br, always) != nil {
+			return
+		}
+		if why, _ := r.refused(scope); why != "" {
 			return
 		}
 		fields := r.fields
 		if asActor {
 			fields = s.fields(fields, r.path)
+		}
+		if _, err := url.ParseRequestURI(r.path + r.query); err != nil {
+			return // Go takes no broken escape; what others make of one is FuzzScopePath's
 		}
 		out := append(r.head(o, testScan, fields), r.body...)
 		rd := bufio.NewReader(bytes.NewReader(out))
@@ -175,11 +258,11 @@ func FuzzRequest(f *testing.F) {
 			v, _ := m["_method"].(string)
 			read = append(read, map[string]string{"_method": v})
 		case len(r.body) > 0:
-			read = append(read, phpForm(string(r.body)), phpMultipart(ct, string(r.body)))
+			read = append(read, phpForm(string(r.body)), phpMultipart(ct, string(r.body)), rackMultipart(ct, string(r.body)), tomcat(ct, string(r.body)))
 		}
 		for _, m := range read {
 			if strings.EqualFold(m["_method"], "DELETE") {
-				t.Fatalf("PHP makes a DELETE of %q", out)
+				t.Fatalf("a framework makes a DELETE of %q", out)
 			}
 		}
 		for _, n := range r.names {
@@ -217,7 +300,12 @@ func FuzzScrub(f *testing.F) {
 		f.Add([]byte("x="+s+"&"), uint8(2), uint8(4))
 	}
 	seen := strings.Repeat("Zq9-seen", 12) + ".end" // longer than seenPrefix
-	s := newScrubber([]string{secret}, []string{seen})
+	// Others that begin like the secret, or are its beginning, don't hide it.
+	alike := []string{secret, "Zq9-canary", "Zq9-canary/8+x&yy", "Zq9-canary/8+w", "Zq9-c&amp;anary", "Zq9-canary/8+x%26z"}
+	for i := range 100 {
+		alike = append(alike, "Zq9-canary/8+x"+itoa(i))
+	}
+	s := newScrubber(alike, []string{seen})
 	f.Fuzz(func(t *testing.T, in []byte, at, mode uint8) {
 		// The secret itself in one of the spellings, inside the input.
 		var sp string

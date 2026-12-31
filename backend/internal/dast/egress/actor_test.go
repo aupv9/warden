@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -599,6 +601,67 @@ func TestRotatingSessionCookie(t *testing.T) {
 	}
 }
 
+// However many tokens a scan has met, an ordinary page is searched whole: the
+// cookies of Laravel all begin alike, and pages of digits have the beginning of
+// some random token at every place.
+func TestManySecretsHideNoPage(t *testing.T) {
+	random := func(n int) string { b := make([]byte, n); _, _ = rand.Read(b); return hex.EncodeToString(b)[:n] }
+	digits := []byte(random(200 << 10))
+	for i := range digits {
+		digits[i] = '0' + digits[i]%10
+		if i%8 == 7 {
+			digits[i] = ','
+		}
+	}
+	pages := map[string]string{
+		"/json":   "[" + strings.Repeat(`{"key":"value","value":"key"},`, 200<<10/30) + "{}]",
+		"/csv":    string(digits),
+		"/sha256": strings.Repeat(random(64)+"  dist/app.js\n", 200<<10/80),
+	}
+	rotate := func() string {
+		b, _ := json.Marshal(map[string]string{"iv": base64.StdEncoding.EncodeToString([]byte(random(16))), "value": base64.StdEncoding.EncodeToString([]byte(random(200))), "mac": random(64), "tag": ""})
+		return url.QueryEscape(base64.StdEncoding.EncodeToString(b))
+	}
+	target := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/list" {
+			for range 8 {
+				fmt.Fprintf(w, `{"id":1,"token":%q}`, random(32))
+			}
+			return
+		}
+		if r.URL.Path == "/small" {
+			http.SetCookie(w, &http.Cookie{Name: "laravel_session", Value: rotate(), HttpOnly: true, Path: "/"})
+		}
+		fmt.Fprint(w, pages[r.URL.Path])
+	})
+	p := testPolicy(t, target.URL)
+	p.Actors = []dast.EgressActor{{Name: "alice", Kind: dast.CredBearer, Secret: dast.CredentialSecret{Value: secret()}}}
+	p.Clients[0].Actor = "alice"
+	for name, c := range map[string]struct {
+		path  string
+		times int
+	}{"tokens": {"/list", maxSeen/8 + 1}, "cookies": {"/small", maxOldValues + 5}} {
+		t.Run(name, func(t *testing.T) {
+			r := startRig(t, p, hooks{}).ready()
+			r.auth("alice")
+			zap := r.client("zap")
+			for range c.times {
+				get(t, zap, target.URL+c.path)
+			}
+			for path, page := range pages {
+				if got := get(t, zap, target.URL+path); got.body != page {
+					t.Errorf("%s: %d of %d bytes", path, len(got.body), len(page))
+				}
+			}
+			for _, e := range r.report().Endpoints {
+				if !e.Normal {
+					t.Errorf("%+v", e)
+				}
+			}
+		})
+	}
+}
+
 // Pages full of tokens must not push the session out of what is hidden, not
 // even from the answer that brings them.
 func TestForeignTokensDontUncoverTheSession(t *testing.T) {
@@ -701,20 +764,89 @@ func TestSearchIsBounded(t *testing.T) {
 	}
 }
 
+// Half an answer says nothing about the session, and costs neither a sign-in
+// nor the actor.
+func TestHalfAnswersWhileSigningIn(t *testing.T) {
+	pass := secret()
+	a := newApp(t, map[string]string{"alice": pass})
+	a.Config.ErrorLog = log.New(io.Discard, "", 0)
+	var breaks atomic.Value
+	breaks.Store("/form")
+	whole := a.Config.Handler
+	a.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !breaks.CompareAndSwap(r.URL.Path, "") {
+			whole.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/form" {
+			breaks.Store("/api/login")
+		}
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, `{"data":`)
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	})
+	act := loginActor("alice", "alice", pass)
+	act.Config.Login.Path, act.Config.Login.Format, act.Config.Login.TokenPointer = "/api/login", "json", "/data/tokens/0/a~1b"
+	act.Config.Login.CSRFPath, act.Config.Login.CSRFField = "/form", "_csrf"
+	r := startRig(t, appPolicy(t, a, act), hooks{tune: func(p *proxy) { p.keepTick = time.Hour }}).ready()
+	if e := r.auth("alice"); e.State != dast.AuthOK || breaks.Load() != "" {
+		t.Fatalf("%+v", e)
+	}
+	n := a.logins
+	c := r.client("scenario+alice")
+	a.extra = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
+	breaks.Store("/me")
+	get(t, c, a.URL+"/always-401") // makes the proxy look
+	if got := get(t, c, a.URL+"/private"); got.body != "for alice" || a.logins != n || breaks.Load() != "" {
+		t.Errorf("%+v after %d logins", got, a.logins-n)
+	}
+
+	var issued atomic.Int32
+	target := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" && issued.Add(1) == 1 {
+			w.Header().Set("Content-Length", "1000")
+		}
+		_, _ = io.WriteString(w, `{"access_token":"issued-token-number-1"}`)
+	})
+	p := testPolicy(t, target.URL)
+	p.Actors = []dast.EgressActor{{Name: "oauth", Kind: dast.CredOAuth2, Config: dast.CredentialConfig{TokenPath: "/token"}, Secret: dast.CredentialSecret{ClientID: "x", ClientSecret: secret()}}}
+	if e := startRig(t, p, hooks{}).ready().auth("oauth"); e.State != dast.AuthOK {
+		t.Errorf("%+v", e)
+	}
+}
+
 // Whether the check means anything must be known before it is believed.
 func TestOpenCheckIsAskedAgain(t *testing.T) {
+	down := func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) }
+	breaks := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, "<html>")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}
+	encoded := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Encoding", "br")
+		_, _ = io.WriteString(w, "whatever")
+	}
 	for name, c := range map[string]struct {
 		fails int32
+		fail  func(http.ResponseWriter)
 		want  error
-	}{"cold": {1, errCheckOpen}, "slow": {signInTries, errNoAnswer}, "dead": {1 << 30, errNoAnswer}} {
+	}{
+		"cold": {1, down, errCheckOpen}, "slow": {signInTries, down, errNoAnswer}, "dead": {1 << 30, down, errNoAnswer},
+		"breaks off": {1, breaks, errCheckOpen}, "breaks off always": {1 << 30, breaks, errNoAnswer}, "unreadable": {1, encoded, errCheckOpen},
+	} {
 		var n atomic.Int32
 		target := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/me" && n.Add(1) <= c.fails {
-				w.WriteHeader(http.StatusServiceUnavailable)
+				c.fail(w)
 			}
+			_, _ = io.WriteString(w, "welcome")
 		})
+		target.Config.ErrorLog = log.New(io.Discard, "", 0)
 		p := testPolicy(t, target.URL)
-		p.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200}
+		p.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200, BodyContains: "welcome"}
 		p.Actors = []dast.EgressActor{{Name: "alice", Kind: dast.CredBearer, Secret: dast.CredentialSecret{Value: "not" + secret()}}}
 		r := startRig(t, p, hooks{}).ready()
 		if e := r.auth("alice"); e.State != dast.AuthFailed || e.Reason != c.want.Error() {

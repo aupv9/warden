@@ -3,6 +3,7 @@ package egress
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ import (
 func names(t *testing.T, query, ct, body string) []string {
 	t.Helper()
 	r := &request{method: "POST", path: "/", query: query, body: []byte(body), fields: []field{{"Content-Type", ct}}}
-	if why := r.refused(dast.Scope{Include: []string{"/"}, Methods: []string{"POST"}}); why != "" {
+	if why, _ := r.refused(dast.Scope{Include: []string{"/"}, Methods: []string{"POST"}}); why != "" {
 		t.Errorf("%s: refused as %s", body, why)
 	}
 	return r.names
@@ -92,6 +93,86 @@ func TestParamsAreProof(t *testing.T) {
 	}
 	if b, _ := json.Marshal(rep); strings.Contains(string(b), "value-1") || strings.Contains(string(b), fresh) || strings.Contains(string(b), pass[:20]) {
 		t.Errorf("%s", b)
+	}
+}
+
+// An attack the proxy refused was never tried, however many harmless requests
+// with the same parameter arrived.
+func TestLostAttacksProveNothing(t *testing.T) {
+	target := newRecorder(t, nil)
+	p := testPolicy(t, target.URL)
+	p.Scope.Methods = append(p.Scope.Methods, "PUT")
+	r := startRig(t, p, hooks{}).ready()
+	host := target.host()
+	const form = "application/x-www-form-urlencoded"
+	send := func(user, path, ct, body string) reply {
+		return r.raw("POST http://" + host + path + " HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: " + ct + "\r\nContent-Length: " + itoa(len(body)) + "\r\n" + proxyAuth(user) + "\r\n" + body)
+	}
+	upload := func(file string) string {
+		return "--b\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"" + file + "\"\r\nContent-Type: text/plain\r\n\r\n1\r\n--b--\r\n"
+	}
+	const multi = "multipart/form-data; boundary=b"
+	for _, path := range []string{"/upload", "/lost", "/lost/7", "/length", "/chunk", "/utf8", "/line"} {
+		if got := send("zap", path, multi, upload("a.txt")); got.status != 200 {
+			t.Errorf("%s: %+v", path, got)
+		}
+	}
+	// ZAP's, put between the quotes as they are.
+	for _, file := range []string{`"><scrIpt>alert(1);</scRipt>`, `a" AND "1"="1" -- `, `a";start-sleep -s 15`, `c:/Windows/system.ini`, `' + '`, `<img src=x onerror=prompt()>`, `http://www.google.com/?a=b;c:d`} {
+		if got := send("zap", "/upload", multi, upload(file)); got.status != 200 {
+			t.Errorf("%s: %+v", file, got)
+		}
+	}
+	if n := len(target.requests()); n != 14 {
+		t.Errorf("%d requests", n)
+	}
+	if got := send("zap", "/lost", multi, upload(`x"; name="_method`)); got.status != 400 {
+		t.Errorf("%+v", got)
+	}
+	if got := send("zap", "/lost/8", form, "doc=1&_method=DELETE"); got.status != 403 {
+		t.Errorf("%+v", got)
+	}
+	for path, field := range map[string]string{
+		"/length": "Content-Length: 1, 1\r\n",
+		"/chunk":  "Transfer-Encoding: chunked\r\n",
+		"/line":   " folded: x\r\n",
+	} {
+		if got := r.raw("POST http://" + host + path + "?doc=x HTTP/1.1\r\nHost: " + host + "\r\n" + field + proxyAuth("zap") + "\r\nzz\r\n"); got.status != 400 {
+			t.Errorf("%s: %+v", path, got)
+		}
+	}
+	if got := r.raw("POST http://" + host + "/utf8?doc=\xe9 HTTP/1.1\r\nHost: " + host + "\r\n" + proxyAuth("zap") + "\r\n"); got.status != 400 {
+		t.Errorf("%+v", got)
+	}
+	// Another client's loss is its own, and nonsense for a _method, which the
+	// forms of some frameworks all have, says nothing about the other fields.
+	send("scenario+anonymous", "/form", form, "a=1&_method=DELETE")
+	for _, attack := range []string{"PUT' AND '1'='1", "/form", "http://" + host + "/form"} {
+		if got := send("zap", "/form", form, "a=1&_method="+attack); got.status != 403 {
+			t.Errorf("%s: %+v", attack, got)
+		}
+	}
+	if got := send("zap", "/form", form, "a=1&_method=put"); got.status != 200 {
+		t.Errorf("%+v", got)
+	}
+	got := map[string]string{}
+	for _, e := range r.report().Endpoints {
+		if !e.Normal {
+			t.Errorf("%+v", e)
+		}
+		got[e.Path] = strings.Join(e.Params, "|")
+	}
+	if want := map[string]string{"/upload": "doc", "/lost": "", "/lost/{id}": "", "/length": "", "/chunk": "", "/utf8": "", "/line": "", "/form": "a"}; !maps.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+
+	c := newCoverage()
+	c.add(endpointKey{"zap", "GET", "/"}, 200, true, []string{"a"})
+	for i := range dast.MaxEndpoints + 1 {
+		c.lose(endpointKey{"zap", "GET", "/x" + itoa(i)})
+	}
+	if es, _ := c.report(); len(es[0].Params) != 0 || len(c.lost) != 0 {
+		t.Errorf("%+v", es)
 	}
 }
 

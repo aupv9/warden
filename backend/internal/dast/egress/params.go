@@ -1,12 +1,8 @@
 package egress
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"mime"
-	"mime/multipart"
-	"net/textproto"
 	"net/url"
 	"regexp"
 	"slices"
@@ -27,29 +23,36 @@ import (
 
 // readParams collects r.names and returns the values of all parameters that
 // may override the method.
-func (r *request) readParams() (methods []string, err error) {
+func (r *request) readParams() (overrides []string, err error) {
 	r.names = nil
 	override := func(name, value string) {
-		if overrides(name) {
-			methods = append(methods, value)
+		if dast.OverrideName(name) {
+			overrides = append(overrides, value)
 		}
-	}
-	query := strings.TrimPrefix(r.query, "?")
-	pairs(query, override)
-	r.formNames(query)
-	if len(r.body) == 0 {
-		return methods, nil
 	}
 	ct := ""
 	for _, f := range r.fields {
 		switch norm(f.name) {
 		case "content-type":
 			ct = f.value
+			if n := strings.Count(strings.ToLower(ct), "charset"); n > 1 || n == 1 && !typeCharset.MatchString(ct) {
+				return nil, errRequest
+			}
+		case "x-up-devcap-post-charset": // ASP.NET takes it from there too
+			if !charset.MatchString(f.value) {
+				return nil, errRequest
+			}
 		case "content-encoding":
 			if f.value != "" && !strings.EqualFold(f.value, "identity") {
 				return nil, errRequest // a body nobody checked
 			}
 		}
+	}
+	query := strings.TrimPrefix(r.query, "?")
+	pairs(query, override)
+	r.formNames(query)
+	if len(r.body) == 0 {
+		return overrides, nil
 	}
 	mt, params, err := mime.ParseMediaType(ct)
 	if strings.Contains(strings.ToLower(ct), "multipart") {
@@ -57,7 +60,7 @@ func (r *request) readParams() (methods []string, err error) {
 			return nil, errRequest
 		}
 		err = r.multipart(ct, mt, params, override)
-		return methods, err
+		return overrides, err
 	}
 	// Some frameworks don't insist on the type, so for the method the body is
 	// read as a form and as JSON.
@@ -66,9 +69,9 @@ func (r *request) readParams() (methods []string, err error) {
 	switch isJSON := strings.HasSuffix(mt, "json"); {
 	case json.Valid(r.body):
 		w := jsonWalk{b: r.body, member: func(key, value string) {
-			if json.Unmarshal([]byte(`"`+key+`"`), &key) == nil && overrides(key) {
+			if json.Unmarshal([]byte(`"`+key+`"`), &key) == nil && dast.OverrideName(key) {
 				_ = json.Unmarshal([]byte(value), &value) // what isn't a string stays as it is, and is no method
-				methods = append(methods, value)
+				overrides = append(overrides, value)
 			}
 		}}
 		if isJSON {
@@ -83,7 +86,7 @@ func (r *request) readParams() (methods []string, err error) {
 			return nil, errRequest
 		}
 	}
-	return methods, nil
+	return overrides, nil
 }
 
 // pairs splits at ";" too, as some servers do.
@@ -131,42 +134,39 @@ func lenient(s string) string {
 	return string(b)
 }
 
-var (
-	unquoted = strings.NewReplacer(`\`, "", `"`, "", "'", "")
-	mangled  = strings.NewReplacer(".", "_", " ", "_", "[", "_", "-", "_")
-)
+// charsets are those in which ASCII is ASCII. In others, such as IBM037 or
+// UTF-16, a form's names don't look like themselves; some servers decode the
+// body, and even the query, with the charset the request names.
+const charsets = `(?:utf-?8|us-ascii|iso-8859-[0-9]{1,2}|windows-125[0-9])`
 
-// overrides: frameworks take the parameter for the request's method. PHP ends
-// a name at a NUL, drops spaces before it and makes "_" of ".", " " and an open
-// "["; Rack drops brackets around it and any backslash.
-func overrides(name string) bool {
-	name, _, _ = strings.Cut(lenient(name), "\x00")
-	name = unquoted.Replace(name)
-	name = strings.ToLower(mangled.Replace(strings.Trim(name, " \t\r\n[]")))
-	return slices.Contains([]string{"_method", "x_http_method_override", "x_http_method", "x_method_override"}, name)
-}
+var (
+	charset     = regexp.MustCompile(`(?i)^` + charsets + `$`)
+	typeCharset = regexp.MustCompile(`(?i);\s*charset\s*=\s*"?` + charsets + `"?\s*(?:;|$)`)
+)
 
 var (
 	escapedUnit = regexp.MustCompile(`\\u[0-9a-fA-F]{4}`)
 	looseMethod = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])_method`)
 
 	plainBoundary = regexp.MustCompile(`^[0-9A-Za-z'()+_./:=?-]{1,70}$`)
-	extendedName  = regexp.MustCompile(`(?i)(?:^|[;\s])name\*`)
 )
 
 // looseOverride looks for the parameter in JSON that only lenient parsers take.
 func looseOverride(body string) bool {
-	s := escapedUnit.ReplaceAllStringFunc(strings.ReplaceAll(body, "\x00", ""), func(e string) string {
+	return looseMethod.MatchString(strings.ReplaceAll(unescapeUnits(strings.ReplaceAll(body, "\x00", "")), `\`, ""))
+}
+
+func unescapeUnits(s string) string {
+	return escapedUnit.ReplaceAllStringFunc(s, func(e string) string {
 		v, _ := strconv.ParseUint(e[2:], 16, 16)
 		return string(rune(v))
 	})
-	return looseMethod.MatchString(strings.ReplaceAll(s, `\`, ""))
 }
 
 // multipart reads a multipart body and refuses one that isn't strictly what
 // it says: PHP finds parts after the closing boundary, takes a boundary line
 // that ends in a bare newline, and the first thing called boundary in the
-// Content-Type.
+// Content-Type. So the boundary may stand nowhere but between parts.
 func (r *request) multipart(ct, mt string, params map[string]string, override func(name, value string)) error {
 	boundary := params["boundary"]
 	if !strings.HasPrefix(mt, "multipart/") || !plainBoundary.MatchString(boundary) || strings.Contains(ct, "*") {
@@ -177,53 +177,93 @@ func (r *request) multipart(ct, mt string, params map[string]string, override fu
 			return errRequest
 		}
 	}
-	mr := multipart.NewReader(bytes.NewReader(r.body), boundary)
-	marks := 1 // the closing one
-	for {
-		p, err := mr.NextRawPart()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
+	parts := strings.Split(string(r.body), "--"+boundary)
+	last := len(parts) - 1
+	if end, ok := strings.CutPrefix(parts[last], "--"); !ok || last == 0 || strings.Trim(end, " \r\n") != "" || strings.Trim(parts[0], "\r\n") != "" {
+		return errRequest
+	}
+	nl := "\r\n"
+	if strings.HasPrefix(parts[1], "\n") {
+		nl = "\n" // written by hand
+	}
+	for _, p := range parts[1:last] {
+		p, begins := strings.CutPrefix(p, nl)
+		p, ends := strings.CutSuffix(p, nl)
+		head, value, ok := strings.Cut(p, nl+nl)
+		if !begins || !ends || !ok {
 			return errRequest
 		}
-		marks++
-		name, err := partName(p.Header, mt == "multipart/form-data")
-		if err != nil {
+		name, ok := partName(strings.Split(head, nl))
+		if !ok {
 			return errRequest
 		}
-		if overrides(name) {
-			v, err := io.ReadAll(p)
-			if err != nil {
-				return errRequest
-			}
-			override(name, string(v))
-		}
+		override(name, value)
 		if mt == "multipart/form-data" {
 			r.addName(name)
 		}
 	}
-	if bytes.Count(r.body, []byte("--"+boundary)) != marks {
-		return errRequest
-	}
 	return nil
 }
 
-func partName(h textproto.MIMEHeader, needed bool) (string, error) {
-	ds := h["Content-Disposition"]
-	if len(ds) == 0 && !needed {
-		return "", nil
+var (
+	// disposition: ZAP writes its attacks on a file's name between the quotes
+	// as they are, so what follows filename= after a plain name may be
+	// anything. (partName looks at it once more.)
+	disposition = func() *regexp.Regexp {
+		const value = `("[^"\\]*"|[^\s"\\;,=]+)`
+		return regexp.MustCompile(`(?i)^[a-z-]+ *; *(?:(?:filename\*?=` + value + ` *; *)*name=` + value + `|name=` + value + ` *; *filename\*?=.*)$`)
+	}()
+	// otherName is a second name=, with an override in it or encoded.
+	otherName = regexp.MustCompile(`(?is)(?:^|[^a-z0-9])name\s*(?:\*|=.*(?:method|=\?))`)
+	// A request within a part is another method for sure (OData's $batch).
+	partInPart = regexp.MustCompile(`(?i)^(?:multipart/|application/http)`)
+)
+
+// partName returns the name of a part from its header. Without a name, Rack
+// takes the Content-ID or the file's name; its older versions find ";name="
+// anywhere in the header, also in quotes and after another header's name; Tomcat
+// decodes the encoded words of mail in a name, and Jetty \u005f. So only
+// the headers browsers and scanners send may be there, and one plain name.
+func partName(header []string) (name string, ok bool) {
+	var seen []string
+	rest := ""
+	for _, l := range header {
+		k, v, found := strings.Cut(l, ":")
+		k, v = strings.ToLower(k), strings.TrimLeft(v, " ")
+		if !found || slices.Contains(seen, k) || strings.ContainsFunc(l, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+			return "", false
+		}
+		seen = append(seen, k)
+		switch k {
+		case "content-disposition":
+			m := disposition.FindStringSubmatchIndex(v)
+			if m == nil {
+				return "", false
+			}
+			at, end := m[4], m[5]
+			if at < 0 {
+				at, end = m[6], m[7]
+			}
+			name = strings.Trim(v[at:end], `"`)
+			v = v[:at-len("name=")] + v[at:]
+		case "content-type":
+			if partInPart.MatchString(v) {
+				return "", false
+			}
+		case "content-length", "content-transfer-encoding":
+		default:
+			return "", false
+		}
+		rest += v + "\n"
 	}
-	if len(ds) != 1 || extendedName.MatchString(ds[0]) { // name* is another name to some
-		return "", errRequest
-	}
-	_, params, err := mime.ParseMediaType(ds[0])
-	return params["name"], err
+	rest = strings.NewReplacer(`\`, "", `"`, "", "'", "").Replace(unescapeUnits(lenient(rest)))
+	return name, name != "" && !strings.Contains(name, "=?") && !otherName.MatchString(rest)
 }
 
-// addName records a parameter's name if it is fit for the report.
+// addName records a parameter's name if it is fit for the report. An attack on
+// one that overrides the method is always refused, so it is never tested.
 func (r *request) addName(n string) {
-	if n == "" || len(n) > dast.MaxParamName || len(r.names) >= dast.MaxParams || !utf8.ValidString(n) ||
+	if n == "" || dast.OverrideName(n) || len(n) > dast.MaxParamName || len(r.names) >= dast.MaxParams || !utf8.ValidString(n) ||
 		strings.ContainsFunc(n, unicode.IsControl) || slices.Contains(r.names, n) {
 		return
 	}

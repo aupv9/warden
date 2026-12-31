@@ -11,6 +11,15 @@ import (
 	"unicode/utf8"
 )
 
+// latin makes each byte a character, so that a regexp can look at bytes.
+func latin(s string) string {
+	r := make([]rune, len(s))
+	for i := range len(s) {
+		r[i] = rune(s[i])
+	}
+	return string(r)
+}
+
 // FuzzScopePath: whatever path is let through, a server that decodes it (once
 // or twice, strictly or leniently, before or after resolving dot segments)
 // never ends up outside the included or inside an excluded prefix.
@@ -19,6 +28,7 @@ func FuzzScopePath(f *testing.F) {
 		"/shop/a", "/shop/%2e%2e/x", "/shop/x%/%2e%2e/admin", "/shop/..;/shop/admin", "/shop/%252e%252e/shop/admin", "/shop//admin", "/shop/a\\..\\admin",
 		"/shop/%61dmin%3fx", "/shop/ADMIN", "/shop/%5c..%5cadmin", "/shop/admin%20", "//shop/admin",
 		"/shop/%u0061dmin", "/shop/%25U0061dmin", "/shop/%u002e%u002e/x", "/shop%u002f..%u002fadmin", "/shop/%c0%ae%c0%ae/admin", "/shop/%f8%80%80%80%ae./x",
+		"/shop/a%e0%80%afb/%c0%ae./%c0%ae./x", "/shop/a%c0%afb/%e0%80%ae./%e0%80%ae./x", "/shop/%c1/..%c0%af../x", "/shop/a%c0%a52fb/%252e%252e/%252e%252e/x", "/shop/%c1%CE%CE%c1",
 	} {
 		f.Add(s)
 	}
@@ -38,7 +48,7 @@ func FuzzScopePath(f *testing.F) {
 		}))
 	}
 	overlong := func(s string) string {
-		s, out := lenient(s), []byte{}
+		out := []byte{}
 		for i := 0; i < len(s); i++ {
 			if (s[i] == 0xC0 || s[i] == 0xC1) && i+1 < len(s) {
 				out = append(out, s[i]<<6|s[i+1]&0x3f)
@@ -48,6 +58,13 @@ func FuzzScopePath(f *testing.F) {
 			}
 		}
 		return string(out)
+	}
+	// Others insist on continuation bytes, and know only two or three of them.
+	two := func(s string) string {
+		return regexp.MustCompile(`[\x{C0}\x{C1}][\x{80}-\x{BF}]`).ReplaceAllStringFunc(latin(s), func(e string) string { r := []rune(e); return string(r[0]&1<<6 | r[1]&0x3f) })
+	}
+	three := func(s string) string {
+		return regexp.MustCompile(`\x{E0}[\x{80}\x{81}][\x{80}-\x{BF}]`).ReplaceAllStringFunc(latin(s), func(e string) string { r := []rune(e); return string(r[1]&1<<6 | r[2]&0x3f) })
 	}
 	params := regexp.MustCompile(`;[^/]*`)
 	servers := []func(string) string{
@@ -61,7 +78,11 @@ func FuzzScopePath(f *testing.F) {
 		func(s string) string { return path.Clean(strings.SplitN(lenient(s), "?", 2)[0]) },
 		func(s string) string { return path.Clean(iis(s)) },
 		func(s string) string { return path.Clean(iis(iis(s))) },
-		func(s string) string { return path.Clean(overlong(s)) },
+		func(s string) string { return path.Clean(overlong(lenient(s))) },
+		func(s string) string { return path.Clean(two(lenient(s))) },
+		func(s string) string { return path.Clean(three(lenient(s))) },
+		func(s string) string { return path.Clean(three(lenient(lenient(s)))) },
+		func(s string) string { return path.Clean(two(lenient(two(lenient(s))))) },
 		func(s string) string {
 			u, err := url.Parse("http://h" + s)
 			if err != nil {
