@@ -210,10 +210,3 @@ func (s Scope) Template(p string) bool {
 		return true
 	})
 }
-
-// ExcludedPath reports whether a request to path is what exclude rules out,
-// however the server reads it. It is for the requests Warden makes itself, such
-// as a sign-in, which need not be in include_paths.
-func ExcludedPath(exclude []string, path string) bool {
-	return !Scope{Include: []string{"/"}, Exclude: exclude}.Path(path)
-}
