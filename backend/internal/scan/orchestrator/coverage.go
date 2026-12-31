@@ -17,12 +17,12 @@ import (
 const maxManifestTotal = 256 << 20
 
 // maxRuleTimeouts: once so many rules gave up on a file, none is assumed to
-// have looked at it. Past --timeout-threshold (3 by default) Opengrep skips
-// the file's remaining rules, and doesn't say which.
-const maxRuleTimeouts = 3
+// have looked at it. From there on Opengrep skips the file's remaining rules,
+// and doesn't say which.
+const maxRuleTimeouts = sandbox.OpengrepTimeoutThreshold
 
-// opengrepRun is what a succeeded Opengrep run says about itself; nil when
-// Opengrep wasn't selected or didn't succeed.
+// opengrepRun is what an Opengrep run with results says about itself; nil when
+// Opengrep wasn't selected or left none.
 type opengrepRun struct {
 	notes  sarif.Notifications
 	loaded map[string]bool // rule ids
@@ -60,16 +60,18 @@ func (t sourceTree) head(rel string, n int64) []byte {
 	return b
 }
 
-// readNotifications reads what Opengrep's SARIF says besides its results.
-func readNotifications(doc map[string]any, srcDir string) *opengrepRun {
+// readNotifications reads what Opengrep's SARIF says besides its results. An
+// error means that its results can't be used either.
+func readNotifications(doc map[string]any, srcDir string) (*opengrepRun, error) {
 	run := &opengrepRun{loaded: sarif.LoadedRules(doc, "opengrep")}
 	exists := func(string) bool { return false }
 	if root, err := os.OpenRoot(srcDir); err == nil {
 		defer root.Close()
 		exists = sourceTree{root}.exists
 	}
-	run.notes = sarif.ParseNotifications(doc, exists)
-	return run
+	var err error
+	run.notes, err = sarif.ParseNotifications(doc, exists)
+	return run, err
 }
 
 // sourceCoverage describes what a source scan looked at. It must run before the

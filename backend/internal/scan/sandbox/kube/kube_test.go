@@ -261,6 +261,34 @@ func TestRunTrivyArtifacts(t *testing.T) {
 	}
 }
 
+// Opengrep that ran out of time on part of the upload still delivers what it
+// found, and it plans with what is left of the scan's own time.
+func TestRunPartialResults(t *testing.T) {
+	c := newCluster(t)
+	var args []string
+	started := c.onCreate
+	c.onCreate = func(p *corev1.Pod) {
+		args = p.Spec.Containers[0].Args
+		started(p)
+	}
+	c.scanner = func(d string) []corev1.ContainerStatus {
+		must(t, os.WriteFile(filepath.Join(d, "out", "result.sarif"), []byte(`{"runs":[]}`), 0o644))
+		return []corev1.ContainerStatus{terminated(containerScanner, 10, "Error", "warden: 1 files not analyzed"), running(containerOut)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	r := c.b.Run(ctx, sandbox.Tools["opengrep"], runConfig(scanDir(t, false, false)))
+	if r.Status != sandbox.Timeout || !r.Partial || r.Sarif == "" || r.Error == "" {
+		t.Fatalf("run %+v", r)
+	}
+	if _, err := os.Stat(r.Sarif); err != nil {
+		t.Fatal(err)
+	}
+	if len(args) < 6 || args[0] != "-I" || args[4] != "opengrep" || args[3] == sandbox.Tools["opengrep"].Command[4] {
+		t.Fatalf("args %.40q", args)
+	}
+}
+
 func TestRunFailures(t *testing.T) {
 	for _, c := range []struct {
 		name     string

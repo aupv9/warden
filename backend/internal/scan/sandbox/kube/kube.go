@@ -149,6 +149,7 @@ func (b *Backend) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.RunC
 	if err != nil {
 		return result(failed("input: %v", err))
 	}
+	spec = spec.ForDeadline(ctx)
 	pod, err := scannerPod(spec, c, b.Config, in)
 	if err != nil {
 		return result(failed("%v", err))
@@ -182,8 +183,7 @@ func (b *Backend) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.RunC
 		}
 		return result(&runError{status: sandbox.Failed, msg: msg, code: code})
 	}
-	return sandbox.ToolRun{Tool: spec.Name, Status: sandbox.Succeeded, DurationMS: time.Since(started).Milliseconds(),
-		Sarif: sarifPath, Artifacts: sandbox.CollectArtifacts(spec, outDir)}
+	return spec.Finished(code, time.Since(started).Milliseconds(), sarifPath, outDir)
 }
 
 // drive is steps 2 to 4; it returns the scanner's terminated state, with

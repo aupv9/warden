@@ -190,17 +190,26 @@ type Deps interface {
 	KillTool(scanID, tool string)
 }
 
+// hasResults: the tool left a report to read, of everything or (Partial) of
+// all files but those it names.
+func hasResults(r sandbox.ToolRun) bool {
+	return (r.Status == sandbox.Succeeded || r.Partial) && r.Sarif != ""
+}
+
 func FinalStatus(runs []sandbox.ToolRun) ScanStatus {
-	ok := 0
+	ok, some := 0, 0
 	for _, r := range runs {
 		if r.Status == sandbox.Succeeded {
 			ok++
+		}
+		if r.Status == sandbox.Succeeded || r.Partial {
+			some++
 		}
 	}
 	switch {
 	case ok == len(runs):
 		return Completed
-	case ok > 0:
+	case some > 0:
 		return Partial
 	}
 	return Failed
@@ -295,7 +304,7 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 	trivyOK := false
 	for i := range runs {
 		run := &runs[i]
-		if run.Status != sandbox.Succeeded || run.Sarif == "" {
+		if !hasResults(*run) {
 			continue
 		}
 		var loaded map[string]bool
@@ -317,16 +326,26 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 		if err == nil {
 			fs, rep, err = parseRun(*run, src.rootDir, srcDir, job.Target, kind == KindHistory, layers, job.OrgRules[run.Tool].Severity, loaded, said)
 		}
+		if err == nil && run.Partial && (said == nil || said.notes.Unanalyzed == 0) {
+			err = sarif.ErrIncomplete // of what, it doesn't say
+		}
 		if err == nil && kind == KindHistory {
 			out.History, err = loadHistory(run.Artifacts[sandbox.ArtifactHistory], deps.Limits().HistoryMaxCommits)
 		}
 		if err != nil {
 			slog.Warn("scanner output rejected", "scan_id", job.ScanID, "tool", run.Tool, "err", err)
-			run.Status, run.Error = sandbox.Failed, err.Error()
+			run.Status, run.Partial, run.Error = sandbox.Failed, false, err.Error()
 			if err := deps.SetToolStatus(ctx, job.ScanID, *run); err != nil {
 				return nil, err
 			}
 			continue
+		}
+		if said != nil && said.notes.Unanalyzed > 0 && !run.Partial {
+			// The report counts, not the exit code.
+			run.Status, run.Partial = sandbox.Timeout, true
+			if err := deps.SetToolStatus(ctx, job.ScanID, *run); err != nil {
+				return nil, err
+			}
 		}
 		out.Findings[run.Tool] = fs
 		if loaded != nil {
@@ -647,7 +666,11 @@ func parseRun(run sandbox.ToolRun, rootDir, srcDir, imageTarget string, history 
 		maps.Copy(loaded, sarif.LoadedOrgRules(doc, run.Tool))
 	}
 	if said != nil {
-		*said = *readNotifications(doc, srcDir)
+		run, err := readNotifications(doc, srcDir)
+		if err != nil {
+			return nil, nil, err
+		}
+		*said = *run
 	}
 	fs, err := sarif.Parse(doc, run.Tool, opts)
 	if err != nil || rep == nil {

@@ -191,6 +191,26 @@ func TestDetectLanguage(t *testing.T) {
 	}
 }
 
+// Opengrep's driver tells code from data by the same extensions as the
+// coverage report: code it doesn't know of would never get the light analysis.
+func TestDriverKnowsCodeExtensions(t *testing.T) {
+	raw, err := os.ReadFile("../sandbox/opengrep_driver.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(raw), `CODE = set("""`)
+	list, _, ok := strings.Cut(list, `""".split())`)
+	if !ok {
+		t.Fatal("no CODE in the driver")
+	}
+	known := strings.Fields(list)
+	for ext, lang := range langByExt {
+		if slices.Contains(known, ext[1:]) == (dataLangs[lang] || lang == "json") {
+			t.Errorf("%s (%s): in the driver's list %t", ext, lang, slices.Contains(known, ext[1:]))
+		}
+	}
+}
+
 func TestLanguageReportIsBounded(t *testing.T) {
 	files := map[langKey]int{}
 	for i := range 200 {
@@ -203,15 +223,21 @@ func TestLanguageReportIsBounded(t *testing.T) {
 	}
 }
 
-// A file on which several rules gave up may have lost the others too.
+// Up to the threshold only the rules that gave up on a file are lost; from it
+// on, the others didn't run either.
 func TestManyTimeoutsLoseTheFile(t *testing.T) {
 	data, sha := zipOf(t, map[string]string{"a.py": "x", "b.py": "x"})
 	d := newDeps(t, data, map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded})
 	var notes [][2]string
-	for _, on := range []string{"r1 on /src/a.py", "r2 on /src/a.py", "r1 on /src/b.py", "r2 on /src/b.py", "r3 on /src/b.py"} {
-		notes = append(notes, [2]string{"Timeout", "Timeout when running " + on + ":\n "})
+	timeout := func(rule int, file string) {
+		notes = append(notes, [2]string{"Timeout", fmt.Sprintf("Timeout when running r%d on /src/%s:\n ", rule, file)})
 	}
-	notes = append(notes, [2]string{"Out of memory", "Out of memory when running r4 on /src/b.py:\n "})
+	timeout(1, "a.py")
+	timeout(2, "a.py")
+	for i := range sandbox.OpengrepTimeoutThreshold - 1 {
+		timeout(i, "b.py")
+	}
+	notes = append(notes, [2]string{"Out of memory", "Out of memory when running r99 on /src/b.py:\n "})
 	d.opengrepDoc = opengrepSarif([]string{"r1"}, notes...)
 	out, err := Execute(context.Background(), newJob(sha, "opengrep"), d)
 	if err != nil {
@@ -223,6 +249,71 @@ func TestManyTimeoutsLoseTheFile(t *testing.T) {
 	}
 	if got := skipsOf(out.Coverage); got["opengrep/timeout"] != "2 a.py b.py" || got["opengrep/tool_error"] != "1 b.py" {
 		t.Fatalf("%v", got)
+	}
+}
+
+func withDriverNotes(doc st.M, said st.M) st.M {
+	doc["runs"].([]any)[0].(st.M)["properties"] = st.M{"warden": said}
+	return doc
+}
+
+// Files with the light analysis are reported, and don't make a scan incomplete;
+// files without any do. Neither lets an issue there be fixed.
+func TestLimitedAndUnanalyzedFiles(t *testing.T) {
+	data, sha := zipOf(t, map[string]string{"app/x.min.js": "x", "app/slow.py": "x", "app/ok.py": "x", "app/bad.py": "x"})
+	finding := st.M{"ruleId": "data.rules.python.a", "message": st.M{"text": "m"}, "locations": []any{st.M{"physicalLocation": st.M{
+		"artifactLocation": st.M{"uri": "/src/app/ok.py"}, "region": st.M{"startLine": 1}}}}}
+	for _, c := range []struct {
+		name     string
+		run      sandbox.ToolRun
+		said     st.M
+		notes    [][2]string
+		status   ScanStatus
+		tool     sandbox.ToolStatus
+		findings int
+		lost     string
+	}{
+		{"limited", sandbox.ToolRun{Status: sandbox.Succeeded}, st.M{"reduced": []any{"app/x.min.js"}}, nil, Completed, sandbox.Succeeded, 1, "x.min.js"},
+		{"timeout", sandbox.ToolRun{Status: sandbox.Timeout, Partial: true}, st.M{"reduced": []any{"app/x.min.js"}, "timeout": []any{"app/slow.py"}, "tool_error": []any{"app/bad.py"}}, nil,
+			Partial, sandbox.Timeout, 1, "bad.py slow.py x.min.js"},
+		// The exit code and the report disagree.
+		{"timeout reported alone", sandbox.ToolRun{Status: sandbox.Succeeded}, st.M{"timeout": []any{"app/slow.py"}}, nil, Partial, sandbox.Timeout, 1, "slow.py"},
+		{"which files isn't said", sandbox.ToolRun{Status: sandbox.Timeout, Partial: true}, st.M{}, nil, Failed, sandbox.Failed, 0, ""},
+		{"a file that isn't there", sandbox.ToolRun{Status: sandbox.Timeout, Partial: true}, st.M{"timeout": []any{"app/gone.py"}}, nil, Failed, sandbox.Failed, 0, ""},
+		{"engine killed", sandbox.ToolRun{Status: sandbox.Succeeded}, st.M{}, [][2]string{{"SemgrepError", "the engine was killed"}}, Failed, sandbox.Failed, 0, ""},
+		{"no report", sandbox.ToolRun{Status: sandbox.Timeout}, st.M{}, nil, Failed, sandbox.Timeout, 0, ""},
+	} {
+		d := newDeps(t, data, map[string]sandbox.ToolStatus{"opengrep": c.run.Status})
+		d.partial = c.run.Partial
+		d.opengrepDoc = withDriverNotes(opengrepSarif([]string{"data.rules.python.a"}, c.notes...), c.said)
+		d.opengrepDoc["runs"].([]any)[0].(st.M)["results"] = []any{finding}
+		out, err := Execute(context.Background(), newJob(sha, "opengrep"), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Status != c.status || out.Runs[0].Status != c.tool || d.toolStatus["opengrep"] != c.tool || len(out.Findings["opengrep"]) != c.findings {
+			t.Errorf("%s: %+v, stored %s", c.name, out, d.toolStatus["opengrep"])
+		}
+		if out.Runs[0].Partial != (c.status == Partial) {
+			t.Errorf("%s: partial %t", c.name, out.Runs[0].Partial)
+		}
+		var lost []string
+		for f, rules := range out.Unscanned["opengrep"] {
+			if rules != nil {
+				t.Errorf("%s: only %v lost on %s", c.name, rules, f)
+			}
+			lost = append(lost, f)
+		}
+		slices.Sort(lost)
+		if got := strings.Join(lost, " "); got != c.lost {
+			t.Errorf("%s: unscanned %q", c.name, got)
+		}
+		if c.name == "timeout" {
+			want := map[string]string{"opengrep/limited": "1 x.min.js", "opengrep/timeout": "1 slow.py", "opengrep/tool_error": "1 bad.py"}
+			if got := skipsOf(out.Coverage); !maps.Equal(got, want) {
+				t.Errorf("%v", got)
+			}
+		}
 	}
 }
 
