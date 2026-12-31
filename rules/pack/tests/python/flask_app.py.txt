@@ -5,6 +5,7 @@ import tarfile
 from urllib.parse import quote, urlparse
 
 import flask
+import psycopg2.sql
 import requests
 import yaml
 from flask import Flask, redirect, render_template_string, request, send_file, url_for
@@ -189,3 +190,11 @@ def unpack_checked(path, target):
     with tarfile.open(path) as tar:
         # ok: zip-slip
         tar.extractall(target, filter="data")
+
+
+@app.route("/table/<name>")
+def table(name):
+    # ok: sql-injection
+    cur.execute(psycopg2.sql.SQL("SELECT * FROM {}").format(psycopg2.sql.Identifier(name)))
+    # ruleid: sql-injection
+    cur.execute(psycopg2.sql.SQL("SELECT * FROM " + name))

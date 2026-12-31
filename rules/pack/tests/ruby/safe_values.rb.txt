@@ -1,0 +1,77 @@
+class ReportsController < ApplicationController
+  NAME = /\A[a-z]+\z/
+
+  def escaped
+    # ok: sql-injection
+    User.where("name = #{ActiveRecord::Base.connection.quote(params[:name])}")
+    # ok: sql-injection
+    User.where("#{User.connection.quote_column_name(params[:column])} = 1")
+    like = User.sanitize_sql_like(params[:name])
+    # ok: sql-injection
+    User.where("name LIKE '#{like}'")
+    # ruleid: sql-injection
+    User.where("name = '#{params[:name].strip}'")
+  end
+
+  def fallback
+    sort = %w[name age].include?(params[:sort]) ? params[:sort] : "name"
+    # ok: sql-injection
+    User.find_by_sql("SELECT * FROM users ORDER BY #{sort}")
+  end
+
+  def fallback_of_another
+    other = %w[name age].include?(params[:other]) ? "name" : params[:sort]
+    # ruleid: sql-injection
+    User.find_by_sql("SELECT * FROM users ORDER BY #{other}")
+  end
+
+  def flag
+    by_time = params[:order] && %w[created_at seen_at].include?(params[:order])
+    if by_time
+      order = "users.#{params[:order]} DESC"
+    end
+    # ok: sql-injection
+    User.find_by_sql(order)
+  end
+
+  def whole_match
+    name = params[:name]
+    return unless name.match?(/\A[a-z]+\z/)
+    # ok: command-injection
+    system("report #{name}")
+  end
+
+  def whole_match_constant
+    name = params[:name]
+    return unless name =~ NAME
+    # ok: command-injection
+    system("report #{name}")
+  end
+
+  # ^ and $ match at each line: "x\n; id" passes.
+  def line_match
+    name = params[:name]
+    return unless name.match?(/^[a-z]+$/)
+    # ruleid: command-injection
+    system("report #{name}")
+  end
+
+  def known_name
+    id = params[:id]
+    raise ActiveRecord::RecordNotFound unless SiteSetting.has_setting?(id)
+    # ok: code-injection
+    SiteSetting.public_send(id)
+  end
+
+  def answers
+    # ruleid: code-injection
+    current_user.public_send(params[:id]) if current_user.respond_to?(params[:id])
+  end
+
+  def configured_host
+    # ok: ssrf
+    HTTParty.get("#{Settings.api_url}/items/#{params[:id]}")
+    # ruleid: ssrf
+    HTTParty.get("#{URI.parse(params[:url])}/items")
+  end
+end

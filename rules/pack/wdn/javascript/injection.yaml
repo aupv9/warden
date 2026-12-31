@@ -100,6 +100,44 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # Escaped for SQL
+      - patterns:
+          - pattern: $DB.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: ^(escape|escapeId|escapeLiteral|escapeIdentifier)$
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i).*(sql|sqlstring|db|database|conn|connection|pool|client|pg|format)$
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -283,6 +321,35 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -478,6 +545,42 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -654,6 +757,42 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       - by-side-effect: true
         patterns:
@@ -811,6 +950,55 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
+      # Upload handlers (multer, formidable, busboy) name the files themselves.
+      - exact: true
+        patterns:
+          - pattern: $FILES.map(($F) => $F.filepath)
+      - patterns:
+          - pattern: $F.path
+          - pattern-either:
+              - pattern-inside: for (const $F of $R.files) { ... }
+              - pattern-inside: "$R.files.$EACH(($F) => { ... })"
+              - pattern-inside: "$R.files.$EACH(async ($F) => { ... })"
+              - pattern-inside: "$R.files.$EACH(($F) => $E)"
+      # normalize() leaves "../" only at the start, where this removes it.
+      - pattern: path.normalize(...).replace(/^(\.\.(\/|\\|$))+/, "")
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       - pattern: path.basename(...)
       - pattern: basename(...)
@@ -1038,6 +1226,42 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       - pattern: encodeURIComponent(...)
       - pattern: encodeURI(...)
@@ -1302,6 +1526,42 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       - pattern: encodeURIComponent(...)
       - pattern: encodeURI(...)
@@ -1580,6 +1840,35 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       # The result of an asynchronous call isn't the value passed to it.
       - exact: true
@@ -1614,7 +1903,7 @@ rules:
               - pattern: $M.$F(...).then(...)
           - metavariable-regex:
               metavariable: $F
-              regex: ^(find\\w*|create|update\\w*|query|execute|save|aggregate|count\\w*)$
+              regex: ^(find\w*|create|update\w*|query|execute|save|aggregate|count\w*)$
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -1807,6 +2096,42 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # A record found by a request value isn't that value.
+      - exact: true
+        patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       - by-side-effect: true
         patterns:
@@ -1969,6 +2294,35 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      # Placeholders made from a list's length, not from its values
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.map(() => "...")
+              - patterns:
+                  - pattern: $LIST.map(($A, $I) => $E)
+                  - metavariable-regex:
+                      metavariable: $A
+                      regex: ^_
+      # ALLOWED.includes(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.$HAS($X) ? $X : $ELSE"
+              - pattern-inside: "!$ALLOWED.$HAS($X) ? $ELSE : $X"
+          - metavariable-regex:
+              metavariable: $HAS
+              regex: ^(includes|has|test|hasOwnProperty)$
+          - pattern: $X
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              const $TABLE = {...};
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["'`\d])
 
       # An allow-list or a full-match test of the value
       - by-side-effect: true

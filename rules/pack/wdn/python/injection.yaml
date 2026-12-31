@@ -118,6 +118,15 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      # psycopg quotes these itself.
+      - patterns:
+          - pattern: $SQL.$PART(...)
+          - metavariable-regex:
+              metavariable: $PART
+              regex: ^(Identifier|Literal|Placeholder)$
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: ^(psycopg2?\.)?sql$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
