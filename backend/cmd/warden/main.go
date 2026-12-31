@@ -4,7 +4,7 @@
 //	export WARDEN_TOKEN=wdn_...        # an API token with scope scan:write
 //	warden scan --url https://warden.example --org ORG_ID --project PROJECT_ID \
 //	    [--dir .] [--tools gitleaks,opengrep] [--fail-on high] [--fail-on-kev] [--timeout 30m] \
-//	    [--allow-incomplete] [--comment auto [--comment-inline]] [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
+//	    [--allow-incomplete] [--ignore-context test,vendored] [--comment auto [--comment-inline]] [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
 //	warden scan ... --image ghcr.io/acme/api:1.2           # docker save, then an image scan
 //	warden scan ... --image-tar api.tar --target ghcr.io/acme/api [--image-ref ghcr.io/acme/api:1.2]
 //	warden scan ... [--dir .] --history                   # every commit (git bundle), Gitleaks only
@@ -16,6 +16,8 @@
 // the server recorded. --fail-on-kev also fails the gate on any issue whose
 // CVE is on CISA's Known Exploited Vulnerabilities list, whatever its severity.
 // The gate also fails when a scanner didn't finish, unless --allow-incomplete.
+// --ignore-context leaves issues in test, vendored or generated code out of the
+// gate; the report and the comment say how many.
 // --comment auto|github|gitlab posts a summary on the pull or merge request
 // (comment.go), and --comment-inline also comments on the changed lines with
 // new blocking issues (inline.go); neither changes the exit status.
@@ -41,6 +43,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -48,6 +51,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/pack"
 )
 
@@ -57,12 +61,13 @@ const (
 	exitError      = 2
 
 	usage = `usage: warden scan --url URL --org ORG_ID --project PROJECT_ID [--dir DIR] [--tools a,b] [--fail-on high]
-                   [--fail-on-kev] [--allow-incomplete] [--timeout 30m] [--sbom-out FILE [--sbom-format cyclonedx|spdx]]
+                   [--fail-on-kev] [--allow-incomplete] [--ignore-context test,vendored,generated] [--timeout 30m]
+                   [--sbom-out FILE [--sbom-format cyclonedx|spdx]]
                    [--image REF | --image-tar FILE --target REPO [--image-ref REF] | --history]
                    [--comment auto|github|gitlab|off [--comment-inline]]
        warden import --url URL --org ORG_ID --project PROJECT_ID --tool TOOL [--format sarif|gitlab-sast]
-                   [--category C] [--fail-on high] [--fail-on-kev] [--allow-incomplete] [--timeout 30m]
-                   [--comment auto|github|gitlab|off] FILE
+                   [--category C] [--fail-on high] [--fail-on-kev] [--allow-incomplete]
+                   [--ignore-context test,vendored,generated] [--timeout 30m] [--comment auto|github|gitlab|off] FILE
 The API token is read from $WARDEN_TOKEN; --comment uses $GITHUB_TOKEN or $WARDEN_GITLAB_TOKEN.`
 )
 
@@ -147,6 +152,8 @@ type options struct {
 	commentInline bool
 	// --allow-incomplete: a scan some tool didn't finish may pass the gate.
 	allowIncomplete bool
+	// --ignore-context: code contexts whose issues the gate doesn't count.
+	ignoreContext []string
 
 	// history: bundle every commit of dir (a history scan, Gitleaks only).
 	history bool
@@ -158,9 +165,9 @@ type options struct {
 // commonFlags are the flags every command takes: the server and project, the
 // gate, the deadline and the pull request comment.
 type commonFlags struct {
-	server, org, project, failOn, comment *string
-	failOnKEV, allowIncomplete            *bool
-	timeout                               *time.Duration
+	server, org, project, failOn, comment, ignoreContext *string
+	failOnKEV, allowIncomplete                           *bool
+	timeout                                              *time.Duration
 }
 
 func addCommonFlags(fs *flag.FlagSet) commonFlags {
@@ -172,6 +179,7 @@ func addCommonFlags(fs *flag.FlagSet) commonFlags {
 		timeout:         fs.Duration("timeout", 30*time.Minute, "give up (and cancel the scan) after this long"),
 		failOnKEV:       fs.Bool("fail-on-kev", false, "also fail on any issue whose CVE is known exploited (CISA KEV)"),
 		allowIncomplete: fs.Bool("allow-incomplete", false, "let the gate pass although a scanner didn't finish"),
+		ignoreContext:   fs.String("ignore-context", "", "don't count issues in this code: test, vendored, generated (comma-separated)"),
 		comment:         fs.String("comment", commentOff, "comment on the pull/merge request: auto|github|gitlab|off"),
 	}
 }
@@ -182,6 +190,15 @@ func (cf commonFlags) apply(o *options, getenv func(string) string) []string {
 	o.failOn, o.failOnKEV, o.timeout, o.comment, o.getenv = *cf.failOn, *cf.failOnKEV, *cf.timeout, *cf.comment, getenv
 	o.allowIncomplete = *cf.allowIncomplete
 	var problems []string
+	for _, x := range strings.Split(*cf.ignoreContext, ",") {
+		switch x = strings.TrimSpace(x); {
+		case x == "" || slices.Contains(o.ignoreContext, x):
+		case x == codecontext.App || !slices.Contains(codecontext.All, x):
+			problems = append(problems, "--ignore-context: must be test, vendored or generated")
+		default:
+			o.ignoreContext = append(o.ignoreContext, x)
+		}
+	}
 	var err error
 	switch o.comment {
 	case commentOff, commentAuto, commentGitHub, commentGitLab:

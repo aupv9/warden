@@ -128,6 +128,11 @@ func checkCode(t *testing.T, s string) {
 
 var issueLink = regexp.MustCompile(`^\[([^\]]*(?:\\\][^\]]*)*)\]\(<https://warden\.example/orgs/[0-9a-f-]{36}/issues/[0-9a-f-]{36}>\)(?: |$)`)
 
+var markCell = regexp.MustCompile(`^(\*\*New\*\*)? ?(KEV)? ?(In (test|vendored|generated) code)?$`)
+
+// notCountedLine holds nothing but words and numbers of the CLI's own.
+var notCountedLine = regexp.MustCompile(`^\*\*Not counted:\*\* this gate ignores ((, )?(test|vendored|generated) code \(Critical \d+ · High \d+ · Medium \d+ · Low \d+( · known exploited \d+)?\))+\.$`)
+
 // checkRow checks one rendered table row cell by cell.
 func checkRow(t *testing.T, row string) {
 	t.Helper()
@@ -136,7 +141,7 @@ func checkRow(t *testing.T, row string) {
 		t.Fatalf("row broke out of its cells: %q", row)
 	}
 	mark, sev, iss, rule, loc := strings.TrimSpace(c[1]), strings.TrimSpace(c[2]), strings.TrimSpace(c[3]), strings.TrimSpace(c[4]), strings.TrimSpace(c[5])
-	if mark != "" && mark != "**New**" && mark != "KEV" && mark != "**New** KEV" {
+	if !markCell.MatchString(mark) {
 		t.Fatalf("mark %q", mark)
 	}
 	if severityLabels[strings.ToLower(sev)] != sev && sev != "Unknown" {
@@ -191,6 +196,7 @@ func checkBody(t *testing.T, c client, body string) {
 			rows++
 		case strings.HasPrefix(line, "[Scan in Warden](<https://warden.example/orgs/"), strings.HasPrefix(line, "### Warden: "),
 			line == "|---|---|---|---|---|":
+		case notCountedLine.MatchString(line):
 		case strings.HasPrefix(line, "**"):
 			m := gapLine.FindStringSubmatch(line)
 			if m == nil {
