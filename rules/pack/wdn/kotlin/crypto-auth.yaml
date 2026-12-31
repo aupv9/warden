@@ -17,14 +17,24 @@ rules:
       security-severity: "7.4"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
-    pattern-either:
-      - pattern: |
-          fun checkServerTrusted($A: $T1, $B: $T2) { }
-      - pattern: |
-          fun checkServerTrusted($A: $T1, $B: $T2) = Unit
-      - pattern: |
-          fun checkServerTrusted($A: $T1, $B: $T2) { return }
-      - pattern: InsecureTrustManagerFactory.INSTANCE
+    patterns:
+      - pattern-either:
+          - pattern: |
+              fun checkServerTrusted($A: $T1, $B: $T2) { }
+          - pattern: |
+              fun checkServerTrusted($A: $T1, $B: $T2) = Unit
+          - pattern: |
+              fun checkServerTrusted($A: $T1, $B: $T2) { return }
+          - pattern: InsecureTrustManagerFactory.INSTANCE
+      # Under a condition that says so: a setting of the operator (insecure, skip_tls_verify) or a loopback address
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if (<... $OPT ...>) { ... }
+            - metavariable-regex:
+                metavariable: $OPT
+                regex: (?i)^[$\w.>()-]*(insecure|is_?loopback|is_?local(host)?|untrusted|self_?signed|trust_?(all|any|server|cert)|(skip|ignore|disable|without|allow|accept|bypass|no)_?(all|any|invalid|bad)?_?(tls|ssl|cert|host_?name|verif|valid|check|x509))[$\w]*(\([^()]*\))?$
 
   - id: tls-hostname-verification-disabled
     languages: [kotlin]
@@ -43,18 +53,28 @@ rules:
       security-severity: "7.4"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
-    pattern-either:
-      - pattern: "HostnameVerifier { $A, $B -> true }"
-      - pattern: "$C.hostnameVerifier { $A, $B -> true }"
-      - pattern: "$C.setHostnameVerifier { $A, $B -> true }"
-      - pattern: |
-          fun verify($A: $T1, $B: $T2): Boolean { return true }
-      - pattern: |
-          fun verify($A: $T1, $B: $T2): Boolean = true
-      - pattern: |
-          fun verify($A: $T1, $B: $T2) = true
-      - pattern: NoopHostnameVerifier.INSTANCE
-      - pattern: NoopHostnameVerifier()
+    patterns:
+      - pattern-either:
+          - pattern: "HostnameVerifier { $A, $B -> true }"
+          - pattern: "$C.hostnameVerifier { $A, $B -> true }"
+          - pattern: "$C.setHostnameVerifier { $A, $B -> true }"
+          - pattern: |
+              fun verify($A: $T1, $B: $T2): Boolean { return true }
+          - pattern: |
+              fun verify($A: $T1, $B: $T2): Boolean = true
+          - pattern: |
+              fun verify($A: $T1, $B: $T2) = true
+          - pattern: NoopHostnameVerifier.INSTANCE
+          - pattern: NoopHostnameVerifier()
+      # Under a condition that says so: a setting of the operator (insecure, skip_tls_verify) or a loopback address
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if (<... $OPT ...>) { ... }
+            - metavariable-regex:
+                metavariable: $OPT
+                regex: (?i)^[$\w.>()-]*(insecure|is_?loopback|is_?local(host)?|untrusted|self_?signed|trust_?(all|any|server|cert)|(skip|ignore|disable|without|allow|accept|bypass|no)_?(all|any|invalid|bad)?_?(tls|ssl|cert|host_?name|verif|valid|check|x509))[$\w]*(\([^()]*\))?$
 
   - id: weak-password-hash
     languages: [kotlin]
@@ -77,7 +97,7 @@ rules:
     paths:
       exclude: ["*[Pp]wned*"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:

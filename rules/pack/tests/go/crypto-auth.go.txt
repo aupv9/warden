@@ -17,6 +17,27 @@ func client() *http.Client {
 	return nil
 }
 
+func optInClient(cfg Config, env string) *tls.Config {
+	conf := &tls.Config{}
+	if cfg.InsecureSkipTLSVerify {
+		// ok: tls-certificate-validation-disabled
+		conf = &tls.Config{InsecureSkipVerify: true}
+	}
+	if cfg.ignoreTLSErrors && env != "" {
+		// ok: tls-certificate-validation-disabled
+		conf.InsecureSkipVerify = true
+	}
+	if serverIsLocal(cfg.scheme, cfg.url) {
+		// ok: tls-certificate-validation-disabled
+		conf = &tls.Config{InsecureSkipVerify: true, ServerName: cfg.domain}
+	}
+	if env == "staging" {
+		// ruleid: tls-certificate-validation-disabled
+		conf.InsecureSkipVerify = true
+	}
+	return conf
+}
+
 func passwords(password string, content []byte) {
 	// ruleid: weak-password-hash
 	sum := sha256.Sum256([]byte(password))

@@ -17,6 +17,16 @@ public class CryptoAuth
         ServicePointManager.ServerCertificateValidationCallback = delegate { return true; };
         // ok: tls-certificate-validation-disabled
         handler.ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => errors == SslPolicyErrors.None;
+        if (_settings.Smtp.TrustServer)
+        {
+            // ok: tls-certificate-validation-disabled
+            client.ServerCertificateValidationCallback = (s, c, h, e) => true;
+        }
+        if (_settings.IsStaging)
+        {
+            // ruleid: tls-certificate-validation-disabled
+            client.ServerCertificateValidationCallback = (s, c, h, e) => true;
+        }
     }
 
     public void Jwt(JwtBearerOptions options)

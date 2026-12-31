@@ -1,0 +1,15 @@
+<?php
+
+const ORDER = ['name' => 'u.name', 'age' => 'u.age'];
+
+function lookup(mysqli $db, array $templates)
+{
+    // ok: sql-injection
+    $db->query('SELECT * FROM users u ORDER BY ' . ORDER[$_GET['sort']]);
+    $template = $templates[$_GET['page']] ?? null;
+    // ok: file-inclusion
+    include $template;
+    $sort = $_GET['order']['by'];
+    // ruleid: sql-injection
+    $db->query('SELECT * FROM users u ORDER BY ' . $sort);
+}

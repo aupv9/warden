@@ -9,6 +9,14 @@ curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 $client = new Client(['verify' => false, 'timeout' => 5]);
 // ok: tls-certificate-validation-disabled
 $client = new Client(['verify' => '/etc/ssl/internal-ca.pem']);
+if ($config['skip_tls_verify'] || $this->allowSelfSigned) {
+    // ok: tls-certificate-validation-disabled
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+}
+if ($env === 'staging') {
+    // ruleid: tls-certificate-validation-disabled
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+}
 // ruleid: tls-certificate-validation-disabled
 $response = Http::withoutVerifying()->get('https://api.example.com');
 
@@ -30,6 +38,8 @@ $token = md5(uniqid(rand(), true));
 $user->api_key = sha1(microtime());
 // ok: insecure-random-token
 $token = bin2hex(random_bytes(32));
+// ok: insecure-random-token
+$secret = hash('sha256', uniqid(strval(random_int(0, PHP_INT_MAX)), true));
 // ok: insecure-random-token
 $color = rand(0, 255);
 
@@ -61,6 +71,8 @@ class ProfileController extends Controller
         $user->forceFill($request->all())->save();
         // ok: laravel-mass-assignment-force-fill
         $user->forceFill(['name' => $request->input('name')])->save();
+        // ok: laravel-mass-assignment-force-fill
+        $user->forceFill($this->defaults->all())->save();
         // ok: laravel-mass-assignment-force-fill
         $user->fill($request->validated())->save();
     }

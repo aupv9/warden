@@ -21,7 +21,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -287,7 +287,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -520,7 +520,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -845,7 +845,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1181,7 +1181,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1517,7 +1517,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1745,7 +1745,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1973,7 +1973,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -2183,7 +2183,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - pattern: $R.Header.Get("Origin")
       - pattern: $C.GetHeader("Origin")
@@ -2318,7 +2318,7 @@ rules:
       license: MIT
       references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - pattern: "($H : *tar.Header).Name"
       - pattern: "($F : *zip.File).Name"

@@ -22,7 +22,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       # ASP.NET Core and System.Web
       - patterns:
@@ -227,6 +227,105 @@ rules:
                       regex: ^(Query|QueryFirst|QueryFirstOrDefault|QuerySingle|QuerySingleOrDefault|QueryMultiple|Execute|ExecuteScalar|ExecuteReader)(Async)?$
           - focus-metavariable: $Q
 
+  - id: sql-quoted-argument
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      A string argument of this public method is put between quotes in a SQL statement, so a value with a quote
+      in it changes the query. Whoever calls the method may pass request data. Keep the statement constant and
+      bind the value: SqlParameter, Dapper's parameter object, or EF Core's FromSql.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "7.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
+    mode: taint
+    # Only a value between quotes: a table or column name that is put into a
+    # statement (which is what most such code does) comes from the program.
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              public $RET $METHOD(..., string $P, ...) { ... }
+          - pattern-either:
+              - patterns:
+                  - pattern: $TEXT + $P
+                  - metavariable-regex:
+                      metavariable: $TEXT
+                      regex: (?s).*'%?"$
+              - patterns:
+                  - pattern: $TEXT + $P.$M(...)
+                  - metavariable-regex:
+                      metavariable: $TEXT
+                      regex: (?s).*'%?"$
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Trim\w*|To(Lower|Upper)(Invariant)?|ToString)$
+              - patterns:
+                  - pattern: $STRING
+                  - pattern: $"...{$P}..."
+                  - metavariable-regex:
+                      metavariable: $STRING
+                      regex: (?s).*'%?\{[^{}]*\}%?'
+          # A controller's own arguments are request data: sql-injection reports those.
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    class $C : $BASE { ... }
+                - metavariable-regex:
+                    metavariable: $BASE
+                    regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
+          # Quotes doubled before use
+          # Quotes doubled before use
+          - pattern-not-inside: |
+              public $RET $METHOD(...) { ... $P = $P.Replace("'", $Q); ... }
+    pattern-propagators:
+      - pattern: $SB. ... .Append(..., $X, ...)
+        from: $X
+        to: $SB
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new SqlCommand($Q, ...)
+              - pattern: new SqlDataAdapter($Q, ...)
+              - pattern: new OleDbCommand($Q, ...)
+              - pattern: new OdbcCommand($Q, ...)
+              - pattern: new MySqlCommand($Q, ...)
+              - pattern: new MySqlDataAdapter($Q, ...)
+              - pattern: new NpgsqlCommand($Q, ...)
+              - pattern: new SqliteCommand($Q, ...)
+              - pattern: new SQLiteCommand($Q, ...)
+              - pattern: new SqliteDataAdapter($Q, ...)
+              - pattern: new SQLiteDataAdapter($Q, ...)
+              - pattern: new OracleCommand($Q, ...)
+              - pattern: $CMD.CommandText = $Q
+              - pattern: new $CMD { ..., CommandText = $Q, ... }
+              - pattern: $DB.FromSqlRaw($Q, ...)
+              - pattern: $DB.ExecuteSqlRaw($Q, ...)
+              - pattern: $DB.ExecuteSqlRawAsync($Q, ...)
+              - pattern: $DB.SqlQueryRaw<$TYPE>($Q, ...)
+              - pattern: $DB.ExecuteSqlCommand($Q, ...)
+              - pattern: $DB.ExecuteSqlCommandAsync($Q, ...)
+              - pattern: $SESSION.CreateSQLQuery($Q)
+              - pattern: SqlHelper.$EXEC($CONN, $KIND, $Q, ...)
+              # Dapper
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CONN.$M($Q, ...)
+                      - pattern: $CONN.$M<$TYPE>($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $CONN
+                      regex: (?i)^(this\.)?_?\w*(conn|connection|db|database)$
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Query|QueryFirst|QueryFirstOrDefault|QuerySingle|QuerySingleOrDefault|QueryMultiple|Execute|ExecuteScalar|ExecuteReader)(Async)?$
+          - focus-metavariable: $Q
+
   - id: command-injection
     languages: [csharp]
     severity: ERROR
@@ -246,7 +345,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -440,7 +539,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -516,6 +615,8 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: ^(this\.)?_(?!(?i:\w*(conn|db|database|context|http|client|rest|sql|cmd|command|search|session|ldap|xml|doc|formatter|serializer)))[a-z]\w*$|(?i)^(this\.)?\w*(service|repository|repo|manager|mediator|store|dao|cache|helper|processor)$
+      # A random name without an extension: the request picks a folder at most, never an existing file
+      - pattern: Path.Combine(..., Guid.NewGuid().ToString(...))
       - pattern: Path.GetFileName(...)
       - pattern: Path.GetFileNameWithoutExtension(...)
       - pattern: Path.GetExtension(...)
@@ -663,7 +764,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -733,6 +834,18 @@ rules:
         from: $COLL
         to: $X
     pattern-sanitizers:
+      # Links.BuildReturnUrl(settings, ..., code): a URL builder that takes its host from the settings
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $BUILDER.$BUILD($SETTINGS, ...)
+              - pattern: $BUILD($SETTINGS, ...)
+          - metavariable-regex:
+              metavariable: $BUILD
+              regex: (?i)^(build|create|make|get|format)\w*(url|uri|link)$
+          - metavariable-regex:
+              metavariable: $SETTINGS
+              regex: (?i)^[\w.]*(settings|configuration|config|options)$
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)
@@ -836,6 +949,39 @@ rules:
           - pattern-inside: |
               if (<... $U.Host ...>) $THEN
           - focus-metavariable: $X
+      # isAllowedHost(url): the program's own check, by its name. Not isValidUrl(): that is often only the syntax
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK(..., $X, ...)
+              - pattern: $M.$CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|private)\w*$
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|private)\w*$
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -873,7 +1019,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -943,6 +1089,18 @@ rules:
         from: $COLL
         to: $X
     pattern-sanitizers:
+      # Links.BuildReturnUrl(settings, ..., code): a URL builder that takes its host from the settings
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $BUILDER.$BUILD($SETTINGS, ...)
+              - pattern: $BUILD($SETTINGS, ...)
+          - metavariable-regex:
+              metavariable: $BUILD
+              regex: (?i)^(build|create|make|get|format)\w*(url|uri|link)$
+          - metavariable-regex:
+              metavariable: $SETTINGS
+              regex: (?i)^[\w.]*(settings|configuration|config|options)$
       - exact: true
         patterns:
           - pattern: $SERVICE.$CALL(...)
@@ -1070,6 +1228,39 @@ rules:
           - pattern-inside: |
               if (<... $U.Host ...>) $THEN
           - focus-metavariable: $X
+      # isAllowedHost(url): the program's own check, by its name. Not isValidUrl(): that is often only the syntax
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK(..., $X, ...)
+              - pattern: $M.$CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|local|relative|redirect|same_?(site|host|origin)|tothe|tothis)\w*$
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|local|relative|redirect|same_?(site|host|origin)|tothe|tothis)\w*$
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1106,7 +1297,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1248,7 +1439,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1444,7 +1635,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/vulnerabilities/Unsafe_use_of_Reflection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1631,7 +1822,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1778,7 +1969,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -1969,7 +2160,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:

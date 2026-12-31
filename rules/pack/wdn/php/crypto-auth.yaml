@@ -17,20 +17,32 @@ rules:
       security-severity: "7.4"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
-    pattern-either:
-      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, false)
-      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, 0)
-      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, false)
-      - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, 0)
-      - pattern: "[..., CURLOPT_SSL_VERIFYPEER => false, ...]"
-      - pattern: "[..., CURLOPT_SSL_VERIFYPEER => 0, ...]"
-      - pattern: "[..., 'verify_peer' => false, ...]"
-      - pattern: Http::withoutVerifying(...)
-      - pattern: $H->withoutVerifying()
-      - pattern: "Http::withOptions([..., 'verify' => false, ...])"
-      - pattern: "new Client([..., 'verify' => false, ...])"
-      - pattern: "new GuzzleHttp\\Client([..., 'verify' => false, ...])"
-      - pattern: "$C->request($VERB, $URL, [..., 'verify' => false, ...])"
+    patterns:
+      - pattern-either:
+          - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, false)
+          - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYPEER, 0)
+          - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, false)
+          - pattern: curl_setopt($CH, CURLOPT_SSL_VERIFYHOST, 0)
+          - pattern: "[..., CURLOPT_SSL_VERIFYPEER => false, ...]"
+          - pattern: "[..., CURLOPT_SSL_VERIFYPEER => 0, ...]"
+          - pattern: "[..., 'verify_peer' => false, ...]"
+          - pattern: Http::withoutVerifying(...)
+          - pattern: $H->withoutVerifying()
+          - pattern: "Http::withOptions([..., 'verify' => false, ...])"
+          - pattern: "new Client([..., 'verify' => false, ...])"
+          - pattern: "new GuzzleHttp\\Client([..., 'verify' => false, ...])"
+          - pattern: "$C->request($VERB, $URL, [..., 'verify' => false, ...])"
+      # Under a condition that says so: a setting of the operator (insecure, skip_tls_verify) or a loopback address
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if (<... $OPT ...>) { ... }
+                - pattern: |
+                    if (<... $OPT ...>) $THEN;
+            - metavariable-regex:
+                metavariable: $OPT
+                regex: (?i)^[$\w.>()-]*(insecure|is_?loopback|is_?local(host)?|untrusted|self_?signed|trust_?(all|any|server|cert)|(skip|ignore|disable|without|allow|accept|bypass|no)_?(all|any|invalid|bad)?_?(tls|ssl|cert|host_?name|verif|valid|check|x509))[$\w]*(\([^()]*\))?$
 
   - id: weak-password-hash
     languages: [php]
@@ -50,7 +62,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -106,6 +118,7 @@ rules:
     pattern-sanitizers:
       # Mixed with a real random value
       - pattern: $F(..., <... random_bytes(...) ...>, ...)
+      - pattern: $F(..., <... random_int(...) ...>, ...)
       - pattern: $F(..., <... openssl_random_pseudo_bytes(...) ...>, ...)
       - pattern: $A . random_bytes(...)
     pattern-sinks:
@@ -181,10 +194,15 @@ rules:
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
     mode: taint
     pattern-sources:
-      - pattern: $R->all()
-      - pattern: request()->all()
-      - pattern: $R->input()
-      - pattern: $R->post()
+      - patterns:
+          - pattern-either:
+              - pattern: $R->all()
+              - pattern: $R->input()
+              - pattern: $R->post()
+          # Not any collection's all()
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(\$(this->)?(request|req|input)|request\(\))$
       - pattern: Request::all()
       - pattern: $_POST
       - pattern: $_REQUEST

@@ -1,0 +1,27 @@
+package web
+
+import (
+	"database/sql"
+	"io"
+	"net/http"
+)
+
+var pages = map[string]string{"about": "<p>About</p>"}
+var columns = map[string]string{"name": "u.name", "age": "u.age"}
+
+func lookup(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+	// ok: reflected-xss
+	io.WriteString(w, pages[r.URL.Path])
+	page, found := pages[r.FormValue("page")]
+	if !found {
+		return
+	}
+	// ok: reflected-xss
+	io.WriteString(w, page)
+	// ok: sql-injection
+	db.Query("SELECT * FROM users u ORDER BY " + columns[r.FormValue("sort")])
+	// ruleid: sql-injection
+	db.Query("SELECT * FROM users u ORDER BY " + r.URL.Query()["sort"][0])
+	// ruleid: reflected-xss
+	io.WriteString(w, r.Form["page"][0])
+}
