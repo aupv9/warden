@@ -1,0 +1,407 @@
+package zap
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/engine"
+	"github.com/aupv9/warden/backend/internal/dast/report"
+	"github.com/aupv9/warden/backend/internal/domain/severity"
+)
+
+// The report is scanners/zap/report-templates/warden-json, or ZAP's own
+// traditional-json(-plus), which has the same fields and more.
+
+// scalar reads a string, number or boolean as text: ZAP writes numbers as
+// strings, sometimes. Anything else is empty.
+type scalar string
+
+func (s *scalar) UnmarshalJSON(b []byte) error {
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	switch v := v.(type) {
+	case string:
+		*s = scalar(v)
+	case float64, bool:
+		*s = scalar(b)
+	default:
+		*s = ""
+	}
+	return nil
+}
+
+type instance struct {
+	URI      scalar `json:"uri"`
+	Method   scalar `json:"method"`
+	Param    scalar `json:"param"`
+	Attack   scalar `json:"attack"`
+	Evidence scalar `json:"evidence"`
+	Request  scalar `json:"request-header"`
+	Response scalar `json:"response-header"`
+}
+
+type alert struct {
+	plugin, ref, name, risk, confidence, desc, solution, cwe scalar
+	systemic                                                 scalar
+}
+
+// timeUp starts the plan warning of a scan that hit maxDuration.
+const timeUp = "Plan stopped after reaching maximum duration"
+
+// The warning for a start page the proxy answered itself: without the token
+// ZAP sees nothing but 407s, finds nothing and calls it a success.
+const refusedWarning = " status code returned : 407 expected 200"
+
+// maxHeld bounds the instances kept until their alert's other fields are read.
+const maxHeld = 20_000
+
+var errReport = errors.New("not a ZAP report")
+
+func (Tool) Parse(path string, in engine.Input) (engine.Output, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return engine.Output{}, err
+	}
+	defer f.Close()
+	return parse(f, in)
+}
+
+type parser struct {
+	dec *json.Decoder
+	in  engine.Input
+	set *report.Set
+
+	stats        map[string]float64
+	sampled      map[string]bool // rules ZAP reported only some alerts of
+	errs, warned int
+	cut          bool
+	refused      bool // the proxy didn't take ZAP's token
+	sawSite      bool
+	sawStats     bool
+}
+
+func parse(r io.Reader, in engine.Input) (engine.Output, error) {
+	lr := &io.LimitedReader{R: r, N: engine.MaxReport + 1}
+	p := &parser{
+		dec: json.NewDecoder(lr), in: in, set: report.NewSet(in.Origin, in.Spec.Templates()),
+		stats: map[string]float64{}, sampled: map[string]bool{},
+	}
+	err := p.object(p.top)
+	if lr.N <= 0 {
+		return engine.Output{}, fmt.Errorf("zap: the report is larger than %d MB", engine.MaxReport>>20)
+	}
+	if err != nil {
+		// Never the decoder's own message: it can quote the report.
+		return engine.Output{}, fmt.Errorf("zap: %w", errReport)
+	}
+	if !p.sawSite || !p.sawStats {
+		return engine.Output{}, fmt.Errorf("zap: %w", errReport)
+	}
+	if p.refused {
+		return engine.Output{}, errors.New("zap: the egress proxy refused it")
+	}
+	out := engine.Output{Findings: p.set.Findings(), Rules: p.proven(), Warnings: p.set.Warnings(dast.ToolZAP)}
+	if p.cut {
+		out.Warnings = append(out.Warnings, "zap: ran out of time before it was done")
+	}
+	if p.errs > 0 {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("zap: %d errors in its plan", p.errs))
+	}
+	if p.warned > 0 {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("zap: %d warnings, such as a start page that didn't answer with 200", p.warned))
+	}
+	return out, nil
+}
+
+// object calls field for each key of the object that comes next; field reads
+// the value.
+func (p *parser) object(field func(key string) error) error {
+	return p.open('{', func() error {
+		t, err := p.dec.Token()
+		if err != nil {
+			return err
+		}
+		k, ok := t.(string)
+		if !ok {
+			return errReport
+		}
+		return field(k)
+	})
+}
+
+func (p *parser) array(item func() error) error { return p.open('[', item) }
+
+func (p *parser) open(d json.Delim, item func() error) error {
+	t, err := p.dec.Token()
+	if err != nil {
+		return err
+	}
+	if t != d {
+		return errReport
+	}
+	for p.dec.More() {
+		if err := item(); err != nil {
+			return err
+		}
+	}
+	_, err = p.dec.Token()
+	return err
+}
+
+// skip reads past the next value without holding it.
+func (p *parser) skip() error {
+	depth := 0
+	for {
+		t, err := p.dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
+		}
+		if depth == 0 {
+			return nil
+		}
+	}
+}
+
+func (p *parser) top(key string) error {
+	switch key {
+	case "site":
+		p.sawSite = true
+		return p.array(func() error {
+			return p.object(func(k string) error {
+				if k == "alerts" {
+					return p.array(p.alert)
+				}
+				return p.skip()
+			})
+		})
+	case "statistics":
+		p.sawStats = true
+		return p.object(func(k string) error {
+			if !strings.HasPrefix(k, "stats.ascan.") && !strings.HasPrefix(k, "stats.pscan.") && !strings.HasPrefix(k, "stats.auto.job.") {
+				return p.skip()
+			}
+			var n json.Number
+			if err := p.dec.Decode(&n); err != nil {
+				return err
+			}
+			v, err := n.Float64()
+			if err != nil {
+				return err
+			}
+			p.stats[k] += v
+			return nil
+		})
+	case "afPlanErrors":
+		return p.array(func() error { p.errs++; return p.skip() })
+	case "afPlanWarns":
+		return p.array(func() error {
+			var s scalar
+			if err := p.dec.Decode(&s); err != nil {
+				return err
+			}
+			switch {
+			case strings.HasPrefix(string(s), timeUp):
+				p.cut = true
+			case strings.HasSuffix(string(s), refusedWarning):
+				p.refused = true
+			default:
+				p.warned++
+			}
+			return nil
+		})
+	}
+	return p.skip()
+}
+
+func (p *parser) alert() error {
+	var a alert
+	var held []instance
+	over := false
+	err := p.object(func(k string) error {
+		if k == "instances" {
+			return p.array(func() error {
+				if len(held) >= maxHeld {
+					over = true
+					return p.skip()
+				}
+				var i instance
+				if err := p.dec.Decode(&i); err != nil {
+					return err
+				}
+				held = append(held, i)
+				return nil
+			})
+		}
+		dst, ok := map[string]*scalar{
+			"pluginid": &a.plugin, "alertRef": &a.ref, "name": &a.name, "riskcode": &a.risk, "confidence": &a.confidence,
+			"desc": &a.desc, "solution": &a.solution, "cweid": &a.cwe, "systemic": &a.systemic,
+		}[k]
+		if !ok {
+			return p.skip()
+		}
+		return p.dec.Decode(dst)
+	})
+	if err != nil {
+		return err
+	}
+	p.add(a, held, over)
+	return nil
+}
+
+func (p *parser) add(a alert, held []instance, over bool) {
+	plugin := string(a.plugin)
+	if !ruleNumber.MatchString(plugin) {
+		p.set.Invalid += len(held)
+		return
+	}
+	var conf dast.Confidence
+	switch a.confidence {
+	case "0": // marked as a false positive
+		return
+	case "2":
+		conf = dast.Medium
+	case "3", "4": // 4: confirmed by a user, or by the rule
+		conf = dast.High
+	default:
+		conf = dast.Low
+	}
+	f := dast.Finding{
+		Tool: dast.ToolZAP, RuleID: plugin, Title: report.Line(report.Plain(string(a.name)), report.MaxTitle), Confidence: conf,
+		Description: report.Plain(string(a.desc)), Remediation: report.Plain(string(a.solution)), CWE: report.CWE(string(a.cwe)),
+	}
+	private, named := false, true
+	if r := rules.get(plugin); r != nil {
+		// A passive rule has no parameter it tested. Some put a cookie, a
+		// script's URL or a token from the page there.
+		named = r.active
+		f.Title, f.Severity, f.SiteWide, f.CVE = r.Name, r.Severity, r.SiteWide, slices.Clone(r.CVE)
+		private = r.PrivateMatch
+		if n, ok := strings.CutPrefix(string(a.ref), plugin+"-"); ok {
+			if x, ok := r.Refs[n]; ok {
+				f.RuleID, f.Title, f.Severity = plugin+"-"+n, x.Name, x.Severity
+			}
+		}
+	}
+	if f.Severity == "" {
+		f.Severity = risk(a.risk)
+	}
+	if f.Title == "" {
+		f.Title = "ZAP rule " + plugin
+	}
+	if over || a.systemic == "true" && !f.SiteWide {
+		p.sampled[plugin] = true
+	}
+	f.Description = unquote(f.Description, held)
+	for _, i := range held {
+		if t := p.in.Retest; t != nil && (f.RuleID != t.RuleID || !f.SiteWide && !p.set.SameEndpoint(string(i.URI), t.Path)) {
+			continue
+		}
+		if named {
+			f.Param = string(i.Param)
+		}
+		h := report.Hit{
+			Method: string(i.Method), URL: string(i.URI), Request: string(i.Request), Response: string(i.Response),
+			Attack: string(i.Attack), Match: string(i.Evidence),
+		}
+		if private && h.Match != "" {
+			h.Match = "(not kept: private data)"
+		}
+		p.set.Add(f, h)
+	}
+}
+
+// unquote takes what the target sent out of a description: some rules write
+// their evidence into it. Evidence is the one field that is screened for
+// secrets later.
+func unquote(desc string, held []instance) string {
+	for _, i := range held[:min(len(held), 200)] {
+		for _, q := range []scalar{i.Evidence, i.Attack} {
+			// Shorter ones are operators and quotes, not secrets.
+			if t := report.Text(string(q), report.MaxText); len(t) >= 4 {
+				desc = strings.ReplaceAll(desc, t, "[…]")
+			}
+		}
+	}
+	return report.Text(desc, report.MaxText)
+}
+
+func risk(code scalar) severity.Severity {
+	switch code {
+	case "3":
+		return severity.High
+	case "2":
+		return severity.Medium
+	case "1":
+		return severity.Low
+	}
+	return severity.Info
+}
+
+// proven are the rules ZAP's own statistics show ran over everything it
+// found, and reported all of it:
+//
+//   - A passive rule has a time once it looked at a page. The queue was empty
+//     if the job after the wait started: the wait has no limit, and a plan
+//     that runs out of time starts no other job but the report.
+//   - An active rule has "started" and "time", and "skipped" when it was given
+//     up. A scan that is stopped writes the time of the rule it stopped too, so
+//     after a cut no active rule counts.
+//   - Neither counts when it hit a limit on alerts.
+func (p *parser) proven() map[string]bool {
+	out := map[string]bool{}
+	if p.errs > 0 {
+		return out
+	}
+	has := func(k string) bool { _, ok := p.stats[k]; return ok }
+	mark := func(plugin string) {
+		if p.sampled[plugin] {
+			return
+		}
+		for _, id := range rules.ids(plugin) {
+			if !p.set.Lost[id] {
+				out[id] = true
+			}
+		}
+	}
+	if has("stats.auto.job.passiveScan-wait.run") && (!p.cut || has("stats.auto.job.activeScan-config.run")) {
+		for id := range rules.Passive {
+			if k := "stats.pscan." + id; has(k+".time") && p.stats[k+".alerts"] < maxAlerts {
+				mark(id)
+			}
+		}
+	}
+	ran := func(id string) bool {
+		k := "stats.ascan." + id
+		return p.stats[k+".started"] > 0 && has(k+".time") && !has(k+".skipped") && p.stats[k+".alerts"] < maxAlerts
+	}
+	if has("stats.auto.job.activeScan.run") && !p.cut && !has("stats.ascan.stopped") {
+		for id := range rules.Active {
+			if ran(id) && !slices.ContainsFunc(needs[id], func(n string) bool { return !ran(n) }) {
+				mark(id)
+			}
+		}
+	}
+	if r := p.in.Retest; r != nil {
+		// "38-1" ran as rule 38, but only this endpoint's requests were made
+		// on purpose.
+		if !out[r.RuleID] {
+			return map[string]bool{}
+		}
+		return map[string]bool{r.RuleID: true}
+	}
+	return out
+}
