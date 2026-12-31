@@ -118,6 +118,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       # psycopg quotes these itself.
       - patterns:
           - pattern: $SQL.$PART(...)
@@ -402,6 +412,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
       - pattern: shlex.quote(...)
@@ -660,6 +680,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
@@ -908,6 +938,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
@@ -1162,6 +1202,19 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
+      # A record made from checked form data
+      - exact: true
+        pattern: $FORM.save()
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
@@ -1360,6 +1413,11 @@ rules:
           - pattern-not-inside: |
               def $FUNC(...):
                 ...
+                if <... $R.parents ...>: ...
+                ...
+          - pattern-not-inside: |
+              def $FUNC(...):
+                ...
                 if <... os.path.commonpath(...) ...>: ...
                 ...
           - pattern-not-inside: |
@@ -1480,6 +1538,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
@@ -1815,6 +1883,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
@@ -2135,6 +2213,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 
@@ -2360,6 +2448,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
     pattern-sinks:
@@ -2730,6 +2828,16 @@ rules:
       - pattern: float(...)
       - pattern: bool(...)
       - pattern: len(...)
+      - pattern: $HASH.hexdigest()
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: re.sub($RE, "", ...)
+              - pattern: re.sub($RE, "_", ...)
+              - pattern: re.sub($RE, "-", ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
 

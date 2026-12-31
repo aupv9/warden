@@ -55,6 +55,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # Escaped for SQL
       - patterns:
           - pattern-either:
@@ -294,6 +332,49 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A list starts the program without a shell.
+      - exact: true
+        patterns:
+          - pattern: "[...]"
+          - pattern-inside: IO.popen([...], ...)
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -509,6 +590,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -715,6 +834,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -916,6 +1073,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -1201,6 +1396,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -1521,6 +1754,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -1858,6 +2129,44 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:
@@ -2075,6 +2384,47 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      - pattern: Marshal.dump(...)
+      - exact: true
+        pattern: Rails.cache.$READ(...)
       # A test the application has for such names: Setting.has_setting?(name)
       - by-side-effect: true
         patterns:

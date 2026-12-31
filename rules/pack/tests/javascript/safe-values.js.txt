@@ -86,3 +86,60 @@ app.get('/stored', async (req, res) => {
   // ruleid: path-traversal
   fs.readFile(path.join('/srv/files', normal));
 });
+
+app.get('/cleaned', async (req, res) => {
+  const safe = req.query.name.replace(/[^a-z0-9_-]/gi, '');
+  // ok: command-injection
+  exec('report ' + safe);
+  // ok: path-traversal
+  fs.readFileSync('/srv/files/' + safe);
+  // A dot and a slash stay.
+  const loose = req.query.name.replace(/[^a-z./]/g, '');
+  // ruleid: path-traversal
+  fs.readFileSync('/srv/files/' + loose);
+  const digest = crypto.createHash('sha256').update(req.query.name).digest('hex');
+  // ok: path-traversal
+  fs.readFileSync(path.join('/srv/cache', digest));
+  const whole = req.query.file.match(/^([a-z]+)\.json$/);
+  // ok: path-traversal
+  fs.readFileSync(path.join('/srv/files', whole[1]));
+  const any = req.query.file.match(/^(.*)\.json$/);
+  // ruleid: path-traversal
+  fs.readFileSync(path.join('/srv/files', any[1]));
+  const flat = req.query.file.replace(/\.\./g, '');
+  // ok: path-traversal
+  fs.readFileSync(path.join('/srv/files', flat));
+});
+
+app.get('/index-of', (req, res) => {
+  const file = path.resolve('/srv/files', req.query.file);
+  if (file.indexOf('/srv/files/') !== 0) return res.sendStatus(400);
+  // ok: path-traversal
+  fs.readFileSync(file);
+});
+
+app.post('/bound', async (req, res) => {
+  // ok: sql-injection
+  await db.query(sql`select * from items where name = ${req.body.name}`);
+  // ruleid: sql-injection
+  await db.query(`select * from items where name = ${req.body.name}`);
+});
+
+app.post('/login-checked', async (req, res) => {
+  if (typeof req.body.email !== 'string') return res.sendStatus(400);
+  // ok: nosql-injection
+  await User.findOne({ email: req.body.email });
+});
+
+app.post('/login-schema', async (req, res) => {
+  const { value } = schema.validate(req.body);
+  // ok: nosql-injection
+  await User.findOne({ email: value.email });
+});
+
+// An object of operators passes this check too.
+app.post('/login-present', async (req, res) => {
+  if (typeof req.body.email === 'undefined') return res.sendStatus(400);
+  // ruleid: nosql-injection
+  await User.findOne({ email: req.body.email });
+});

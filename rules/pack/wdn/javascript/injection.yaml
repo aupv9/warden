@@ -100,6 +100,32 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
+      # sql`... ${x}` binds the value (drizzle, slonik, postgres.js).
+      - patterns:
+          - pattern: $TAG`...`
+          - metavariable-regex:
+              metavariable: $TAG
+              regex: ^(sql|SQL)$
       # Escaped for SQL
       - patterns:
           - pattern: $DB.$ESC(...)
@@ -321,6 +347,50 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
+      # A schema's validated value has the declared type.
+      - patterns:
+          - pattern: $SCHEMA.$PARSE(...)
+          - metavariable-regex:
+              metavariable: $PARSE
+              regex: ^(parse|parseAsync|safeParse|safeParseAsync|validate|validateAsync|validateSync|cast)$
+          - metavariable-regex:
+              metavariable: $SCHEMA
+              regex: (?is)^(?!(JSON|qs|querystring|url|cookie|path|superjson)$)
+      # if (typeof x !== "string") return
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... typeof $X === "$TYPE" ...>) { ... }
+              - pattern-inside: |
+                  if (<... typeof $X !== "$TYPE" ...>) $THEN
+                  ...
+              - pattern-inside: |
+                  if (<... typeof $X != "$TYPE" ...>) $THEN
+                  ...
+          - pattern: $X
+          - metavariable-regex:
+              metavariable: $TYPE
+              regex: ^(string|number|boolean)$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
@@ -545,6 +615,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -757,6 +847,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -950,6 +1060,28 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
+      - pattern: $X.replace(/\.\./g, "...")
+      - pattern: $X.replaceAll("..", "...")
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -1128,9 +1260,15 @@ rules:
           - pattern-not-inside: |
               function $FUNC(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
           - pattern-not-inside: |
+              function $FUNC(...) { ... if (<... $R.indexOf($BASE) !== 0 ...>) { ... } ... }
+          - pattern-not-inside: |
               (...) => { ... if (<... $R.startsWith(...) ...>) { ... } ... }
           - pattern-not-inside: |
+              (...) => { ... if (<... $R.indexOf($BASE) !== 0 ...>) { ... } ... }
+          - pattern-not-inside: |
               function (...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              function (...) { ... if (<... $R.indexOf($BASE) !== 0 ...>) { ... } ... }
 
   - id: ssrf
     languages: [javascript, typescript]
@@ -1226,6 +1364,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -1526,6 +1684,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -1840,6 +2018,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
@@ -2096,6 +2294,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -2294,6 +2512,26 @@ rules:
       - pattern: Boolean(...)
       - pattern: $X.length
       - pattern: typeof $X
+      - pattern: $HASH.digest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace($RE, "$NEW")
+              - pattern: $X.replaceAll($RE, "$NEW")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*g[a-z]*$
+          - metavariable-regex:
+              metavariable: $NEW
+              regex: ^[\w-]*$
+      # A match for the whole value, without a part that takes anything
+      - patterns:
+          - pattern-either:
+              - pattern: $X.match($RE)
+              - pattern: $RE.exec($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:

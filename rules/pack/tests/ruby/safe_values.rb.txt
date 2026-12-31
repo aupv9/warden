@@ -74,4 +74,59 @@ class ReportsController < ApplicationController
     # ruleid: ssrf
     HTTParty.get("#{URI.parse(params[:url])}/items")
   end
+
+  def cleaned
+    name = params[:name].gsub(/[^a-z0-9_-]/, "")
+    # ok: command-injection
+    system("report #{name}")
+    kept = params[:name].delete("^a-z")
+    # ok: sql-injection
+    Item.where("name = '#{kept}'")
+    # Spaces and ";" stay.
+    loose = params[:name].gsub(/[^a-z ;]/, "")
+    # ruleid: command-injection
+    system("report #{loose}")
+    quoted = params[:name].tr("^a-z'", "")
+    # ruleid: sql-injection
+    Item.where("name = '#{quoted}'")
+  end
+
+  def numbers
+    ids = params[:ids].split(",").map(&:to_i)
+    # ok: sql-injection
+    Item.where("id IN (#{ids.join(',')})")
+    raw = params[:ids].split(",")
+    # ruleid: sql-injection
+    Item.where("id IN (#{raw.join(',')})")
+  end
+
+  def table_of_the_source
+    column = { "name" => "u.name", "age" => "u.age" }[params[:sort]]
+    # ok: sql-injection
+    Item.order(Arel.sql("#{column} DESC"))
+    found = params[:sort].presence_in(%w[name age])
+    # ok: sql-injection
+    Item.order(Arel.sql("#{found} DESC"))
+  end
+
+  def filled_table(key)
+    options = {}
+    options[:name] = params[:name]
+    # ruleid: command-injection
+    system("report #{options[key]}")
+  end
+
+  def program_list
+    # ok: command-injection
+    IO.popen(["report", params[:name]])
+    # ruleid: command-injection
+    system(["report", params[:name]].join(" "))
+  end
+
+  def cached
+    # ok: unsafe-deserialization
+    Marshal.load(Rails.cache.read(params[:key]))
+    # ruleid: unsafe-deserialization
+    Marshal.load(params[:data])
+  end
 end
