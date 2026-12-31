@@ -50,6 +50,7 @@ func members(t *testing.T, doc []byte) []member {
 				}
 				out = append(out, m)
 				sub := json.NewDecoder(bytes.NewReader(raw))
+				sub.UseNumber() // 1e999 is JSON, and no float64
 				outer := dec
 				dec = sub
 				err = walk(strings.TrimPrefix(path+"."+key, "."))

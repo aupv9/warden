@@ -137,7 +137,8 @@ func FuzzParse(f *testing.F) {
 			}
 			seenP[k] = true
 			for i, l := range p.Licenses {
-				if slices.Contains(p.Licenses[:i], l) || (l != UnknownID && !licensepolicy.ID.MatchString(strings.Fields(strings.Trim(l, "()"))[0])) {
+				expr, _, ok := ParseExpression(l)
+				if slices.Contains(p.Licenses[:i], l) || l != UnknownID && (!ok || expr != l) {
 					t.Fatalf("package licenses %v", p.Licenses)
 				}
 			}
