@@ -27,13 +27,16 @@ const (
 	ParseError Reason = "parse_error" // only partly analyzed
 	Timeout    Reason = "timeout"     // a rule ran out of time on the file
 	ToolError  Reason = "tool_error"  // any other error the scanner reported for the file
+	// Limited: a minified, bundled, very large or very slow file, which got a
+	// shorter analysis so that it can't use up the scan's time.
+	Limited Reason = "limited"
 	// UnresolvedDependencies: a manifest without a lockfile, so transitive
 	// dependencies are unknown to the offline SCA scan.
 	UnresolvedDependencies Reason = "unresolved_dependencies"
 )
 
 // Reasons is every reason, in the order reports list them.
-var Reasons = []Reason{ExcludedDir, NotRegular, NestedArchive, Duplicate, LargeBinary, TooLarge, ParseError, Timeout, ToolError, UnresolvedDependencies}
+var Reasons = []Reason{ExcludedDir, NotRegular, NestedArchive, Duplicate, LargeBinary, TooLarge, ParseError, Timeout, ToolError, Limited, UnresolvedDependencies}
 
 const (
 	// MaxExamples paths are kept per skip; the count is complete.

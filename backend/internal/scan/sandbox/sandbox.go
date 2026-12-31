@@ -33,6 +33,10 @@ type ToolSpec struct {
 	NeedsHMACKey bool
 	TmpExec      bool // Opengrep's binary self-extracts into /tmp and execs
 	OKExitCodes  []int
+	// IncompleteExit is the exit code of a tool that wrote its report but
+	// couldn't analyze part of the upload (which part, the report says): its run
+	// is a Timeout with results (ToolRun.Partial). 0 for tools that don't.
+	IncompleteExit int
 	// TmpfsSize sizes /tmp (default 256m); Trivy unpacks image layers there.
 	TmpfsSize string
 	// Artifacts are reports the tool writes to /out besides its SARIF, by name.
@@ -87,6 +91,10 @@ var trivyArtifacts = map[string]ArtifactSpec{
 // those itself. Opengrep's default is 1 MB.
 const OpengrepMaxTargetBytes = 5_000_000
 
+// OpengrepTimeoutThreshold: once this many rules ran out of time on a file,
+// Opengrep skips its remaining rules, without saying which.
+const OpengrepTimeoutThreshold = 20
+
 // opengrepTmp: Opengrep unpacks itself into 246 MB of /tmp, which left 6 MB of
 // the default 256m for its rules, results and log; a scan with many findings
 // ran out of space. The pages count towards the memory limit only once used.
@@ -116,7 +124,7 @@ func opengrepFlags(jobs string) []string {
 		"--disable-nosem", "--x-ignore-semgrepignore-files", "--no-git-ignore",
 		"--max-target-bytes", strconv.Itoa(OpengrepMaxTargetBytes),
 		"--taint-intrafile", "--dataflow-traces",
-		"--timeout", "10", "--timeout-threshold", "20", "-j", jobs,
+		"--timeout", "10", "--timeout-threshold", strconv.Itoa(OpengrepTimeoutThreshold), "-j", jobs,
 		"--sarif", "--output", "/out/result.sarif", "/src",
 	}
 }
@@ -140,10 +148,10 @@ var Tools = map[string]ToolSpec{
 		// so there the scan ends partial. gVisor needs more, by a factor not measured for
 		// Opengrep; Checkov took 349 MB and 27 CPU seconds on Warden with runc, and
 		// over 2 GB and about 130 s with gVisor (see below). Hence the margin.
-		Name: "opengrep", Timeout: 25 * time.Minute, CPUs: "2", Memory: "4g", TmpfsSize: opengrepTmp,
-		Command:     append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("2")...),
-		TmpExec:     true,
-		OKExitCodes: []int{0, 2}, // 2 = some files failed to parse; SARIF still written
+		Name: "opengrep", Timeout: opengrepTimeout, CPUs: "2", Memory: "4g", TmpfsSize: opengrepTmp,
+		Command:        batched(append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("2")...)),
+		TmpExec:        true,
+		IncompleteExit: exitIncomplete,
 	},
 	"trivy": {
 		// The pinned upstream image is Alpine, so it has sh: no Warden-built image needed.
@@ -387,7 +395,11 @@ func (s ToolSpec) sarifName() string {
 	return s.SarifName
 }
 
+// okExit: the tool wrote its report, incomplete or not.
 func (s ToolSpec) okExit(code int) bool {
+	if code != 0 && code == s.IncompleteExit {
+		return true
+	}
 	if len(s.OKExitCodes) == 0 {
 		return code == 0
 	}
@@ -403,11 +415,18 @@ func (s ToolSpec) TmpSize() string { return s.tmpfsSize() }
 // SarifFile is the name of the SARIF the tool writes to /out.
 func (s ToolSpec) SarifFile() string { return s.sarifName() }
 
-// OKExit reports whether the tool's exit code means it ran to completion.
+// OKExit reports whether the tool's exit code means it wrote its report.
 func (s ToolSpec) OKExit(code int) bool { return s.okExit(code) }
 
-// CollectArtifacts is what Run reports as the tool's artifacts under outDir.
-func CollectArtifacts(spec ToolSpec, outDir string) map[string]string { return artifacts(spec, outDir) }
+// Finished is the run of a tool that exited with code (OKExit) and left its
+// SARIF at sarif, and its artifacts under outDir.
+func (s ToolSpec) Finished(code int, durationMS int64, sarif, outDir string) ToolRun {
+	r := ToolRun{Tool: s.Name, Status: Succeeded, DurationMS: durationMS, Sarif: sarif, Artifacts: artifacts(s, outDir)}
+	if code != 0 && code == s.IncompleteExit {
+		r.Status, r.Partial, r.Error = Timeout, true, "timeout: some files were not analyzed"
+	}
+	return r
+}
 
 type ToolStatus string
 
@@ -424,8 +443,11 @@ type ToolRun struct {
 	Tool       string
 	Status     ToolStatus
 	DurationMS int64
-	Sarif      string // path of the SARIF file when Succeeded
+	Sarif      string // path of the SARIF file when Succeeded or Partial
 	Error      string
+	// Partial: a Timeout that left results. They are complete for every file but
+	// those the SARIF names as not analyzed (sarif.Notifications).
+	Partial bool
 	// ExitCode is the tool's exit status when it failed by exiting (0 otherwise).
 	ExitCode int
 	// Artifacts: the path of each artifact the tool wrote as a regular file
@@ -519,6 +541,7 @@ func Run(ctx context.Context, spec ToolSpec, c RunConfig) ToolRun {
 	if err := os.Chmod(outDir, 0o777); err != nil {
 		return ToolRun{Tool: spec.Name, Status: Failed, Error: err.Error()}
 	}
+	spec = spec.ForDeadline(ctx)
 	argv, err := DockerArgv(spec, c)
 	if err != nil {
 		return ToolRun{Tool: spec.Name, Status: Failed, Error: err.Error()}
@@ -560,7 +583,7 @@ func Run(ctx context.Context, spec ToolSpec, c RunConfig) ToolRun {
 		}
 		return ToolRun{Tool: spec.Name, Status: Failed, DurationMS: ms, Error: msg, ExitCode: code}
 	}
-	return ToolRun{Tool: spec.Name, Status: Succeeded, DurationMS: ms, Sarif: sarif, Artifacts: artifacts(spec, outDir)}
+	return spec.Finished(code, ms, sarif, outDir)
 }
 
 // artifacts returns the tool's artifacts that are regular files (Lstat: a

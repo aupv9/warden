@@ -54,6 +54,9 @@ type fakeDeps struct {
 	// modes) a tool saw.
 	opengrepDoc st.M
 	sawRules    map[string]os.FileMode
+	// partial: every tool leaves results although its status isn't succeeded.
+	partial    bool
+	toolStatus map[string]sandbox.ToolStatus // the last one stored
 }
 
 func (d *fakeDeps) Limits() Limits {
@@ -75,9 +78,17 @@ func (d *fakeDeps) SetStatus(_ context.Context, _ string, s ScanStatus) error {
 	d.statuses = append(d.statuses, s)
 	return nil
 }
-func (d *fakeDeps) SetToolStatus(context.Context, string, sandbox.ToolRun) error { return nil }
-func (d *fakeDeps) IsCancelled(context.Context, string) (bool, error)            { return d.cancel, nil }
-func (d *fakeDeps) HMACKey(context.Context, string) ([]byte, error)              { return st.HMACKey, nil }
+func (d *fakeDeps) SetToolStatus(_ context.Context, _ string, r sandbox.ToolRun) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.toolStatus == nil {
+		d.toolStatus = map[string]sandbox.ToolStatus{}
+	}
+	d.toolStatus[r.Tool] = r.Status
+	return nil
+}
+func (d *fakeDeps) IsCancelled(context.Context, string) (bool, error) { return d.cancel, nil }
+func (d *fakeDeps) HMACKey(context.Context, string) ([]byte, error)   { return st.HMACKey, nil }
 func (d *fakeDeps) KillTool(_ string, tool string) {
 	d.mu.Lock()
 	d.killed = append(d.killed, tool)
@@ -126,7 +137,7 @@ func (d *fakeDeps) RunTool(_ context.Context, tool, _, scanDir string) sandbox.T
 		d.mu.Unlock()
 	}
 	status := d.results[tool]
-	if status != sandbox.Succeeded {
+	if status != sandbox.Succeeded && !d.partial {
 		return sandbox.ToolRun{Tool: tool, Status: status, DurationMS: 1, Error: "boom", ExitCode: d.exitCode}
 	}
 	out := filepath.Join(scanDir, "out", tool)
@@ -143,7 +154,7 @@ func (d *fakeDeps) RunTool(_ context.Context, tool, _, scanDir string) sandbox.T
 	}
 	b, _ := json.Marshal(doc)
 	_ = os.WriteFile(filepath.Join(out, "result.sarif"), b, 0o600)
-	run := sandbox.ToolRun{Tool: tool, Status: status, DurationMS: 1, Sarif: filepath.Join(out, "result.sarif")}
+	run := sandbox.ToolRun{Tool: tool, Status: status, DurationMS: 1, Sarif: filepath.Join(out, "result.sarif"), Partial: d.partial}
 	if tool == "gitleaks" && d.historyOut != nil {
 		p := filepath.Join(out, "history.json")
 		_ = os.WriteFile(p, []byte(*d.historyOut), 0o600)

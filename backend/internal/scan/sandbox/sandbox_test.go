@@ -304,7 +304,7 @@ func TestWithOrgRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(og.Command, append([]string{"opengrep", "scan", "--config", "/data/rules", "--config", "/rules/opengrep.yml"}, opengrepFlags("2")...)) {
+	if !slices.Equal(og.Command, batched(append([]string{"opengrep", "scan", "--config", "/data/rules", "--config", "/rules/opengrep.yml"}, opengrepFlags("2")...))) {
 		t.Fatal(og.Command)
 	}
 	if !slices.Equal(Tools["opengrep"].Command, before) {

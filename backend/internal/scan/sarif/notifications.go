@@ -1,6 +1,8 @@
 package sarif
 
 import (
+	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -49,11 +51,23 @@ type FileNote struct {
 type Notifications struct {
 	// Files, once per file and reason, each one a file of the upload.
 	Files []FileNote
+	// Unanalyzed: how many of Files no rule looked at, because the scan ran out
+	// of time or Opengrep crashed on them. The scan is incomplete then.
+	Unanalyzed int
 	// Unlocated: reports about a file the upload doesn't hold (or about none).
 	Unlocated map[coverage.Reason]int
 	// RuleErrors: rules the scanner couldn't load.
 	RuleErrors int
 }
+
+// ErrIncomplete: the SARIF doesn't hold what the scanner found, or doesn't say
+// which files it left out, so nothing can be concluded from it.
+var ErrIncomplete = fmt.Errorf("%w: the scanner didn't finish", ErrSARIF)
+
+// engineError is Opengrep's report about itself rather than a file: its engine
+// was killed (out of memory), say. It still writes a SARIF without results that
+// claims executionSuccessful, and exits with 2, as for a file it can't parse.
+const engineError = "SemgrepError"
 
 var notificationReasons = map[string]coverage.Reason{
 	"Timeout":            coverage.Timeout,
@@ -86,8 +100,18 @@ var ruleErrorKinds = map[string]bool{
 // path relative to /src is a file of the extracted upload: messages are text
 // that hostile file names are pasted into, so only a file that is there is
 // believed.
-func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifications {
+//
+// Warden's driver (sandbox/opengrep_driver.py) adds which files got the light
+// analysis, or none, as lists of paths in the run's properties.warden. A file
+// with the light analysis is reported as limited alone, whatever else Opengrep
+// said about it: no rule had its full time there, nor followed data from one
+// function into another.
+func ParseNotifications(doc map[string]any, exists func(rel string) bool) (Notifications, error) {
 	out := Notifications{Unlocated: map[coverage.Reason]int{}}
+	limited, err := driverNotes(doc, exists, &out)
+	if err != nil {
+		return out, err
+	}
 	type key struct {
 		path   string
 		reason coverage.Reason
@@ -107,6 +131,9 @@ func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifi
 				text, _ := at(note, "message", "text").(string)
 				if len(text) > maxNotificationText {
 					text = text[:maxNotificationText]
+				}
+				if kind == engineError {
+					return out, ErrIncomplete
 				}
 				if ruleErrorKinds[kind] {
 					first, _, _ := strings.Cut(text, "\n")
@@ -131,6 +158,9 @@ func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifi
 					out.Unlocated[reason]++
 					continue
 				}
+				if limited[p] {
+					continue
+				}
 				i, ok := files[key{p, reason}]
 				if !ok {
 					i = len(out.Files)
@@ -146,7 +176,40 @@ func ParseNotifications(doc map[string]any, exists func(rel string) bool) Notifi
 			}
 		}
 	}
-	return out
+	return out, nil
+}
+
+// driverNotes reads properties.warden into out and returns the files that got
+// the light analysis. A name that is no file of the upload is refused: which
+// issues a scan may fix depends on these lists.
+func driverNotes(doc map[string]any, exists func(string) bool, out *Notifications) (map[string]bool, error) {
+	limited := map[string]bool{}
+	for _, r := range arr(doc["runs"]) {
+		said := obj(at(r, "properties", "warden"))
+		seen := map[string]bool{}
+		for _, l := range []struct {
+			key    string
+			reason coverage.Reason
+		}{{"timeout", coverage.Timeout}, {"tool_error", coverage.ToolError}, {"reduced", coverage.Limited}} {
+			for _, v := range arr(said[l.key]) {
+				p, _ := v.(string)
+				if p == "." || !fs.ValidPath(p) || !exists(p) {
+					return nil, sarifErr("%s names a file that isn't in the upload", l.key)
+				}
+				if seen[p] {
+					continue
+				}
+				seen[p] = true
+				if l.reason == coverage.Limited {
+					limited[p] = true
+				} else {
+					out.Unanalyzed++
+				}
+				out.Files = append(out.Files, FileNote{Path: p, Reason: l.reason})
+			}
+		}
+	}
+	return limited, nil
 }
 
 // notedFile finds the file a message is about, relative to /src ("" if none),

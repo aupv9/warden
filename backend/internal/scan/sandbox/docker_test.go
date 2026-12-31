@@ -138,10 +138,10 @@ func TestBackendAccessors(t *testing.T) {
 	if og.TmpSize() != "1g" || Tools["checkov"].TmpSize() != "256m" || tr.TmpSize() != "1g" || Tools["checkov"].SarifFile() != "results_sarif.sarif" || og.SarifFile() != "result.sarif" {
 		t.Fatal("sizes or names")
 	}
-	if !og.OKExit(2) || og.OKExit(1) || !Tools["trivy"].OKExit(0) || Tools["trivy"].OKExit(2) {
+	if !og.OKExit(0) || og.OKExit(1) || og.OKExit(2) || !Tools["trivy"].OKExit(0) || Tools["trivy"].OKExit(2) {
 		t.Fatal("exit codes")
 	}
-	if CollectArtifacts(og, t.TempDir()) != nil {
+	if artifacts(og, t.TempDir()) != nil {
 		t.Fatal("opengrep has no artifacts")
 	}
 	id := "0b6f1a52-6c9e-4c52-9a7e-3f0f8c1d2e4a"
