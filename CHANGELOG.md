@@ -52,6 +52,15 @@ Compose and Helm mirror images must be rebuilt from this release.
 - Detection benchmark: two more sets of real CVEs, 60 in Java and 60 in Python, picked at random from OSV by
   rules that were committed first, and never used to improve the rules. `scripts/bench.sh cve` measures them;
   `scripts/bench.sh fresh` builds the list again. `realworld -parallel N` scans several projects at a time.
+- Joern, an optional fifth scanner that follows request data from file to file in Java, Kotlin and Python, with
+  42 rules of Warden's own (`rules/flow`, ids `wdn.flow.<language>.<rule>`) and its own engine on Joern's libraries
+  (`scanners/joern`). Off by default; it needs its image (`WARDEN_SCAN__IMAGES__JOERN`, Helm `scannerImages.joern`)
+  and up to 2 CPUs and 4 GiB more per scan. What Opengrep and Joern both report is one issue. **Update the workers
+  before anybody chooses it**: an older worker fails such a scan ("unknown tool"). No migration is needed.
+- `PATCH /orgs/{org_id}/projects/{project_id}` and the project settings change an existing project's default
+  scanners (org admin, security lead; audited as `project.updated`).
+- `flow_from` on issues: where the data flow starts, when that is another file; PR/MR comments name it. `flow_files`
+  in a scan's coverage: how many files Joern followed data through, by language.
 - CI and `selfscan` fail when an Opengrep rule doesn't load. `scripts/sync-mirror.sh rules` syncs only
   the Opengrep rules and the Gitleaks config.
 
@@ -64,6 +73,9 @@ Compose and Helm mirror images must be rebuilt from this release.
   date). Issues marked false positive or risk accepted stay as they are. An issue's severity can rise
   when a stricter rule joins it; it then counts in `blocking_new`. `stats.total` and an Opengrep run's
   `findings_count` count flaws, no longer every rule's match.
+- The issue page groups a data flow by file and shows where it moves to another one.
+- Helm: `extraEnv` refuses `WARDEN_SCAN__IMAGES__*`. An installation that set a scanner image that way must move
+  it to `scannerImages`.
 - A dangerous call inside a call that cleans its result is no longer skipped by Warden's own rules, such as
   `int(db.execute("..." + x))`, `parseInt(execSync(x))` or `open(path).read()`.
 - Java and Python: a check that doesn't hold no longer silences a path, redirect or request finding: `startsWith()`

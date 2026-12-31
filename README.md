@@ -3,8 +3,8 @@
 **Self-hosted security scanning for source code uploads.** Developers upload a `.zip` (or a
 container image saved with `docker save`); Warden runs [Gitleaks](https://github.com/gitleaks/gitleaks),
 [Opengrep](https://github.com/opengrep/opengrep), [Trivy](https://github.com/aquasecurity/trivy) and
-[Checkov](https://github.com/bridgecrewio/checkov) in throw-away sandboxes and turns every finding into a
-tracked issue with an owner, an SLA and an audit trail. Each scan also yields CycloneDX and SPDX
+[Checkov](https://github.com/bridgecrewio/checkov), and [Joern](https://github.com/joernio/joern) if you
+turn it on, in throw-away sandboxes and turns every finding into a tracked issue with an owner, an SLA and an audit trail. Each scan also yields CycloneDX and SPDX
 SBOMs and updates an org-wide component inventory; packages listed as malicious by OSV become
 Critical issues, an org can turn licenses it doesn't accept into issues, and dependency issues are
 ranked by CISA KEV and FIRST EPSS.
@@ -53,7 +53,7 @@ that threat model instead of bolting it on:
                                     │    image scans: validate the tarball (imagecheck), no extraction
                                     ├─ run scanners in parallel, one sandbox each
                                     │    gitleaks ─▶ warden-redact (inside the sandbox)
-                                    │    opengrep · checkov
+                                    │    opengrep · checkov · joern (optional)
                                     │    trivy ─▶ one JSON report ─▶ SARIF + CycloneDX and SPDX SBOMs
                                     ├─ parse SARIF and Trivy JSON (treated as hostile input)
                                     ├─ license policy ─▶ license findings
@@ -72,7 +72,8 @@ same kind of weakness (for example three rules for a shell command built from us
 keeps one issue. It has the highest severity of all, keeps a data flow if one of them has one, and
 lists the other rules in `also_rules`. Warden's own rule names it when there is one. It is fixed only
 when every rule in it ran and none finds the flaw any more. Two different weaknesses on one line stay
-two issues. Rules of your org, imports, other scanners, and rules without a CWE are never merged. Nor
+two issues. What Opengrep and Joern both report is one issue too, named by Opengrep's rule. Rules of your
+org, imports, other scanners, and rules without a CWE are never merged. Nor
 are weaknesses that one place can have twice, such as missing cookie flags. A false positive or an
 accepted risk covers the rules that the issue named when it was decided: if another rule later finds
 something at the same place, it opens its own issue, since nobody has reviewed that yet.
@@ -148,7 +149,56 @@ pass the gate. Most projects take a few minutes; Ghost (10,190 files) took 18 on
 Docker's default runtime. gVisor is slower.
 
 **Limits of the analysis.** Opengrep follows data through the functions of one file, not from file to
-file. Trivy runs offline and never runs your build: see "Maven and Gradle" below.
+file; Joern does that for three languages (next section). Trivy runs offline and never runs your build: see "Maven and Gradle" below.
+
+### Data flow across files (Joern, optional)
+
+Joern follows request data from file to file: from where a request comes in, through the functions it is
+passed to, to where it is used in a query, a command or a similar place. It reads **Java, Kotlin and Python**
+only. It is off by default, for existing and new projects. To use it:
+
+1. Update every worker to this version first: an older one fails a scan that asks for Joern.
+2. Build its image and write it to the worker's settings: `scripts/scanner-images.sh --with-joern
+   deploy/compose/.env` sets `WARDEN_SCAN__IMAGES__JOERN`. On Kubernetes, push the image to your registry,
+   set `scannerImages.joern` to it, pinned by digest, and raise `sandbox.resourceQuota`: each scan with
+   Joern takes one Pod, 2.1 CPUs and 4.1 GiB more.
+3. Choose it: under Project settings, Default scanners (org admins and security leads), when creating a
+   project, for one scan under New scan, or in CI with
+   `warden scan --tools gitleaks,opengrep,trivy,checkov,joern`.
+
+Without an image, a scan that asks for Joern ends partial, and the CI gate reports it as incomplete unless
+`--allow-incomplete` is set. Other scans aren't affected.
+
+**What it looks for.** 42 rules (`rules/flow`): 16 for Java, 10 for Kotlin, 16 for Python. They cover SQL, NoSQL,
+LDAP and XPath injection, commands, code and templates, file paths and archive entries, SSRF, open redirects,
+reflected XSS, deserialization and XXE; not every language has each. 23 of them are held at Medium or below: no
+project we read had a finding of theirs, so only their fixtures show that they work.
+
+How much it finds beyond Opengrep is measured on benchmark cases and real CVEs:
+[benchmarks/README.md](benchmarks/README.md#joern). No finding doesn't mean there is no flaw.
+
+**What it costs.** Up to 2 CPUs and 4 GiB per scan, and at most 15 minutes. With Docker's default runtime, projects
+of a few hundred to 1,600 files took 1 to 4 minutes, and an Android app with 2,707 Kotlin files 6. Very large projects
+can run out of time or memory; the scan then says which files are missing.
+
+**What it doesn't follow.** Data from one language to another; a source and a dangerous call more than four calls apart;
+reflection, dependency injection by name, templates, SQL and configuration files; data that is stored and read
+back later. It builds nothing and downloads no dependencies: what a library does with its arguments comes from
+the rules or Joern's own table, and for an unknown one the result is assumed to hold them. Of an
+interface's implementations it knows those in the upload.
+
+**What it couldn't read.** A file over 1 MB, or nested more than 1,000 levels deep, isn't read, and one
+that takes longer than a tenth of the time is left out. When all files together need too much time or memory, half of them
+are tried: the project's own code first, then tests, then vendored code. The scan's coverage lists what was left out.
+A flow can be lost in any file on its way, so **one unread file keeps all of that language's Joern issues open**: only a
+scan that read them all, with the rule finished, fixes them.
+
+**Where a flow shows.** The issue page lists the files the data passes, in order. A PR/MR comment names
+the file the data comes from when it isn't the one the finding is in.
+
+**Turning a scanner off.** When you take a scanner out of a project's defaults, its open issues stay open,
+also those it shares with another scanner, and nothing marks them as fixed until it runs again. The gate of a scan
+without Joern doesn't count issues that only Joern reports.
 
 ## Quick start
 
@@ -348,6 +398,7 @@ secret can be given as `file:/path`, for Docker and Kubernetes secrets.
 | `WARDEN_SCAN__KUBE__MIRROR_PVC` / `__IO_IMAGE` | | The mirror's claim in the sandbox namespace; the image carrying `warden-sandbox-io` (the warden image, by digest) |
 | `WARDEN_SCAN__KUBE__KUBECONFIG` | | Development only (refused in prod); empty means in-cluster credentials |
 | `WARDEN_SCAN__IMAGES` | | Scanner images; must be pinned by `@sha256` digest |
+| `WARDEN_SCAN__IMAGES__JOERN` | | Image of the optional Joern scanner, by digest or local image ID; empty: scans that ask for Joern end partial |
 | `WARDEN_SCAN__HMAC_KEY` | | Master key for secret fingerprints, at least 32 bytes (`openssl rand -hex 32`). Each organization gets its own key derived from it, so changing it changes every secret's fingerprint |
 | `WARDEN_SCAN__TIMEOUT` / `WARDEN_SCAN__SLOTS_PER_NODE` | `30m` / `7` | Per-scan timeout, concurrent scans per worker |
 | `WARDEN_SCAN__UPLOAD_MAX_MB` | `200` | Largest source upload; the presigned URL pins the exact size and the worker refuses larger objects |
@@ -1071,12 +1122,14 @@ warden import --url … --org … --project … --tool gitlab-sast --format gitl
 | `make image` / `make image-smoke` | The container image `warden:dev`, and a smoke test of it: the UI and its CSP, `web-config`, the `docker` CLI |
 | `make fuzz` | Every fuzz target of the hostile-input parsers for `FUZZTIME` each (default `30s`); CI runs it on every pull request |
 | `make test-rules` | Warden's own SAST rules on their fixtures, with the pinned Opengrep |
+| `make test-flow` | The flow engine's tests and its rules on their fixtures (Java 21; the jars come from Maven Central once, checked by SHA-256, into `.cache/joern`) |
+| `make flow-image` | The Joern image `warden/joern:local`, tried under the sandbox's limits |
 | `make bench` | Detection quality: recall and false positives on known answers, against `benchmarks/thresholds.json` (Docker) |
 | `make backup-drill` | Backup and restore rehearsal with throwaway Postgres containers (Docker only) |
 | `make e2e` | End-to-end smoke test against the running dev stack (`make up`, `migrate`, `api`, `worker`, `mirror`); creates a new org each run |
 
 Code that handles hostile input (`zipcheck`, `imagecheck`, `sarif`, `trivyjson`, `sbom`,
-`redact`, `intel`, `ecosystem`, `reach`, `rulepack`) has tests for the attacks, not just the happy path. Test fixtures never contain real-looking secrets; they are built
+`redact`, `intel`, `ecosystem`, `reach`, `rulepack`, the flow engine) has tests for the attacks, not just the happy path. Test fixtures never contain real-looking secrets; they are built
 at test time.
 
 ### Detection quality
@@ -1137,9 +1190,9 @@ backend/                 Go module
   internal/webui/        the web UI embedded in warden-api (-tags webui), with its CSP
   internal/app/          wiring shared by the binaries: logging, health, schema gate
 frontend/                React + TypeScript + Vite, OIDC (PKCE); design spec in DESIGN.md
-scanners/                sandbox images and pinned digests
+scanners/                sandbox images and pinned digests; joern/: the flow engine (Scala, on Joern's libraries)
 rules/                   pack/: Warden's own SAST rules (wdn/) and their fixtures (tests/), shipped in the
-                         mirror; guardrails/: rules about
+                         mirror; flow/: the rules in the Joern image; guardrails/: rules about
                          Warden's own code, self-scan only
 benchmarks/              detection benchmark: corpus, thresholds, results
 deploy/                  Keycloak realm, Postgres role bootstrap; compose/: production Compose, Caddy, mirror timer;
@@ -1209,6 +1262,12 @@ Changes that weaken one of these need an explicit discussion in the pull request
   (except those of Warden's own retired guardrails).
 - A finding's data flow holds file and line only, and of Opengrep's notifications only the file, rule
   id and kind are kept: both quote matched code, which nothing outside Gitleaks' sandbox redacts.
+- The flow engine never runs, loads or resolves anything from the upload: it lists the files itself (no
+  links) and starts one JVM per language in the same sandbox. No text of the upload is in its report or
+  log. Whatever the upload makes a language's process do, the report names what is missing.
+- Joern's report is checked against the upload: a path that isn't one of its files, a rule the report doesn't list
+  or an impossible count makes the whole run failed. Its issues are fixed only by a scan in which the rule
+  finished and every file of the language was read.
 - The rules about Warden's own code (`rules/guardrails`) run only in the self-scan; the mirror that
   customers' scans use never holds them. No built-in Opengrep rule that matches a credential's value
   ships.
