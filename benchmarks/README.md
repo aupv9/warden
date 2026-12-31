@@ -77,6 +77,10 @@ file finds nothing there, so on a busy machine recall drops for no real reason: 
 with a timeout, and one with a corpus without a single finding. A run that scans nothing is an error.
 A file that Opengrep could parse only in part isn't reported: its SARIF doesn't say so.
 
+Files that got a shorter analysis, or none, are named too. A run on the benchmark cases that left files
+out fails. On real code it keeps its results: a miss in such a file is counted apart from the misses of
+the rules, and a labelled finding that is gone from one is left out of the score.
+
 ## Limits
 
 - Benchmark cases are short and clear. On 61 findings of Warden's own rules in mature open-source
@@ -192,6 +196,12 @@ What differs from the papers, so read a comparison as a rough one:
 - 6 Python labels name no function as written (a method without its class). They are matched by the last
   part of the name, which the script of the data set doesn't do.
 - A CVE is left out, and counted as left out, when nothing is labelled or nothing can be fetched.
+
+24 of the 113 Java projects were also scanned whole (4.4 million lines, in random order but for the first;
+one more, `hl7.fhir.core`, was given up after 15 minutes). Every verdict was the one of the labelled
+files. They gave 109 alerts of the CVE's class and 408 findings of High or above, 0.9 per 10,000 lines.
+In the 13 projects with an alert, 67% on average were outside the labelled methods, which is IRIS's false
+discovery rate; the sample is too small to set against the table below.
 
 Published numbers for the same CVEs, copied from the papers' tables:
 

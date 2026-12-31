@@ -84,6 +84,7 @@ func TestRealworldScore(t *testing.T) {
 		labelJSON("wrong.gone", 4, "high", "wrong"),
 		labelJSON("open", 5, "high", "unsure"),
 		labelJSON("was.low", 6, "low", "right"),
+		labelJSON("slow", 7, "high", "right"), // the rule ran out of time in this run
 	}, ",") + "]"
 	ls, err := parseLabels("g", []byte(raw))
 	if err != nil {
@@ -101,10 +102,11 @@ func TestRealworldScore(t *testing.T) {
 		finding("right.kept", file, 99, severity.High), // the same rule at a line nobody read
 		finding("other", file, 1, severity.Low),
 	}}
+	res.Notes.Files = []sarif.FileNote{{Path: file, Reason: "timeout", Rules: []string{"slow", "right.kept"}}, {Path: "other.rb", Reason: "timeout"}}
 	p := &rwProject{Repo: "o/r", Commit: oidA, Lines: 20_000}
 	found := map[rwKey]bool{}
 	p.count(res, labels, found)
-	if p.High != 4 || p.Right != 1 || p.Wrong != 1 || p.Unsure != 1 || p.Unlabeled != 1 || !slices.Equal(p.New, []string{file + ":99 right.kept"}) {
+	if p.High != 4 || p.Right != 1 || p.Wrong != 1 || p.Unsure != 1 || p.Unlabeled != 1 || p.Unread != 1 || !slices.Equal(p.New, []string{file + ":99 right.kept"}) {
 		t.Errorf("%+v", p)
 	}
 	score := &rwScore{Projects: []*rwProject{p, {Repo: "o/gone", Error: "x"}}}

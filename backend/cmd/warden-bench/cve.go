@@ -569,6 +569,7 @@ type volume struct {
 	Alerts       int  // findings of the CVE's class
 	Hits         int  // of those, at the labelled functions
 	Found        bool // the same verdict as on the labelled files alone?
+	Unanalyzed   int  // files that no rule looked at: the counts are lower bounds
 	Seconds      float64
 	Error        string `json:",omitempty"`
 }
@@ -818,7 +819,7 @@ func (c *cve) wholeProject(ctx context.Context, s *scanner, set, language, cache
 	if err != nil {
 		return failed(err)
 	}
-	v.Seconds = res.Duration.Seconds()
+	v.Seconds, v.Unanalyzed = res.Duration.Seconds(), res.Notes.Unanalyzed
 	for _, f := range res.Findings {
 		if severity.Rank(f.Severity) <= severity.Rank(severity.High) {
 			v.High++
@@ -917,7 +918,7 @@ func (c cweSum) cells() string {
 // the IRIS paper's: the mean over projects with at least one alert, where any
 // alert outside the labelled functions counts as false.
 func wholeSummary(s *cveScore) string {
-	var n, failed, lines, high, alerts, found, changed, withAlerts int
+	var n, failed, lines, high, alerts, found, changed, withAlerts, unanalyzed int
 	fdr := 0.0
 	for _, r := range s.Results {
 		v := r.Full
@@ -929,7 +930,7 @@ func wholeSummary(s *cveScore) string {
 			continue
 		}
 		n++
-		lines, high, alerts = lines+v.Lines, high+v.High, alerts+v.Alerts
+		lines, high, alerts, unanalyzed = lines+v.Lines, high+v.High, alerts+v.Alerts, unanalyzed+v.Unanalyzed
 		if v.Found {
 			found++
 		}
@@ -944,9 +945,13 @@ func wholeSummary(s *cveScore) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Whole projects: %d scanned (%d failed), %d lines. %d CVEs found (%d differ from the scan of the labelled files), "+
+	out := fmt.Sprintf("Whole projects: %d scanned (%d failed), %d lines. %d CVEs found (%d differ from the scan of the labelled files), "+
 		"%d alerts of the CVE's class; average false discovery rate %s over the %d projects with one. %d findings of High or above, %.1f per 10,000 lines.",
 		n, failed, lines, found, changed, alerts, show(pct(ratioF(fdr, withAlerts))), withAlerts, high, 10_000*float64(high)/float64(max(1, lines)))
+	if unanalyzed > 0 {
+		out += fmt.Sprintf(" Opengrep left out %d files, so the counts are lower bounds.", unanalyzed)
+	}
+	return out
 }
 
 func ratioF(sum float64, n int) float64 {

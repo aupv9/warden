@@ -122,17 +122,20 @@ func loadLabels(dir string) (map[rwKey]rwLabel, error) {
 
 // rwProject is one project's scan.
 type rwProject struct {
-	Repo      string   `json:"repo"`
-	Commit    string   `json:"commit"`
-	Lines     int      `json:"lines"`
-	High      int      `json:"high_findings"`
-	Right     int      `json:"right"`
-	Wrong     int      `json:"wrong"`
-	Unsure    int      `json:"unsure"`
-	Unlabeled int      `json:"unlabeled"`
-	New       []string `json:"unlabeled_findings"` // what to read next
-	Seconds   float64  `json:"scan_seconds"`
-	Error     string   `json:"error,omitempty"`
+	Repo      string `json:"repo"`
+	Commit    string `json:"commit"`
+	Lines     int    `json:"lines"`
+	High      int    `json:"high_findings"`
+	Right     int    `json:"right"`
+	Wrong     int    `json:"wrong"`
+	Unsure    int    `json:"unsure"`
+	Unlabeled int    `json:"unlabeled"`
+	// Unread: labelled findings that are gone from files without the full
+	// analysis. They say nothing about the rules, so they are out of the score.
+	Unread  int      `json:"labels_in_files_not_fully_analyzed"`
+	New     []string `json:"unlabeled_findings"` // what to read next
+	Seconds float64  `json:"scan_seconds"`
+	Error   string   `json:"error,omitempty"`
 }
 
 type rwScore struct {
@@ -235,6 +238,12 @@ func (p *rwProject) count(res *scanResult, labels map[rwKey]rwLabel, found map[r
 		}
 	}
 	slices.Sort(p.New)
+	for k := range labels {
+		if k.repo == p.Repo && k.commit == p.Commit && !found[k] && res.notFully(k.path, k.rule) {
+			delete(labels, k)
+			p.Unread++
+		}
+	}
 }
 
 // rwBoard makes the labels cases, one group per labels file: a right finding is
@@ -295,11 +304,14 @@ func markdownRealworld(s *rwScore, b *scoreboard) string {
 		}
 		row(p)
 		all.Lines, all.High, all.Right, all.Wrong = all.Lines+p.Lines, all.High+p.High, all.Right+p.Right, all.Wrong+p.Wrong
-		all.Unsure, all.Unlabeled = all.Unsure+p.Unsure, all.Unlabeled+p.Unlabeled
+		all.Unsure, all.Unlabeled, all.Unread = all.Unsure+p.Unsure, all.Unlabeled+p.Unlabeled, all.Unread+p.Unread
 	}
 	all.Repo = "all"
 	row(&all)
 	fmt.Fprintf(&out, "\nPrecision of High findings that are labelled right or wrong: %s of %d. %d projects couldn't be fetched or scanned.\n",
 		show(pct(ratio(all.Right, all.Right+all.Wrong))), all.Right+all.Wrong, failed)
+	if all.Unread > 0 {
+		fmt.Fprintf(&out, "%d labelled findings are gone from files that Opengrep didn't analyze in full; they aren't in the tables.\n", all.Unread)
+	}
 	return out.String()
 }

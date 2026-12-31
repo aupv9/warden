@@ -119,6 +119,29 @@ func (r *report) markdown() string {
 	return b.String()
 }
 
+// shownCommand is the command for the report: a program among its arguments
+// (the Opengrep driver) by its name only.
+func shownCommand(cmd []string) []string {
+	out := slices.Clone(cmd)
+	for i := range out {
+		if strings.Contains(out[i], "\n") {
+			out[i] = "<opengrep_driver.py>"
+		}
+	}
+	return out
+}
+
+// unanalyzed fails a run on the benchmark cases that left some of them out. They
+// are small files: nothing in them is a reason to run out of time.
+func unanalyzed(scans []*scanResult) (failures []string) {
+	for _, r := range scans {
+		if n := r.Notes.Unanalyzed; n > 0 {
+			failures = append(failures, fmt.Sprintf("%s: Opengrep didn't analyze %d files", r.Corpus, n))
+		}
+	}
+	return failures
+}
+
 func (r *report) headline() string {
 	return fmt.Sprintf("%s, Opengrep %s, rules %s in %d files, `%s`", r.Date, r.Opengrep, r.Rules, r.RuleFiles, strings.Join(r.Command, " "))
 }

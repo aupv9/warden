@@ -117,7 +117,7 @@ func run() (bool, error) {
 	if s.spec, err = productionSpec(strings.Fields(extra)); err != nil {
 		return false, err
 	}
-	rep.Command = s.spec.Command
+	rep.Command = shownCommand(s.spec.Command)
 	if rescore {
 		rep.Command = []string{"-rescore"}
 	} else if local != "" {
@@ -235,7 +235,7 @@ func run() (bool, error) {
 			}
 		}
 	}
-	rep.Failures = limits.check(board, names)
+	rep.Failures = append(limits.check(board, names), unanalyzed(results)...)
 
 	if err := writeJSON(filepath.Join(reportDir, "results.json"), rep); err != nil {
 		return false, err
