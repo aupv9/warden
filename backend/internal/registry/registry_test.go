@@ -1004,6 +1004,8 @@ func TestSameSite(t *testing.T) {
 		{"localhost", "localhost", true},
 		{"other", "localhost", false},
 		{"example.com.", "EXAMPLE.com", true},
+		{"auth.g\u0130tlab.com", "registry.gitlab.com", false}, // lower-cases to gitlab.com
+		{"g\u0130tlab.com", "gitlab.com", false},
 	} {
 		if got := sameSite(c.realm, c.reg); got != c.want {
 			t.Errorf("sameSite(%q, %q) = %v", c.realm, c.reg, got)

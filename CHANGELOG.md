@@ -50,6 +50,11 @@ All notable changes to Warden are listed here. The format follows
 - **Redaction.** A finding whose secret is only `*` characters (`****`, as an organization's own rule may match)
   could keep another secret that the same text holds percent-encoded from being masked. One of one to
   three `*` made the redactor run out of memory, which failed the scan.
+- **Malicious packages.** A version in an OSV advisory that is empty once normalized (Go's `v`) is
+  dropped. It would have matched every component of that package whose version isn't known.
+- **Webhook and registry hosts.** A host name with a letter that only lower-cases to ASCII (`İ`, the
+  Kelvin sign) no longer passes for the ASCII name, in `webhook.allow_hosts`, in a webhook's URL and in
+  the check that a token realm is on the registry's site. Write such names in punycode.
 
 ## [0.7.0-alpha.1] - 2026-11-04
 

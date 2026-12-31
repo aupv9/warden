@@ -107,7 +107,16 @@ func checkEscapedText(t *testing.T, s string) {
 			t.Fatalf("control/format character %U in %q", r, s)
 		}
 	}
-	if strings.Contains(strings.ToLower(strings.ReplaceAll(s, `\`, "")), "://") || strings.Contains(strings.ToLower(s), "www\\.") {
+	// What the reader sees: each escape is its character, so an escaped
+	// backslash stays one (":\//" is no URL).
+	var shown strings.Builder
+	for i := 0; i < len(rs); i++ {
+		if rs[i] == '\\' {
+			i++
+		}
+		shown.WriteRune(unicode.ToLower(rs[i]))
+	}
+	if strings.Contains(shown.String(), "://") || strings.Contains(shown.String(), "www.") {
 		t.Fatalf("autolinkable URL in %q", s)
 	}
 }

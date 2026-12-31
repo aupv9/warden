@@ -342,6 +342,19 @@ func TestParseOSVVersionsDropHostileValues(t *testing.T) {
 	}
 }
 
+// A version that is nothing once normalized would match every component whose
+// version isn't known.
+func TestParseOSVVersionsDropEmptyAfterNormalizing(t *testing.T) {
+	res, err := parseZip(t, "Go", defaultOSVLimits, mal("MAL-2026-1", listed("Go", "example.com/x", "v", " v ", "v1.0.0")))
+	if err != nil || len(res.Packages) != 1 || strings.Join(res.Packages[0].Versions, ",") != "1.0.0" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	res, err = parseZip(t, "Go", defaultOSVLimits, mal("MAL-2026-1", listed("Go", "example.com/x", "v")))
+	if len(res.Packages) != 0 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
 func TestParseOSVSummaryIsPlainText(t *testing.T) {
 	body := `{"id":"MAL-2026-1","modified":"` + modified + `","summary":"line1\n\tline2 \u202eevil\u0007 ` +
 		strings.Repeat("x", 2000) + `","affected":` + allVersions("npm", "a") + `}`
@@ -419,7 +432,7 @@ func TestCleanText(t *testing.T) {
 			t.Errorf("cleanText(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := cleanText("abc def", 4); got != "abc " && got != "abc" {
+	if got := cleanText("abc def", 4); got != "abc" {
 		t.Errorf("%q", got)
 	}
 }
