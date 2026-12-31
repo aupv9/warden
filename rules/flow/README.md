@@ -134,7 +134,8 @@ Not followed:
   binds them in `openapi.yaml`.
 - A call on a value of unknown type, when several methods of the upload have that name, or when it is a common name (`get`, `save`,
   `read`).
-- A method that only subclasses define, called by the base class as `self.hook(x)`.
+- A method of a base class, called through `super()`, or as the constructor of a subclass that has none of its own; and a method that
+  only subclasses define, called by the base class as `self.hook(x)`.
 - Request data that was stored and is read again later: a record from the database isn't request data.
 - Files in a syntax newer than the parser's: `except*`, `type X = …`, template strings. They are reported as not analyzed, never as
   clean.
