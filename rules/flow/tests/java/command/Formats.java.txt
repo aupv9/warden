@@ -1,0 +1,9 @@
+package media;
+
+final class Formats {
+    static void require(String format) {
+        if (!format.matches("[a-z]{3,4}")) {
+            throw new IllegalArgumentException("format");
+        }
+    }
+}

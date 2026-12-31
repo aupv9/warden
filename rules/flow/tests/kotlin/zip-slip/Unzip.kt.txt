@@ -1,0 +1,18 @@
+package archive
+
+import java.io.File
+import java.io.InputStream
+import java.util.zip.ZipInputStream
+
+fun unpack(input: InputStream, dir: File) {
+    val target = Target(dir)
+    ZipInputStream(input).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            target.write(entry.name, zip)
+            target.writeChecked(entry.name, zip)
+            target.writeNumbered(entry.size, zip)
+            entry = zip.nextEntry
+        }
+    }
+}

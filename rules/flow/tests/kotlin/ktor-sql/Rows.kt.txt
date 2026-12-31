@@ -1,0 +1,9 @@
+package shop
+
+import java.sql.ResultSet
+
+fun ResultSet.names(): List<String> {
+    val names = mutableListOf<String>()
+    while (next()) names += getString("name")
+    return names
+}

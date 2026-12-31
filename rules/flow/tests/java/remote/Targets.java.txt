@@ -1,0 +1,7 @@
+package net;
+
+final class Targets {
+    static boolean isLocalUrl(String target) {
+        return target.startsWith("/") && !target.startsWith("//") && !target.startsWith("/\\");
+    }
+}

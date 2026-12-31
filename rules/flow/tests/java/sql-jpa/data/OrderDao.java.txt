@@ -1,0 +1,29 @@
+package shop.data;
+
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+
+public class OrderDao {
+    @PersistenceContext
+    private EntityManager em;
+
+    public Object list(String status, String dir) {
+        return em.createQuery("select o from Order o where o.status = :status order by o.id " + dir) // flow: sql-injection
+                .setParameter("status", status)
+                .getResultList();
+    }
+
+    public Object byStatus(String status) {
+        return em.createQuery("select o from Order o where o.status = '" + status + "'").getResultList();
+    }
+
+    public String regionOf(String customer) {
+        return (String) em.createQuery("select c.region from Customer c where c.id = :id")
+                .setParameter("id", customer)
+                .getSingleResult();
+    }
+
+    public Object inRegion(String region) {
+        return em.createNativeQuery("SELECT * FROM orders WHERE region = '" + region + "'").getResultList();
+    }
+}

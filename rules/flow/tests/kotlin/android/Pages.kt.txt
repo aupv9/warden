@@ -1,0 +1,19 @@
+package app
+
+import android.net.Uri
+import android.webkit.WebView
+
+class Pages {
+    fun open(web: WebView, url: String) {
+        web.loadUrl(url) // flow: android-webview-intent-url
+    }
+
+    fun openChecked(web: WebView, url: String) {
+        if (Uri.parse(url).host != "www.example.com") return
+        web.loadUrl(url)
+    }
+
+    fun openHelp(web: WebView, page: Int) {
+        web.loadUrl("https://www.example.com/help/$page")
+    }
+}

@@ -1,0 +1,65 @@
+package eval;
+
+import freemarker.template.Configuration;
+import freemarker.template.Template;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.Map;
+import javax.naming.InitialContext;
+import javax.script.ScriptEngine;
+import javax.script.ScriptEngineManager;
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathFactory;
+import org.springframework.expression.ExpressionParser;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
+import org.w3c.dom.Document;
+
+class Evaluator {
+    private static final Map<String, String> RULES = Map.of("adult", "age >= 18");
+    private Document people;
+
+    Object spel(String text) {
+        ExpressionParser parser = new SpelExpressionParser();
+        return parser.parseExpression(text).getValue(); // flow: code-injection
+    }
+
+    Object script(String text) throws Exception {
+        ScriptEngine engine = new ScriptEngineManager().getEngineByName("js");
+        return engine.eval("result = " + text); // flow: code-injection
+    }
+
+    String render(String text) throws Exception {
+        Template template = new Template("mail", new StringReader("Dear " + text), new Configuration()); // flow: template-injection
+        StringWriter out = new StringWriter();
+        template.process(Map.of(), out);
+        return out.toString();
+    }
+
+    Object lookup(String text) throws Exception {
+        InitialContext context = new InitialContext();
+        return context.lookup(text); // flow: jndi-injection
+    }
+
+    Object load(String text) throws Exception {
+        return Class.forName(text).getDeclaredConstructor().newInstance(); // flow: unsafe-reflection
+    }
+
+    String select(String text) throws Exception {
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        return xpath.evaluate("/people/person[name='" + text + "']", people); // flow: xpath-injection
+    }
+
+    // The request picks one of the program's own expressions
+    Object known(String text) throws Exception {
+        String rule = RULES.get(text);
+        return new SpelExpressionParser().parseExpression(rule).getValue();
+    }
+
+    // The value is a variable of a constant expression
+    Object variable(String text) {
+        StandardEvaluationContext context = new StandardEvaluationContext();
+        context.setVariable("name", text);
+        return new SpelExpressionParser().parseExpression("#name.length() > 3").getValue(context);
+    }
+}

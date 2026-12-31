@@ -1,0 +1,26 @@
+package eval;
+
+import javax.servlet.http.HttpServlet;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+
+public class RuleServlet extends HttpServlet {
+    private final Evaluator evaluator = new Evaluator();
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp) {
+        String text = req.getParameter("text");
+        try {
+            evaluator.spel(text);
+            evaluator.script(text);
+            evaluator.render(text);
+            evaluator.lookup(text);
+            evaluator.load(text);
+            evaluator.select(text);
+            evaluator.known(text);
+            evaluator.variable(text);
+        } catch (Exception e) {
+            resp.setStatus(500);
+        }
+    }
+}

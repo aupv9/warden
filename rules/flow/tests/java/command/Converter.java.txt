@@ -1,0 +1,37 @@
+package media;
+
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+
+class Converter {
+    void shell(String format) throws IOException {
+        String line = "convert in.png out." + format;
+        Runtime.getRuntime().exec(new String[] {"sh", "-c", line}); // flow: command-injection
+    }
+
+    void checked(String format) throws IOException {
+        Formats.require(format);
+        new ProcessBuilder("sh", "-c", "convert in.png out." + format).start();
+    }
+
+    // No shell reads the value: at worst it is an option of a fixed program
+    void separate(String format) throws IOException {
+        new ProcessBuilder("convert", "in.png", "out." + format).start();
+    }
+
+    void separateList(String format) throws IOException {
+        List<String> command = Arrays.asList("convert", "in.png", "out." + format);
+        new ProcessBuilder(command).start();
+    }
+
+    void sized(int width) throws IOException {
+        new ProcessBuilder("convert", "in.png", "-resize", width + "x", "out.png").start();
+    }
+
+    // The request decides which branch runs, not what runs
+    void fixed(String format) throws IOException {
+        String target = "png".equals(format) ? "out.png" : "out.jpg";
+        Runtime.getRuntime().exec("convert in.png " + target);
+    }
+}

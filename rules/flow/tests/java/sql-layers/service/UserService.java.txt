@@ -1,0 +1,20 @@
+package shop.service;
+
+import java.util.List;
+import shop.web.SearchForm;
+
+public interface UserService {
+    List<?> byName(String name);
+
+    List<?> byNameBound(String name);
+
+    List<?> sorted(String sort);
+
+    List<?> sortedChecked(String sort);
+
+    List<?> page(int page);
+
+    List<?> other(String name);
+
+    List<?> search(SearchForm form);
+}

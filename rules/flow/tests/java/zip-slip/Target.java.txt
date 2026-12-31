@@ -1,0 +1,28 @@
+package archive;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+class Target {
+    private final Path dir = Path.of("/srv/import").toAbsolutePath();
+
+    void write(String name, InputStream in) throws IOException {
+        File out = new File(dir.toFile(), name);
+        try (FileOutputStream stream = new FileOutputStream(out)) { // flow: zip-slip
+            in.transferTo(stream);
+        }
+    }
+
+    void writeChecked(String name, InputStream in) throws IOException {
+        Path out = Inside.resolve(dir, name);
+        Files.copy(in, out);
+    }
+
+    void writeNumbered(long size, InputStream in) throws IOException {
+        Files.copy(in, dir.resolve("entry-" + size));
+    }
+}

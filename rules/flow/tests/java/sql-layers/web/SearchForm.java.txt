@@ -1,0 +1,9 @@
+package shop.web;
+
+import lombok.Data;
+
+@Data
+public class SearchForm {
+    private String city;
+    private int limit;
+}

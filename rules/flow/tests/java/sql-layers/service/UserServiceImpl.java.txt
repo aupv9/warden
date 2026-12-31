@@ -1,0 +1,55 @@
+package shop.service;
+
+import java.util.List;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import shop.repository.UserStore;
+import shop.web.SearchForm;
+
+@Service
+public class UserServiceImpl implements UserService {
+    private static final Set<String> COLUMNS = Set.of("name", "created");
+    private final UserStore store;
+
+    public UserServiceImpl(UserStore store) {
+        this.store = store;
+    }
+
+    @Override
+    public List<?> byName(String name) {
+        return store.where("name = '" + name + "'");
+    }
+
+    @Override
+    public List<?> byNameBound(String name) {
+        return store.byName(name);
+    }
+
+    @Override
+    public List<?> sorted(String sort) {
+        return store.orderBy(sort);
+    }
+
+    @Override
+    public List<?> sortedChecked(String sort) {
+        if (!COLUMNS.contains(sort)) {
+            throw new IllegalArgumentException("sort");
+        }
+        return store.orderByKnown(sort);
+    }
+
+    @Override
+    public List<?> page(int page) {
+        return store.offset(page * 20);
+    }
+
+    @Override
+    public List<?> other(String name) {
+        return store.logged("SELECT * FROM users", name);
+    }
+
+    @Override
+    public List<?> search(SearchForm form) {
+        return store.inCity(form.getCity());
+    }
+}

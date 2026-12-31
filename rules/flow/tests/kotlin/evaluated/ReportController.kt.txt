@@ -1,0 +1,25 @@
+package eval
+
+import java.util.Base64
+import javax.servlet.http.HttpServletRequest
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+class ReportController(private val evaluator: Evaluator) {
+    @GetMapping("/filter")
+    fun filter(@RequestParam expression: String): Any? {
+        evaluator.known(expression)
+        evaluator.variable(expression)
+        return evaluator.evaluate(expression)
+    }
+
+    @PostMapping("/restore")
+    fun restore(request: HttpServletRequest): Any? {
+        evaluator.restoreFiltered(request.inputStream)
+        evaluator.empty(request.contentLength)
+        return evaluator.restore(request.inputStream)
+    }
+}

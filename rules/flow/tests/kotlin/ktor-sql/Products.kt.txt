@@ -1,0 +1,35 @@
+package shop
+
+import java.sql.Connection
+
+private val COLUMNS = setOf("name", "price")
+
+class Products(private val connection: Connection) {
+    fun inCategory(category: String): List<String> {
+        val rows = connection.createStatement().executeQuery("SELECT name FROM products WHERE category = '$category'") // flow: sql-injection
+        return rows.names()
+    }
+
+    fun inCategoryBound(category: String): List<String> {
+        val statement = connection.prepareStatement("SELECT name FROM products WHERE category = ?")
+        statement.setString(1, category)
+        return statement.executeQuery().names()
+    }
+
+    fun sorted(column: String): List<String> {
+        if (column !in COLUMNS) throw IllegalArgumentException("sort")
+        return connection.createStatement().executeQuery("SELECT name FROM products ORDER BY $column").names()
+    }
+
+    fun page(page: Int): List<String> =
+        connection.createStatement().executeQuery("SELECT name FROM products LIMIT 20 OFFSET ${page * 20}").names()
+
+    fun named(name: String): List<String> {
+        val sql = buildString {
+            append("SELECT name FROM products WHERE name = '")
+            append(name)
+            append("'")
+        }
+        return connection.createStatement().executeQuery(sql).names() // flow: sql-injection
+    }
+}

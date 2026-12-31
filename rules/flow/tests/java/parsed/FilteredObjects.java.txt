@@ -1,0 +1,14 @@
+package imports;
+
+import java.io.InputStream;
+import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
+
+class FilteredObjects {
+    Object read(InputStream in) throws Exception {
+        try (ObjectInputStream objects = new ObjectInputStream(in)) {
+            objects.setObjectInputFilter(ObjectInputFilter.Config.createFilter("imports.Order;!*"));
+            return objects.readObject();
+        }
+    }
+}

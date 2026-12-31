@@ -1,0 +1,25 @@
+package net;
+
+import java.io.IOException;
+import javax.servlet.http.HttpServletResponse;
+
+class Navigation {
+    void go(HttpServletResponse response, String target) throws IOException {
+        response.sendRedirect(target); // flow: open-redirect
+    }
+
+    void goLocal(HttpServletResponse response, String target) throws IOException {
+        if (!Targets.isLocalUrl(target)) {
+            target = "/";
+        }
+        response.sendRedirect(target);
+    }
+
+    void goSearch(HttpServletResponse response, String words) throws IOException {
+        response.sendRedirect("/search?q=" + words);
+    }
+
+    String view(String next) {
+        return "redirect:" + next; // flow: open-redirect
+    }
+}

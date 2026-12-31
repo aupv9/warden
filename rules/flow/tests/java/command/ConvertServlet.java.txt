@@ -1,0 +1,21 @@
+package media;
+
+import java.io.IOException;
+import javax.servlet.http.HttpServlet;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+
+public class ConvertServlet extends HttpServlet {
+    private final Converter converter = new Converter();
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        String format = req.getParameter("format");
+        converter.shell(format);
+        converter.checked(format);
+        converter.separate(format);
+        converter.separateList(format);
+        converter.sized(Integer.parseInt(req.getParameter("width")));
+        converter.fixed(format);
+    }
+}

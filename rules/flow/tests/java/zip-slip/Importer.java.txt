@@ -1,0 +1,21 @@
+package archive;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public class Importer {
+    private final Target target = new Target();
+
+    public void unpack(InputStream in) throws IOException {
+        try (ZipInputStream zip = new ZipInputStream(in)) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                target.write(entry.getName(), zip);
+                target.writeChecked(entry.getName(), zip);
+                target.writeNumbered(entry.getSize(), zip);
+            }
+        }
+    }
+}

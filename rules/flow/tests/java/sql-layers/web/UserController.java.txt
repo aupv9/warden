@@ -1,0 +1,53 @@
+package shop.web;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import shop.service.UserService;
+
+@RestController
+public class UserController {
+    private final UserService users;
+
+    public UserController(UserService users) {
+        this.users = users;
+    }
+
+    @GetMapping("/users")
+    public Object find(@RequestParam String name) {
+        return users.byName(name);
+    }
+
+    @GetMapping("/users/bound")
+    public Object bound(@RequestParam String name) {
+        return users.byNameBound(name);
+    }
+
+    @GetMapping("/users/sorted")
+    public Object sorted(@RequestParam String sort) {
+        return users.sorted(sort);
+    }
+
+    @GetMapping("/users/sorted-checked")
+    public Object sortedChecked(@RequestParam String sort) {
+        return users.sortedChecked(sort);
+    }
+
+    @GetMapping("/users/page")
+    public Object page(@RequestParam int page) {
+        return users.page(page);
+    }
+
+    // The value is only an argument next to the statement
+    @GetMapping("/users/other")
+    public Object other(String name) {
+        return users.other(name);
+    }
+
+    @PostMapping("/users/search")
+    public Object search(@RequestBody SearchForm form) {
+        return users.search(form);
+    }
+}

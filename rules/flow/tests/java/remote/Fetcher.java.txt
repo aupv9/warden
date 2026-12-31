@@ -1,0 +1,29 @@
+package net;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.springframework.web.client.RestTemplate;
+
+class Fetcher {
+    private final RestTemplate rest = new RestTemplate();
+
+    InputStream fetch(String address) throws IOException {
+        URL url = new URL(address);
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection(); // flow: ssrf
+        return connection.getInputStream();
+    }
+
+    String template(String address) {
+        return rest.getForObject(address, String.class); // flow: ssrf
+    }
+
+    InputStream fetchTrusted(String address) throws IOException {
+        return new URL(address).openStream();
+    }
+
+    String avatar(String user) {
+        return rest.getForObject("https://images.example.com/avatars/" + user, String.class);
+    }
+}

@@ -1,36 +1,346 @@
 {
+  "note": "Warden's data flow rules for Java, across files. The sources, sinks and checks are those of rules/pack/wdn/java, whose comments explain them; types are matched by their simple name, because a wildcard import leaves the package unknown.",
   "language": "java",
+  "safe_types": "(byte|short|int|long|float|double|boolean|char|(java\\..*\\.)?(Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Period|Locale|TimeZone|ZoneId|Character|AtomicInteger|AtomicLong))|(?!byte|char)(byte|short|int|long|float|double|boolean|char|(java\\..*\\.)?(Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Period|Locale|TimeZone|ZoneId|Character|AtomicInteger|AtomicLong))\\[\\]",
+  "exits": "exit|halt",
   "sources": [
     {
+      "note": "The object that stands for the request, by its type",
+      "kind": "call",
+      "type": "(.*[.$])?((Http)?ServletRequest(Wrapper)?|MultipartHttpServletRequest|(Native|Servlet)?WebRequest|ServerRequest|ServerHttpRequest|ServerWebExchange|UriInfo|ContainerRequestContext|HttpHeaders|RoutingContext|HttpServerRequest|FullHttpRequest|HttpRequest|QueryStringDecoder|HttpServerExchange|HttpExchange|APIGatewayProxyRequestEvent|APIGatewayV2HTTPEvent|DataFetchingEnvironment)",
+      "name": "getArguments?|getArgumentOrDefault|getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getHeaderValues|getQueryString|getCookies?|getInputStream|getReader|getParts?|getFiles?|getFileMap|getPathInfo|getRequestUR[IL]|getPathTranslated|queryParams?|pathVariables?|headers?|cookies?|body|bodyToMono|bodyToFlux|bind|formData|multipartData|getQueryParams|getBody|getFormData|getMultipartData|getQueryParameters|getPathParameters|getPathSegments|getRequestUri|getHeaderString|getRequestHeaders?|getEntityStream|getParam|params|getFormAttribute|formAttributes|bodyHandler|pathParams?|getBodyAsString|getBodyAsJson|getBodyAsJsonArray|fileUploads|parameters|getRequestBody"
+    },
+    {
+      "note": "The same where the type isn't known: getRequest().getParameter(...), a field of a superclass",
+      "kind": "call",
+      "name": "getParameter|getParameterValues|getParameterMap|getQueryString|getHeader|getCookies|getPathInfo|getRequestUR[IL]|getStringParameter|getRequiredStringParameter",
+      "code": "(?is).*\\b(req|\\w*request|get\\w*request\\([^()]*\\)|ServletRequestUtils)\\s*\\.\\s*\\w+\\(.*"
+    },
+    {
+      "note": "Uploads: what the client calls the file",
+      "kind": "call",
+      "name": "getOriginalFilename|getSubmittedFileName|getClientFileName"
+    },
+    {
+      "note": "What is in an upload, a cookie or a message",
+      "kind": "call",
+      "type": "(.*[.$])?((Commons|Mock)?MultipartFile|Part|FilePart|FormFieldPart|FileItem|FileItemStream|FileUpload|UploadedFile|CompletedFileUpload|StreamingFileUpload|FormDataContentDisposition|FormDataBodyPart|Cookie|HttpCookie|TextMessage|BinaryMessage|WebSocketMessage|TextWebSocketFrame)",
+      "name": "getFileName|getFilename|fileName|filename|getName|getString|getValue|value|getInputStream|openStream|getBytes|get|content|getPayload|getPayloadAsText|text"
+    },
+    {
+      "note": "A parameter bound by an annotation: Spring, JAX-RS, RESTEasy, Micronaut, GraphQL",
       "kind": "param",
-      "annotation": "RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|QueryParam|PathParam|FormParam|HeaderParam|ModelAttribute",
-      "not_type": "(int|long|short|boolean|double|float|java\\.lang\\.(Integer|Long|Short|Boolean|Double|Float)|java\\.util\\.UUID)"
+      "annotation": "RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam|FormDataBodyPart|MultipartForm|Rest(Query|Path|Form|Header|Cookie|Matrix)|QueryValue|Body|Part|RequestBean|DestinationVariable|InputArgument|GraphQLArgument|QueryParameter",
+      "not_type": "(.*[.$])?(Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|MultipartHttpServletRequest|WebSocketSession|SimpMessageHeaderAccessor|StompHeaderAccessor|RoutingContext|HttpServerRequest|HttpServerResponse|HttpRequest|HttpResponse|Http\\$?\\.?Request|AsyncResponse|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|OAuth2User|UriInfo|SecurityContext|Pageable|OutputStream|InputStream|Writer|Reader|UriComponentsBuilder|HandlerMethod|HttpMethod|ServletContext)|(byte|short|int|long|float|double|boolean|char|(java\\..*\\.)?(Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Period|Locale|TimeZone|ZoneId|Character|AtomicInteger|AtomicLong))"
+    },
+    {
+      "note": "The other parameters of a handler method, which are bound implicitly. An annotation that only describes or validates one changes nothing; any other says that it comes from elsewhere",
+      "kind": "param",
+      "method_annotation": "RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH|Get|Post|Put|Delete|Patch|MessageMapping|SubscribeMapping|OnMessage",
+      "not_name": "this",
+      "not_annotation": "(?!(Valid|Validated|ConvertGroup|Not(Null|Blank|Empty)|NonNull|Nullable|Payload|Header|Size|Length|Min|Max|Range|Pattern|Email|URL|Encoded|DefaultValue|DateTimeFormat|ParameterObject|Parameter|ApiParam|Schema|SuppressWarnings)$).*",
+      "not_type": "(.*[.$])?(Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|MultipartHttpServletRequest|WebSocketSession|SimpMessageHeaderAccessor|StompHeaderAccessor|RoutingContext|HttpServerRequest|HttpServerResponse|HttpRequest|HttpResponse|Http\\$?\\.?Request|AsyncResponse|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|ServerRequest|Principal|Authentication|UserDetails|Jwt|OidcUser|OAuth2User|UriInfo|SecurityContext|Pageable|OutputStream|InputStream|Writer|Reader|UriComponentsBuilder|HandlerMethod|HttpMethod|ServletContext)|(byte|short|int|long|float|double|boolean|char|(java\\..*\\.)?(Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Period|Locale|TimeZone|ZoneId|Character|AtomicInteger|AtomicLong))"
+    },
+    {
+      "note": "Javalin, Vert.x, Spark: handlers written as lambdas, whose parameters have no type; names nothing else has",
+      "kind": "call",
+      "name": "pathParam|pathParamMap|queryParamMap|formParam|formParamMap|formParams|bodyAsBytes|bodyAsClass|bodyStreamAsClass|bodyInputStream|getBodyAsString|getBodyAsJson|fileUploads|uploadedFiles?|queryParamsValues|queryParamOrDefault"
+    }
+  ],
+  "flows": [
+    {
+      "note": "Values that never change: dir.resolve(name) is a new path, dir stays what it was",
+      "method": "java\\.(lang\\.String|io\\.File|nio\\.file\\.Paths?|net\\.UR[IL])\\.(?!<init>|(get|getProperty|length|isEmpty|isBlank|equals|equalsIgnoreCase|hashCode|contains|startsWith|endsWith|matches|indexOf|lastIndexOf|compareTo|exists|isFile|isDirectory|getClass|delete|valueOf):).*",
+      "flows": [
+        "*->-1"
+      ]
+    },
+    {
+      "note": "A lookup: what the table holds, not the key",
+      "name": "get|getOrDefault|getProperty",
+      "method": "java\\.util\\..*Map\\.getOrDefault:.*",
+      "flows": [
+        "0->0",
+        "0->-1",
+        "2->-1"
+      ]
+    },
+    {
+      "name": "get|getProperty|getIfPresent|computeIfAbsent|remove",
+      "method": "(java\\.util\\..*(Map|Properties|List)|java\\.lang\\.ThreadLocal|.*\\.Cache)\\..*",
+      "flows": [
+        "0->0",
+        "0->-1"
+      ]
+    },
+    {
+      "note": "Copies between arguments",
+      "name": "copy|copyLarge",
+      "method": "(.*\\.)?(IOUtils|IoUtil|FileCopyUtils|StreamUtils|ByteStreams)\\..*",
+      "flows": [
+        "1->1",
+        "1->2"
+      ]
+    },
+    {
+      "name": "read|readFully|readNBytes",
+      "method": "(.*\\.)?\\w*(InputStream|Reader|Channel|Buffer)\\..*",
+      "flows": [
+        "0->0",
+        "0->1",
+        "0->-1"
+      ]
+    },
+    {
+      "name": "transferTo",
+      "method": "(.*\\.)?\\w*(InputStream|Reader)\\..*",
+      "flows": [
+        "0->0",
+        "0->1"
+      ]
+    },
+    {
+      "note": "Spring copies its first argument into the second, commons-beanutils the other way round",
+      "name": "copyProperties",
+      "method": "org\\.springframework\\..*",
+      "flows": [
+        "1->1",
+        "1->2"
+      ]
+    },
+    {
+      "name": "copyProperties|populate",
+      "method": "org\\.apache\\..*",
+      "flows": [
+        "1->1",
+        "2->1",
+        "2->2"
+      ]
+    },
+    {
+      "name": "copyProperties",
+      "flows": [
+        "1->1",
+        "1->2"
+      ]
+    },
+    {
+      "name": "addAll|putAll",
+      "method": "java\\.util\\.Collections\\..*",
+      "flows": [
+        "1->1",
+        "2->1",
+        "2->2"
+      ]
+    },
+    {
+      "note": "A value bound to a query is not part of its text; the query keeps what it had",
+      "name": "setParameter|setParameterList|setParameters|setString|setObject|setNString|setInt|setLong|bind|bindValue|bindNull|param|params",
+      "flows": [
+        "0->0",
+        "0->-1"
+      ]
+    },
+    {
+      "note": "Query builders bind their values",
+      "method": "(.*\\.)?(CriteriaBuilder|CriteriaQuery|Criteria|Restrictions|Predicate|Root|Specification|Example|Filters|Aggregates|Expressions|LambdaQueryWrapper|LambdaUpdateWrapper|LambdaQueryChainWrapper)\\..*",
+      "flows": []
+    },
+    {
+      "note": "What a repository, mapper or DAO returns for a request value isn't that value. (An ObjectMapper turns the value into objects.)",
+      "method": "(.*[.$])?\\w*(Repository|Repo|(?<!Object|Json|Yaml|Xml|YAML|JSON|XML)Mapper|Dao|DAO|JdbcTemplate|JdbcOperations|EntityManager|SessionFactory|RedisTemplate|MongoTemplate|HibernateTemplate|RestTemplate|RestOperations|(Closeable|Async)?HttpClient|PasswordEncoder|MessageDigest|DigestUtils|Logger|Log|MeterRegistry|ApplicationEventPublisher|ServiceImpl|IService|BaseMapper)\\.(?!<init>).*",
+      "flows": []
+    },
+    {
+      "note": "Facts about a value, not the value",
+      "name": "length|size|isEmpty|isBlank|hashCode|equals|equalsIgnoreCase|contains|containsKey|containsValue|startsWith|endsWith|matches|indexOf|lastIndexOf|compareTo|compare|exists|isFile|isDirectory|isPresent|getClass|save|insert|persist|delete|count|validate|check|verify|assertThat|hasText|hasLength|isNotBlank|isNotEmpty|isNumeric|parseInt|parseLong|parseBoolean|parseDouble|info|debug|warn|error|trace",
+      "method": "(?!<operator>).*",
+      "flows": []
+    }
+  ],
+  "sanitizers": [
+    {
+      "note": "Of a known set, or without any character that means something",
+      "kind": "call",
+      "name": "valueOf",
+      "not_method": "(java\\.lang\\.(String|StringBuilder)|<unresolvedNamespace>)\\..*"
     },
     {
       "kind": "call",
-      "name": "getParameter|getHeader|getQueryString|getParameterValues|getParameterMap|getHeaders|getOriginalFilename"
+      "name": "fromString",
+      "type": "(.*[.$])?(UUID)"
+    },
+    {
+      "kind": "call",
+      "name": "encodeToString|encodeBase64String|encodeHexString|md5DigestAsHex|md5Hex|sha1Hex|sha256Hex|sha512Hex|formatHex|toHexString"
+    },
+    {
+      "note": "An allow-list of characters",
+      "kind": "call",
+      "name": "replaceAll|replace",
+      "where": {
+        "1": "\"\\[\\^[A-Za-z0-9_\\-\\\\]+\\][+*]?\""
+      }
+    }
+  ],
+  "guards": [
+    {
+      "note": "An allow-list, or a full match of the value",
+      "kind": "call",
+      "name": "contains|containsKey|containsValue|anyMatch|noneMatch",
+      "args": [
+        1
+      ],
+      "not_where": {
+        "1": "\"[^\"]*\""
+      }
+    },
+    {
+      "kind": "call",
+      "name": "matches",
+      "args": [
+        0,
+        1,
+        2
+      ],
+      "not_where": {
+        "1": "\"\\^?\\.[*+].*\""
+      }
     }
   ],
   "rules": [
     {
       "id": "sql-injection",
-      "message": "Request data reaches a SQL query through several functions.",
+      "message": "Request data becomes part of the text of a SQL, JPQL or HQL statement after passing through other functions, so a caller can change the query and read or modify any data the application can reach. Keep the statement constant and bind the value: a PreparedStatement with ? placeholders, JdbcTemplate arguments, or setParameter() in JPA. For names that can't be bound (columns, sort order), pick from a fixed list.",
       "level": "error",
-      "security_severity": "8.8",
+      "security_severity": "9.3",
       "confidence": "MEDIUM",
       "cwe": [
-        "CWE-89: SQL Injection"
+        "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
       ],
       "owasp": [
         "A03:2021 - Injection"
       ],
       "references": [
-        "https://owasp.org/Top10/A03_2021-Injection/"
+        "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"
       ],
       "sinks": [
         {
           "kind": "call",
-          "name": "query|queryForObject|queryForList|queryForMap|update|execute|executeQuery|executeUpdate|prepareStatement|createQuery|createNativeQuery",
+          "name": "execute|executeQuery|executeUpdate|executeLargeUpdate|addBatch",
+          "type": "(.*[.$])?(Statement|PreparedStatement|CallableStatement)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "prepareStatement|prepareCall|nativeSQL",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "query|queryFor\\w+|update|execute|batchUpdate|sql",
+          "type": "(.*[.$])?((NamedParameter|Simple)?Jdbc(Template|Operations|Client)|DatabaseClient)",
+          "args": [
+            1
+          ],
+          "not_arg_code": "(?s)(\\(?[\\w\\s,]*\\)?\\s*->|new \\w+(Creator|Callback)|.*<lambda>).*"
+        },
+        {
+          "kind": "call",
+          "name": "createQuery|createNativeQuery|createNativeMutationQuery|createSQLQuery|createMutationQuery|createSelectionQuery",
+          "type": "(.*[.$])?(EntityManager|(Stateless)?Session|SharedSessionContract|QueryProducer|JPAApi|.*nresolved.*|ANY)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "createNativeQuery|createSQLQuery",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "executeQuery|executeUpdate",
+          "type": "(.*[.$])?(ANY|<unresolvedNamespace>.*)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "find|findByNamedParam|iterate|bulkUpdate",
+          "type": "(.*[.$])?(HibernateTemplate|HibernateDaoSupport)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "sqlRestriction",
+          "type": "(.*[.$])?(Restrictions)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "sql",
+          "type": "(.*[.$])?(Expression)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "unsafe",
+          "type": "(.*[.$])?(JpaSort)",
+          "args": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "sql|field|table|condition|query|resultQuery|raw|keyword",
+          "type": "(.*[.$])?(DSL)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "execute|query|resultQuery|fetch|fetchOne|fetchAny|fetchLazy|fetchMany|fetchOptional|fetchSingle|fetchStream|fetchValue|fetchValues",
+          "type": "(.*[.$])?(DSLContext)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "apply|last|having|inSql|notInSql|exists|notExists|orderBySql|setSql|groupBySql",
+          "type": "(.*[.$])?((Lambda)?(Query|Update)(Chain)?Wrapper)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(SqlUpdate|BatchSqlUpdate)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(PreparedStatementCreatorFactory)",
           "args": [
             1
           ]
@@ -39,23 +349,575 @@
     },
     {
       "id": "command-injection",
-      "message": "Request data reaches a system command through several functions.",
+      "message": "Request data becomes part of an operating system command after passing through other functions, so a caller can run their own commands on the server. Avoid starting processes with request data; if one is needed, use ProcessBuilder with a fixed program and separate arguments (never \"sh -c\"), and accept only values from a fixed list.",
       "level": "error",
       "security_severity": "9.8",
       "confidence": "MEDIUM",
       "cwe": [
-        "CWE-78: OS Command Injection"
+        "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
       ],
       "owasp": [
         "A03:2021 - Injection"
       ],
       "references": [
-        "https://owasp.org/Top10/A03_2021-Injection/"
+        "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"
+      ],
+      "sanitizers": [
+        {
+          "note": "A fixed program that isn't a shell, with separate arguments. Options (\"--upload-pack=...\") can still be passed; that isn't this rule",
+          "kind": "call",
+          "name": "asList|of|listOf|arrayOf|mutableListOf",
+          "code": "(?s)(.*\\.\\s*)?(asList|of|listOf|arrayOf|mutableListOf)\\(\\s*\"(?!(\\S*/)?(sh|bash|dash|ash|zsh|ksh|csh|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh|python[0-9.]*|perl|ruby|node|php|env|sudo|su|ssh|xargs|eval)[\"\\s])[^\"\\s]+\"\\s*,.*"
+        },
+        {
+          "kind": "call",
+          "name": "<operator>\\.arrayInitializer",
+          "code": "(?s)(new String\\[\\]\\s*)?\\{\\s*\"(?!(\\S*/)?(sh|bash|dash|ash|zsh|ksh|csh|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh|python[0-9.]*|perl|ruby|node|php|env|sudo|su|ssh|xargs|eval)[\"\\s])[^\"\\s]+\"\\s*,.*"
+        }
       ],
       "sinks": [
         {
           "kind": "call",
-          "name": "exec",
+          "name": "exec|load",
+          "type": "(.*[.$])?(Runtime)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>|command",
+          "type": "(.*[.$])?(ProcessBuilder)",
+          "not_code": "(?s)(.*\\.\\s*command|new\\s+ProcessBuilder|ProcessBuilder)\\(\\s*\"(?!(\\S*/)?(sh|bash|dash|ash|zsh|ksh|csh|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh|python[0-9.]*|perl|ruby|node|php|env|sudo|su|ssh|xargs|eval)[\"\\s])[^\"\\s]+\"\\s*,.*"
+        },
+        {
+          "kind": "call",
+          "name": "parse|<init>|addArguments?",
+          "type": "(.*[.$])?(CommandLine)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "exec|execForStr|execForLines",
+          "type": "(.*[.$])?(RuntimeUtil)"
+        },
+        {
+          "kind": "call",
+          "name": "<init>|command|commandSplit",
+          "type": "(.*[.$])?(ProcessExecutor)"
+        },
+        {
+          "kind": "call",
+          "name": "setCommand",
+          "type": "(.*[.$])?(ChannelExec)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "execCommand",
+          "type": "(.*[.$])?(Session|Connection)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "createExecChannel|executeRemoteCommand",
+          "type": "(.*[.$])?(ClientSession)",
+          "args": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "path-traversal",
+      "message": "Request data names a file that is opened, written or deleted in another function, and nothing on the way checks where the path ends up, so \"../\" sequences or an absolute path reach files outside the intended directory. Resolve the path, normalize() it and require that it still startsWith() the base directory, both as Path, or keep only the last name element.",
+      "level": "error",
+      "security_severity": "7.5",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+      ],
+      "owasp": [
+        "A01:2021 - Broken Access Control"
+      ],
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|ZipFile|JarFile|FileSystemResource|PathResource|PrintWriter|PrintStream)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "newInputStream|newOutputStream|readAllBytes|readAllLines|readString|write|writeString|lines|newBufferedReader|newBufferedWriter|newByteChannel|newDirectoryStream|delete|deleteIfExists|createFile|walk|walkFileTree|list|createSymbolicLink",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "move",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copy",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copy",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            1
+          ],
+          "not_arg_code": "(?is).*(stream|\\bin\\b|\\bis\\b|input|url).*"
+        },
+        {
+          "kind": "call",
+          "name": "delete|listFiles|renameTo|list|deleteOnExit|createNewFile",
+          "type": "(.*[.$])?(File)",
+          "args": [
+            0
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "renameTo",
+          "type": "(.*[.$])?(File)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "read\\w*|write\\w*|openInputStream|openOutputStream|delete\\w*|cleanDirectory|forceDelete|lineIterator|listFiles",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copyInputStreamToFile|copyURLToFile|copyToFile|copyFile|moveFile|copyDirectory|moveDirectory|copyFileToDirectory",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copyFile|moveFile|copyDirectory|moveDirectory",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "deleteRecursively",
+          "type": "(.*[.$])?(FileSystemUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copy",
+          "type": "(.*[.$])?(FileCopyUtils)",
+          "args": [
+            2
+          ],
+          "not_arg_code": "(?is).*(stream|writer|\\bout\\b).*"
+        },
+        {
+          "kind": "call",
+          "name": "read\\w*|write\\w*|del|touch|getInputStream|getOutputStream",
+          "type": "(.*[.$])?(FileUtil)"
+        },
+        {
+          "kind": "call",
+          "name": "transferTo",
+          "type": "(.*[.$])?((Commons|Standard)?MultipartFile|FilePart|StreamingFileUpload|CompletedFileUpload)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "write",
+          "type": "(.*[.$])?(Part|FileItem)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getResource|getResourceAsStream",
+          "type": "(.*[.$])?(ServletContext|ResourceLoader|DefaultResourceLoader|ApplicationContext)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getFile",
+          "type": "(.*[.$])?(ResourceUtils)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "sanitizers": [
+        {
+          "note": "The last element of a path, or its extension. An upload's getFileName() is a source, so only on what is a path",
+          "kind": "call",
+          "name": "getFileName",
+          "code": "(?s).*(\\b(get|of|toPath|normalize|resolve)\\(.*\\)|[pP]ath)\\s*\\.\\s*getFileName\\(\\)"
+        },
+        {
+          "kind": "call",
+          "name": "getName",
+          "type": "(.*[.$])?(File)"
+        },
+        {
+          "kind": "call",
+          "name": "getName|getExtension|getBaseName",
+          "type": "(.*[.$])?(FilenameUtils)"
+        },
+        {
+          "kind": "call",
+          "name": "getFilenameExtension",
+          "type": "(.*[.$])?(StringUtils)"
+        },
+        {
+          "kind": "call",
+          "name": "getName|extName|mainName|getSuffix",
+          "type": "(.*[.$])?(FileUtil|FileNameUtil)"
+        },
+        {
+          "kind": "call",
+          "name": "substring",
+          "code": "(?is).*\\.substring\\(.*(lastIndexOf|dot|ext|suffix|sep|slash).*"
+        },
+        {
+          "kind": "call",
+          "name": "getSize|getContentType|getBytes|getInputStream"
+        }
+      ],
+      "guards": [
+        {
+          "note": "The resolved path stays below the base directory",
+          "kind": "call",
+          "name": "startsWith",
+          "args": [
+            0
+          ],
+          "after": "(?s).*\\b(normalize|getCanonicalPath|getCanonicalFile|toRealPath)\\(.*"
+        },
+        {
+          "kind": "call",
+          "name": "directoryContains",
+          "args": [
+            2
+          ]
+        },
+        {
+          "note": "Refuses \"..\". An absolute path passes this check: the Opengrep rule path-check-allows-absolute reports that",
+          "kind": "call",
+          "name": "contains|indexOf",
+          "args": [
+            0
+          ],
+          "where": {
+            "1": "\"\\.\\.[/\\\\]*\""
+          }
+        },
+        {
+          "kind": "call",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(traversal|pathcheck)\\w*|(?i)(check|validate|verify|ensure|assert|is_?valid)\\w*(path|file_?name|entry)\\w*",
+          "args": [
+            0,
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zip-slip",
+      "message": "The name of an archive entry is used as a file path and nothing on the way checks where it ends up, so an archive with \"../\" names writes outside the target directory (Zip Slip) and can overwrite code or configuration. normalize() the resolved path and require that it startsWith() the target directory, both as Path.",
+      "level": "error",
+      "security_severity": "8.1",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
+      ],
+      "owasp": [
+        "A01:2021 - Broken Access Control"
+      ],
+      "references": [
+        "https://security.snyk.io/research/zip-slip-vulnerability"
+      ],
+      "shared_sources": false,
+      "sources": [
+        {
+          "kind": "call",
+          "name": "getName|getLinkName",
+          "type": "(.*[.$])?(ZipEntry|ZipArchiveEntry|TarArchiveEntry|TarEntry|ArchiveEntry|JarEntry|JarArchiveEntry|SevenZArchiveEntry|ArArchiveEntry|CpioArchiveEntry|FileHeader|LocalFileHeader)"
+        },
+        {
+          "kind": "call",
+          "name": "getFileName(String|W)?",
+          "type": "(.*[.$])?(FileHeader|LocalFileHeader)"
+        }
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile|ZipFile|JarFile|FileSystemResource|PathResource|PrintWriter|PrintStream)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "move",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copy",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copy",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            1
+          ],
+          "not_arg_code": "(?is).*(stream|\\bin\\b|\\bis\\b|input|url).*"
+        },
+        {
+          "kind": "call",
+          "name": "renameTo",
+          "type": "(.*[.$])?(File)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "read\\w*|write\\w*|openInputStream|openOutputStream|delete\\w*|cleanDirectory|forceDelete|lineIterator|listFiles",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copyInputStreamToFile|copyURLToFile|copyToFile|copyFile|moveFile|copyDirectory|moveDirectory|copyFileToDirectory",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copyFile|moveFile|copyDirectory|moveDirectory",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "deleteRecursively",
+          "type": "(.*[.$])?(FileSystemUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copy",
+          "type": "(.*[.$])?(FileCopyUtils)",
+          "args": [
+            2
+          ],
+          "not_arg_code": "(?is).*(stream|writer|\\bout\\b).*"
+        },
+        {
+          "kind": "call",
+          "name": "read\\w*|write\\w*|del|touch|getInputStream|getOutputStream",
+          "type": "(.*[.$])?(FileUtil)"
+        },
+        {
+          "kind": "call",
+          "name": "transferTo",
+          "type": "(.*[.$])?((Commons|Standard)?MultipartFile|FilePart|StreamingFileUpload|CompletedFileUpload)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "write",
+          "type": "(.*[.$])?(Part|FileItem)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "mkdirs?",
+          "type": "(.*[.$])?(File)",
+          "args": [
+            0
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "createDirector(y|ies)",
+          "type": "(.*[.$])?(Files)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "sanitizers": [
+        {
+          "note": "The last element of a path, or its extension. An upload's getFileName() is a source, so only on what is a path",
+          "kind": "call",
+          "name": "getFileName",
+          "code": "(?s).*(\\b(get|of|toPath|normalize|resolve)\\(.*\\)|[pP]ath)\\s*\\.\\s*getFileName\\(\\)"
+        },
+        {
+          "kind": "call",
+          "name": "getName",
+          "type": "(.*[.$])?(File)"
+        },
+        {
+          "kind": "call",
+          "name": "getName|getExtension|getBaseName",
+          "type": "(.*[.$])?(FilenameUtils)"
+        },
+        {
+          "kind": "call",
+          "name": "getFilenameExtension",
+          "type": "(.*[.$])?(StringUtils)"
+        },
+        {
+          "kind": "call",
+          "name": "getName|extName|mainName|getSuffix",
+          "type": "(.*[.$])?(FileUtil|FileNameUtil)"
+        },
+        {
+          "kind": "call",
+          "name": "substring",
+          "code": "(?is).*\\.substring\\(.*(lastIndexOf|dot|ext|suffix|sep|slash).*"
+        },
+        {
+          "kind": "call",
+          "name": "getSize|getContentType|getBytes|getInputStream"
+        }
+      ],
+      "guards": [
+        {
+          "note": "The resolved path stays below the base directory",
+          "kind": "call",
+          "name": "startsWith",
+          "args": [
+            0
+          ],
+          "after": "(?s).*\\b(normalize|getCanonicalPath|getCanonicalFile|toRealPath)\\(.*"
+        },
+        {
+          "kind": "call",
+          "name": "directoryContains",
+          "args": [
+            2
+          ]
+        },
+        {
+          "note": "Refuses \"..\". An absolute path passes this check: the Opengrep rule path-check-allows-absolute reports that",
+          "kind": "call",
+          "name": "contains|indexOf",
+          "args": [
+            0
+          ],
+          "where": {
+            "1": "\"\\.\\.[/\\\\]*\""
+          }
+        },
+        {
+          "kind": "call",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(traversal|pathcheck)\\w*|(?i)(check|validate|verify|ensure|assert|is_?valid)\\w*(path|file_?name|entry)\\w*",
+          "args": [
+            0,
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ssrf",
+      "message": "The server connects to a URL or host that comes from the request through other functions, so a caller can make it reach internal services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against an allow-list and refuse private addresses and redirects.",
+      "level": "error",
+      "security_severity": "8.2",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-918: Server-Side Request Forgery (SSRF)"
+      ],
+      "owasp": [
+        "A10:2021 - Server-Side Request Forgery (SSRF)"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"
+      ],
+      "safe_prefix": "(?is)(url:)?(redirect:|forward:)?(https?://[^/?#%{$\\s]+[/?#].*|/[^/\\\\].*|/)",
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "openConnection|openStream|getContent",
+          "type": "(.*[.$])?(URL)",
+          "args": [
+            0
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "connect",
+          "type": "(.*[.$])?(Jsoup)",
           "args": [
             1
           ]
@@ -63,7 +925,1120 @@
         {
           "kind": "call",
           "name": "<init>",
-          "method": ".*ProcessBuilder.*"
+          "type": "(.*[.$])?(Http(Get|Post|Put|Delete|Head|Patch|Options)|(Get|Post|Put|Delete|Head)Method|GenericUrl|UrlResource)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "get|post|put|patch|delete|head|options",
+          "type": "(.*[.$])?(RequestBuilder|ClassicRequestBuilder|SimpleRequestBuilder|Unirest)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "get|post|put|patch|delete|head|options|Get|Post|Put",
+          "type": "(.*[.$])?(org\\.apache\\..*Request|cn\\.hutool\\..*HttpRequest|HttpUtil)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "setURI|setUri",
+          "type": "(.*[.$])?(Http\\w+|RequestBuilder)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "newBuilder",
+          "type": "(.*[.$])?(HttpRequest)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "uri",
+          "type": "(.*[.$])?(HttpRequest\\$?\\.?Builder|Builder)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "url",
+          "type": "(.*[.$])?(Request\\$?\\.?Builder|Builder)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "prepare\\w+",
+          "type": "(.*[.$])?(AsyncHttpClient)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getFor\\w+|postFor\\w+|exchange|execute|put|delete|patchForObject|headForHeaders|optionsForAllow",
+          "type": "(.*[.$])?((Async|Test)?Rest(Template|Operations))",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "create|baseUrl",
+          "type": "(.*[.$])?(WebClient(\\$?\\.?Builder)?|RestClient(\\$?\\.?Builder)?)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "uri",
+          "type": "(.*[.$])?(WebClient.*|RestClient.*|.*(Request(Headers|Body)?UriSpec))",
+          "args": [
+            1
+          ]
+        },
+        {
+          "note": "The same where the frontend lost the type in the chain of calls",
+          "kind": "call",
+          "name": "uri",
+          "code": "(?is).*\\b\\w*(web|rest|http)client\\b.*\\.\\s*uri\\(.*",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "copyURLToFile",
+          "type": "(.*[.$])?(FileUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "toByteArray|toString",
+          "type": "(.*[.$])?(Resources)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "sanitizers": [
+        {
+          "kind": "call",
+          "name": "encode",
+          "type": "(.*[.$])?(URLEncoder|UriUtils)"
+        },
+        {
+          "kind": "call",
+          "name": "queryParam|pathSegment|addQueryParameter|addPathSegment|appendQueryParameter|buildAndExpand"
+        }
+      ],
+      "guards": [
+        {
+          "note": "A comparison of the host, or of the start of the URL. Whether that comparison is right is for Opengrep's url-check-without-boundary. The scheme alone, or refusing one address, leaves every other host",
+          "kind": "call",
+          "name": "startsWith|equals|equalsIgnoreCase|endsWith|matches",
+          "args": [
+            0,
+            1
+          ],
+          "not_where": {
+            "0": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*",
+            "1": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*"
+          },
+          "after": "(?s).*\\bget(Host|Authority)\\(.*"
+        },
+        {
+          "kind": "call",
+          "name": "contains|containsKey|anyMatch",
+          "args": [
+            1
+          ],
+          "after": "(?s).*\\bget(Host|Authority)\\(.*"
+        },
+        {
+          "kind": "call",
+          "name": "startsWith",
+          "args": [
+            0
+          ],
+          "not_where": {
+            "1": "\"(https?(:(//)?)?|file:?|ftp:?|)\""
+          }
+        },
+        {
+          "kind": "call",
+          "name": "(?i)is(SiteLocal|Loopback|AnyLocal|LinkLocal)Address",
+          "args": [
+            0
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(ssrf|url|host|uri)\\w*(check|allow|filter)\\w*",
+          "args": [
+            0,
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ldap-injection",
+      "message": "Request data becomes part of an LDAP filter or name after passing through other functions, so a caller can change which entries match, for example to bypass a login. Pass values as filter arguments ({0}) or encode them with LdapEncoder.filterEncode / Rdn.escapeValue.",
+      "level": "error",
+      "security_severity": "8.1",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "search|searchForObject|authenticate",
+          "type": "(.*[.$])?(\\w*(Dir|Ldap|LDAP)(Context|Template|Operations|Connection|NetworkConnection))",
+          "args": [
+            1,
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "search|searchForEntry",
+          "type": "(.*[.$])?(LDAPConnection|LDAPInterface|LDAPConnectionPool|InMemoryDirectoryServer)",
+          "args": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "filter",
+          "type": "(.*[.$])?(LdapQueryBuilder|ConditionCriteria|LdapQuery)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(HardcodedFilter)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(SearchRequest)",
+          "args": [
+            1,
+            3
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "create",
+          "type": "(.*[.$])?(Filter)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "sanitizers": [
+        {
+          "kind": "call",
+          "name": "filterEncode|nameEncode",
+          "type": "(.*[.$])?(LdapEncoder)"
+        },
+        {
+          "kind": "call",
+          "name": "escapeValue",
+          "type": "(.*[.$])?(Rdn)"
+        },
+        {
+          "kind": "call",
+          "name": "encodeValue|create.+Filter",
+          "type": "(.*[.$])?(Filter)"
+        },
+        {
+          "kind": "call",
+          "name": "encodeForLDAP|encodeForDN"
+        }
+      ]
+    },
+    {
+      "id": "nosql-injection",
+      "message": "Request data becomes part of the text of a MongoDB query document or a Cypher query after passing through other functions, so a caller can add operators ($ne, $where) or clauses and read other records. Build the query with Criteria / Filters, or with $parameters in Cypher, and pass the value as an argument.",
+      "level": "error",
+      "security_severity": "8.1",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-943: Improper Neutralization of Special Elements in Data Query Logic"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(BasicQuery|BsonJavaScript)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "parse",
+          "type": "(.*[.$])?(org\\.bson\\.Document|BasicDBObject|BsonDocument)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "where",
+          "type": "(.*[.$])?(Filters)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "run",
+          "type": "(.*[.$])?(org\\.neo4j\\..*(Session|Transaction|TransactionContext))",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "query",
+          "type": "(.*[.$])?(Neo4jClient)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "xxe",
+      "message": "XML from the request reaches a parser in another function that is left at its defaults, which resolve external entities: a caller can read local files or make the server send requests. Call setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true) (or, for StAX, set XMLInputFactory.SUPPORT_DTD to false) before parsing.",
+      "level": "error",
+      "security_severity": "7.5",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-611: Improper Restriction of XML External Entity Reference"
+      ],
+      "owasp": [
+        "A05:2021 - Security Misconfiguration"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "parse",
+          "type": "(.*[.$])?(DocumentBuilder|SAXParser|XMLReader|Digester)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        },
+        {
+          "kind": "call",
+          "name": "read",
+          "type": "(.*[.$])?(SAXReader)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        },
+        {
+          "kind": "call",
+          "name": "build",
+          "type": "(.*[.$])?(SAXBuilder)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        },
+        {
+          "kind": "call",
+          "name": "createXMLStreamReader|createXMLEventReader",
+          "type": "(.*[.$])?(XMLInputFactory)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        },
+        {
+          "kind": "call",
+          "name": "newTransformer|newTemplates",
+          "type": "(.*[.$])?(TransformerFactory)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        },
+        {
+          "kind": "call",
+          "name": "newSchema",
+          "type": "(.*[.$])?(SchemaFactory)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        },
+        {
+          "kind": "call",
+          "name": "parseText",
+          "type": "(.*[.$])?(DocumentHelper)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "code-injection",
+      "message": "Request data is evaluated as code or as an expression (script engine, SpEL, OGNL, MVEL, Groovy, JEXL) in another function, which gives a caller code execution on the server. Don't evaluate request data; map it to a fixed set of operations instead.",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-94: Improper Control of Generation of Code ('Code Injection')"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/www-community/attacks/Code_Injection"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "eval",
+          "type": "(.*[.$])?(ScriptEngine|NashornScriptEngine|ScriptEngineManager|ELProcessor|MVEL|TemplateRuntime)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "compile",
+          "type": "(.*[.$])?(Compilable)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "evaluate|run|parse",
+          "type": "(.*[.$])?(GroovyShell)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "parseClass",
+          "type": "(.*[.$])?(GroovyClassLoader)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "me|x",
+          "type": "(.*[.$])?(Eval)"
+        },
+        {
+          "kind": "call",
+          "name": "parseExpression|parseRaw",
+          "type": "(.*[.$])?((Spel)?ExpressionParser|SpelExpressionParser|TemplateAwareExpressionParser)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getValue|setValue|parseExpression",
+          "type": "(.*[.$])?(Ognl)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "findValue|setValue",
+          "type": "(.*[.$])?(ValueStack|OgnlValueStack)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "translateVariables",
+          "type": "(.*[.$])?(TextParseUtil)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "evalToString|evalToBoolean|compileExpression|compileSetExpression|executeExpression",
+          "type": "(.*[.$])?(MVEL)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getValue|setValue",
+          "type": "(.*[.$])?(ELProcessor)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "createValueExpression|createMethodExpression",
+          "type": "(.*[.$])?(ExpressionFactory)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "createExpression|createScript|createTemplate",
+          "type": "(.*[.$])?(JexlEngine|JxltEngine)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "cook|createFastEvaluator",
+          "type": "(.*[.$])?(ExpressionEvaluator|ScriptEvaluator|ClassBodyEvaluator|SimpleCompiler)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "execute|exec|compile",
+          "type": "(.*[.$])?(AviatorEvaluator(Instance)?)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "execute",
+          "type": "(.*[.$])?(ExpressRunner)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "evaluateString|compileString",
+          "type": "(.*[.$])?(org\\.mozilla\\..*Context)",
+          "args": [
+            2,
+            1
+          ]
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "template-injection",
+      "message": "Request data is used as the source of a server-side template in another function. Template engines can run code, so this usually ends in remote code execution. Keep templates constant and pass request data only as model values.",
+      "level": "error",
+      "security_severity": "9.0",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "evaluate",
+          "type": "(.*[.$])?(Velocity|VelocityEngine)",
+          "args": [
+            4
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "putStringResource",
+          "type": "(.*[.$])?(StringResourceRepository)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "parse",
+          "type": "(.*[.$])?(RuntimeServices|RuntimeSingleton)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(freemarker\\.template\\.Template|Template)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "putTemplate",
+          "type": "(.*[.$])?(StringTemplateLoader)",
+          "args": [
+            2
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "compileInline",
+          "type": "(.*[.$])?(Handlebars)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "process",
+          "type": "(.*[.$])?(ITemplateEngine|(Spring)?TemplateEngine)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getLiteralTemplate",
+          "type": "(.*[.$])?(PebbleEngine)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "render|renderForResult",
+          "type": "(.*[.$])?(Jinjava)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "createTemplate",
+          "type": "(.*[.$])?((Simple|GString|Streaming|Markup)TemplateEngine)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "render",
+          "type": "(.*[.$])?(Rythm)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "jndi-injection",
+      "message": "The name of a JNDI lookup comes from the request through other functions, so a caller can point it at an LDAP or RMI server of their own, whose answer can make this one load and run their classes. Look up only fixed names (java:comp/env/...), or pick the name from a fixed list.",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-74: Improper Neutralization of Special Elements in Output Used by a Downstream Component ('Injection')"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "lookup|lookupLink|doLookup",
+          "type": "(.*[.$])?((Initial)?(Dir|Ldap)?Context|JndiTemplate|Naming|JndiLocatorDelegate)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "setJndiName",
+          "type": "(.*[.$])?(JndiObjectFactoryBean)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getDataSource",
+          "type": "(.*[.$])?(JndiDataSourceLookup)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(JMXServiceURL)",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "unsafe-deserialization",
+      "message": "Data from the request is deserialized in another function by a format that can instantiate arbitrary classes, which leads to remote code execution through gadget classes on the class path. Exchange data as JSON bound to fixed types, or at least set an ObjectInputFilter allow-list (SafeConstructor for SnakeYAML).",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-502: Deserialization of Untrusted Data"
+      ],
+      "owasp": [
+        "A08:2021 - Software and Data Integrity Failures"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(ObjectInputStream|XMLDecoder|BurlapInput|Hessian2?Input|YamlReader)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(ClassLoaderObjectInputStream)",
+          "args": [
+            2
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        },
+        {
+          "kind": "call",
+          "name": "fromXML",
+          "type": "(.*[.$])?(XStream)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        },
+        {
+          "kind": "call",
+          "name": "readClassAndObject",
+          "type": "(.*[.$])?(Kryo)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        },
+        {
+          "kind": "call",
+          "name": "deserialize",
+          "type": "(.*[.$])?(SerializationUtils|SerializationHelper)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        },
+        {
+          "kind": "call",
+          "name": "jsonToJava",
+          "type": "(.*[.$])?(JsonReader)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        },
+        {
+          "kind": "call",
+          "name": "load|loadAs|loadAll",
+          "type": "(.*[.$])?(org\\.yaml\\..*Yaml)",
+          "args": [
+            1
+          ],
+          "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
+        }
+      ]
+    },
+    {
+      "id": "unsafe-reflection",
+      "message": "The name of a class to load or of a method to call comes from the request through other functions, so a caller can run the static initializers and constructors of any class on the class path, or methods that were never meant for them. Map the request value to a fixed set of classes or methods.",
+      "level": "warning",
+      "security_severity": "6.5",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-470: Use of Externally-Controlled Input to Select Classes or Code ('Unsafe Reflection')"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/www-community/vulnerabilities/Unsafe_use_of_Reflection"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "forName|loadClass|getMethod|getDeclaredMethod",
+          "type": "(.*[.$])?(Class|ClassUtils|\\w*ClassLoader|ClassLoaderUtil)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "getClass|resolveClassName",
+          "type": "(.*[.$])?(ClassUtils)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "invokeMethod|invokeStaticMethod|findMethod",
+          "type": "(.*[.$])?(MethodUtils|ReflectionUtils)",
+          "args": [
+            2
+          ]
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "xpath-injection",
+      "message": "Request data becomes part of an XPath expression after passing through other functions, so a caller can select other parts of the document, for example to bypass a login. Use a constant expression with variables bound by an XPathVariableResolver.",
+      "level": "error",
+      "security_severity": "7.5",
+      "confidence": "LOW",
+      "cwe": [
+        "CWE-643: Improper Neutralization of Data within XPath Expressions ('XPath Injection')"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/www-community/attacks/XPATH_Injection"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "evaluate|compile|evaluateExpression|evaluateSingle",
+          "type": "(.*[.$])?(XPath|XPathFactory|XPathCompiler)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "selectNodes|selectSingleNode|numberValueOf|createXPath",
+          "type": "(.*[.$])?(org\\.dom4j\\..*)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "newInstance",
+          "type": "(.*[.$])?(org\\.jdom2?\\..*XPath)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "selectNodeList|selectSingleNode|eval",
+          "type": "(.*[.$])?(XPathAPI)",
+          "args": [
+            2
+          ]
+        }
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
+    },
+    {
+      "id": "open-redirect",
+      "message": "The redirect target comes from the request through other functions, so a link to this site can send users to a phishing page. Redirect to a fixed path, or accept only relative paths (one leading \"/\", not \"//\" or \"/\\\") and hosts from an allow-list.",
+      "level": "warning",
+      "security_severity": "6.1",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"
+      ],
+      "owasp": [
+        "A01:2021 - Broken Access Control"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"
+      ],
+      "safe_prefix": "(?is)(url:)?(redirect:|forward:)?(https?://[^/?#%{$\\s]+[/?#].*|/[^/\\\\].*|/)",
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "sendRedirect",
+          "type": "(.*[.$])?(\\w*ServletResponse\\w*)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "header|putHeader|setHeader|addHeader|add|set",
+          "args": [
+            2
+          ],
+          "where": {
+            "1": "\"(?i:location)\"|(HttpHeaders\\.|HttpHeaderNames\\.)?LOCATION"
+          }
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(RedirectView)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "seeOther|temporaryRedirect|permanentRedirect",
+          "type": "(.*[.$])?(Response|ServerResponse|HttpResponse)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "setLocation",
+          "type": "(.*[.$])?(\\w*Headers)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "note": "In a chain the frontend loses the type",
+          "name": "location",
+          "code": "(?s).*\\b(status|ok|found|seeOther|temporaryRedirect|permanentRedirect)\\(.*\\)\\s*\\.\\s*location\\(.*",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "location",
+          "type": "(.*[.$])?(ResponseEntity.*|Response.*|BodyBuilder|HeadersBuilder)",
+          "args": [
+            1
+          ]
+        },
+        {
+          "note": "A view name",
+          "kind": "return",
+          "code": "(?s).*\"redirect:.*"
+        },
+        {
+          "kind": "call",
+          "name": "setViewName|<init>",
+          "type": "(.*[.$])?(ModelAndView)",
+          "args": [
+            1
+          ],
+          "arg_code": "(?s).*\"redirect:.*"
+        }
+      ],
+      "sanitizers": [
+        {
+          "note": "By its name the target it returns was checked",
+          "kind": "call",
+          "name": "(?i)\\w*safe_?(redirect|target|return)\\w*|\\w*sanitiz\\w*(ur[il]|redirect|target)\\w*"
+        },
+        {
+          "kind": "call",
+          "name": "getRequestUR[IL]|getContextPath|getServletPath"
+        },
+        {
+          "kind": "call",
+          "name": "encode",
+          "type": "(.*[.$])?(URLEncoder|UriUtils)"
+        }
+      ],
+      "guards": [
+        {
+          "note": "A comparison of the host, or of the start of the URL. Whether that comparison is right is for Opengrep's url-check-without-boundary. The scheme alone, or refusing one address, leaves every other host",
+          "kind": "call",
+          "name": "startsWith|equals|equalsIgnoreCase|endsWith|matches",
+          "args": [
+            0,
+            1
+          ],
+          "not_where": {
+            "0": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*",
+            "1": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*"
+          },
+          "after": "(?s).*\\bget(Host|Authority)\\(.*"
+        },
+        {
+          "kind": "call",
+          "name": "contains|containsKey|anyMatch",
+          "args": [
+            1
+          ],
+          "after": "(?s).*\\bget(Host|Authority)\\(.*"
+        },
+        {
+          "kind": "call",
+          "name": "startsWith",
+          "args": [
+            0
+          ],
+          "not_where": {
+            "1": "\"(https?(:(//)?)?|file:?|ftp:?|)\""
+          }
+        },
+        {
+          "kind": "call",
+          "name": "(?i)is(SiteLocal|Loopback|AnyLocal|LinkLocal)Address",
+          "args": [
+            0
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*((is|same)\\w*(local|relative|same_?(host|origin)|safe)|(check|validate)\\w*(redirect|host|origin))\\w*",
+          "args": [
+            0,
+            1,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reflected-xss",
+      "message": "Request data is written into an HTML response without encoding after passing through other functions, so a crafted link runs script in the victim's browser. Render through a template that escapes by default, or encode the value for its context first (OWASP Encode.forHtml, HtmlUtils.htmlEscape).",
+      "level": "error",
+      "security_severity": "7.1",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "write|print|println|append|printf|format",
+          "type": "(.*[.$])?(PrintWriter|Writer|JspWriter|ServletOutputStream|ResponseWriter)",
+          "code": "(?is).*(resp\\w*|getWriter\\(\\)|getOutputStream\\(\\)|out|writer|pw)\\s*\\.\\s*\\w+\\(.*",
+          "without": "(?is).*set(ContentType|Header)\\(.*(json|octet-stream|xml|javascript|pdf|text/plain|TEXT_PLAIN|csv|image|excel|zip).*|(?s).*new (FileWriter|StringWriter|BufferedWriter|FileOutputStream)\\(.*|(?is).*new PrintWriter\\((?!.*(resp|getOutputStream|getWriter)).*"
+        },
+        {
+          "note": "A page put together by hand and returned by a handler",
+          "kind": "return",
+          "method_annotation": "RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH|Get|Post|Put|Delete|Patch|MessageMapping|SubscribeMapping|OnMessage",
+          "type": "java\\.lang\\.String|.*(ResponseEntity|Mono|HttpEntity)(<.*)?",
+          "code": "(?s).*\"[^\"]*<[a-zA-Z!/].*"
+        },
+        {
+          "note": "Spring sends a String as text/html to whoever asks for that, as browsers do",
+          "kind": "return",
+          "method_annotation": "RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH|Get|Post|Put|Delete|Patch|MessageMapping|SubscribeMapping|OnMessage",
+          "class_annotation": "RestController",
+          "type": "java\\.lang\\.String"
+        },
+        {
+          "kind": "return",
+          "method_annotation": "ResponseBody",
+          "type": "java\\.lang\\.String"
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "type": "(.*[.$])?(ResponseEntity)",
+          "code": "(?s)new\\s+ResponseEntity\\s*<\\s*String\\s*>.*",
+          "args": [
+            1
+          ]
+        }
+      ],
+      "sanitizers": [
+        {
+          "kind": "call",
+          "name": "\\w+",
+          "type": "(.*[.$])?(HtmlUtils|HtmlUtil|Encode|HtmlEscapers|StringEscapeUtils)"
+        },
+        {
+          "kind": "call",
+          "name": "clean",
+          "type": "(.*[.$])?(Jsoup)"
+        },
+        {
+          "kind": "call",
+          "name": "(?i)(html_?|xml_?)?(escape|encodeFor|sanitize|strip)\\w*|htmlEncode|forHtml\\w*|toJson(String)?|writeValueAs(String|Bytes)|process|render"
         }
       ]
     }
