@@ -67,7 +67,7 @@ All conditions of a matcher hold together; write a second matcher for "or". Each
 | `args` | sinks: the arguments that must not hold request data; guards: the ones they check. Positions (`0` is the receiver) and keywords: `[1, "sql"]`. Name both, a call can use either |
 | `where`, `not_where` | the source text of other arguments: `{"shell": "True"}` |
 | `method_annotation`, `class_annotation`, `annotation` (each with `not_`) | names of annotations; Python: the text of a decorator. `{name}` in `method_annotation` is the parameter's name |
-| `base`, `not_base` | a base class of the enclosing class (`param`, `return`) |
+| `base`, `not_base` | a base class of the enclosing class: `self.path` is request data only in a request handler |
 | `beside` | `param`: the name of another parameter of the same method |
 | `arg_code`, `not_arg_code` | sinks: the source text of the dangerous argument |
 | `without` | sinks: only if no call with this source text is in the same class (Python: file) |
@@ -87,13 +87,12 @@ Operators are calls, too: `<operator>.addition`, `<operator>.indexAccess` (`a[b]
 | `shared_sources` | `false`: only the rule's own sources |
 | `safe_prefix` | a regular expression for all the text before a value, other values written as `{}`. A value behind `https://api.example.com/users/` can't choose the host any more |
 
-For the whole language: `exits` (names of calls that end the function), `safe_types` (types that can't carry an attack; not used
-for Python, where the types that Joern infers are often wrong).
+For the whole language: `exits` (names of calls that end the function), `safe_types` (types that can't carry an attack. For
+Python only parameters count, and `python.json` doesn't use it: `limit=10` makes a parameter an integer for Joern, whatever callers pass).
 
 **`flows`** say what a call outside the upload does with its arguments: `"1->-1"` from the first argument to the result,
 `"*->0"` from all of them to the receiver. The first entry whose `method` or `name` matches counts. Without one, everything goes to the
-result and into the receiver. An argument always keeps its own value. To say "nothing comes out", write a
-sanitizer, not `"flows": []`.
+result and into the receiver. An argument always keeps its own value. `[]` says that nothing comes out.
 
 ## Which check counts
 

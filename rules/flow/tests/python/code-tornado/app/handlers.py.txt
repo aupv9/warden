@@ -1,7 +1,7 @@
 import tornado.web
 
 from app.formulas import evaluate, evaluate_literal, evaluate_known, load_plugin
-from app.mail import greeting, greeting_constant
+from app.mail import greeting, greeting_constant, greeting_in_sandbox
 from app.state import restore, restore_json, restore_yaml, restore_yaml_safe
 
 
@@ -12,6 +12,7 @@ class Formula(tornado.web.RequestHandler):
 
     def post(self):
         self.write(greeting(self.get_body_argument("greeting")) + greeting_constant(self.get_body_argument("name")))
+        self.write(greeting_in_sandbox(self.get_body_argument("greeting")))
 
 
 class Session(tornado.web.RequestHandler):

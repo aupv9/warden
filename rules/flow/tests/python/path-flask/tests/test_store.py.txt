@@ -1,0 +1,10 @@
+import shutil
+from unittest.mock import patch
+
+from files.store import read_named
+
+
+@patch("files.store.open")
+def test_read(opened):
+    shutil.copy(opened.source, "/tmp/copy")
+    read_named(opened)

@@ -31,6 +31,16 @@ class Store:
     def save_clean(self, upload):
         upload.save(os.path.join(ROOT, secure_filename(upload.filename)))
 
+    def save_with_extension(self, upload):
+        upload.save(os.path.join(ROOT, "new" + os.path.splitext(upload.filename)[1]))
+
+    def save_with_root(self, upload):
+        upload.save(os.path.join(ROOT, os.path.splitext(upload.filename)[0] + ".png"))  # flow: path-traversal
+
+    def save_all(self, uploads):
+        for number, upload in enumerate(uploads):
+            upload.save(os.path.join(ROOT, f"{number}.png"))
+
 
 def read_named(name):
     path = (Path(ROOT) / name).resolve()

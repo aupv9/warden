@@ -5,3 +5,11 @@ def set_language(handler, language):
 def set_language_clean(handler, language):
     handler.send_header("Content-Language", language.replace("\r", "").replace("\n", ""))
     handler.send_header("Cache-Control", "no-store")
+
+
+def go_on(handler, target):
+    handler.send_header("Location", target)  # flow: header-injection
+
+
+def set_owner(handler, path):
+    handler.send_header("X-Path", path)

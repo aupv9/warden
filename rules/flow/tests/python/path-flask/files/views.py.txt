@@ -37,4 +37,7 @@ def upload():
     store.save(upload)
     store.save_clean(upload)
     remove(request.form["old"])
+    store.save_with_extension(upload)
+    store.save_with_root(upload)
+    store.save_all(request.files.getlist("more"))
     return "ok"
