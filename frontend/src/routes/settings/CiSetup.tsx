@@ -174,8 +174,9 @@ export function CiSetupCard({ project, canManage }: { project: Project; canManag
       <p className="muted small" style={{ marginTop: 10 }}>
         The job fails when the scan has active issues at or above <code>--fail-on</code> (exit code 1), or when the scan can't
         finish (exit code 2). A scan where one of the scanners crashed or timed out fails the job too (exit code 1), because what that scanner would have found is
-        missing; add <code>--allow-incomplete</code> to <code>warden scan</code> to let such a scan pass on the results it has. False positives and accepted risks never
-        block. The CLI zips git-tracked and untracked, not-ignored files only.
+        missing; add <code>--allow-incomplete</code> to <code>warden scan</code> to let such a scan pass on the results it has. Issues in test, vendored and generated code count
+        like any other; <code>--ignore-context test,vendored,generated</code> leaves them out, and the job's output says how many. Whoever can change the code can also move it
+        into a test folder, so think twice before using it. False positives and accepted risks never block. The CLI zips git-tracked and untracked, not-ignored files only.
       </p>
     </Card>
   );

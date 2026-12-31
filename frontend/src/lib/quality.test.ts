@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { categoryHref, parseProjectParam, parseStandard } from "./compliance";
 import { DEFAULT_FILTERS, applyView, describeFilters, parseIssueFilters, qualityQuery, toggleConfidence } from "./issueFilters";
 import { isOwaspId, owaspLabel } from "./owasp";
-import { dependencyTag, foldedSteps } from "./quality";
+import { contextLabel, dependencyTag, foldedSteps } from "./quality";
 import { visibleText } from "./text";
 
 describe("v0.8 wave 2 issue filters", () => {
@@ -65,5 +65,12 @@ describe("quality helpers", () => {
   it("visibleText shows direction overrides, zero-width and control characters", () => {
     expect(visibleText("a\u202Eb\u200Bc\u0007d\u2066e\u2028f")).toBe("a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf");
     expect(visibleText("src/été/日本.ts")).toBe("src/été/日本.ts");
+  });
+});
+
+describe("code context", () => {
+  it("says nothing about application code or a value it doesn't know", () => {
+    expect(contextLabel("test")).toBe("Test code");
+    for (const c of ["app", "docs", "constructor", ""]) expect(contextLabel(c)).toBeNull();
   });
 });

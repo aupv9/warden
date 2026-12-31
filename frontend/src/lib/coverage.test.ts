@@ -19,6 +19,7 @@ describe("scanHealth: only a complete scan without gaps is ok", () => {
     ["a rule that didn't load", { coverage: { ...clean, rule_errors: 1 } }, "gaps"],
     ["no files", { coverage: { ...clean, files: 0, languages: [] } }, "gaps"],
     ["a file the scanner couldn't read", { coverage: { ...clean, skipped: [{ tool: "opengrep", reason: "parse_error", count: 1, examples: [] }] } }, "gaps"],
+    ["minified files with a shorter analysis", { coverage: { ...clean, skipped: [{ tool: "opengrep", reason: "limited", count: 1, examples: [] }] } }, "gaps"],
     ["a reason a newer server added", { coverage: { ...clean, skipped: [{ tool: "opengrep", reason: "quota", count: 1, examples: [] }] } }, "gaps"],
     ["only dependency folders left out", { coverage: { ...clean, skipped: [{ tool: "", reason: "excluded_dir", count: 9, examples: [] }] } }, "ok"],
   ] as [string, Partial<Scan>, string][])("%s", (_name, o, want) => {

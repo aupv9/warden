@@ -29,6 +29,7 @@ import { pulledFromText } from "../lib/registries";
 import { isPullFailure, isRejected, scanErrorMessages } from "../lib/scanErrors";
 import { can } from "../lib/permissions";
 import { ranRules, SCAN_RULE_TOOL_LABELS } from "../lib/scanRules";
+import { plural } from "../lib/text";
 import { showToast } from "../lib/toast";
 import { NewScan, useLimits } from "./NewScan";
 import type { NewScanMode } from "./NewScan";
@@ -538,6 +539,7 @@ function ScanPanel({
           <p>
             <strong>{s.stats.new}</strong> new · {s.stats.fixed} fixed · {s.stats.reopened} reopened · {s.stats.total}{" "}
             findings in total
+            {s.stats.merged > 0 && <span className="muted"> · {plural(s.stats.merged, "duplicate")} closed, the same flaw as another issue</span>}
           </p>
         )}
         <CoverageSection scan={s} />

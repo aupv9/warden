@@ -1230,7 +1230,7 @@ export interface paths {
         };
         /**
          * The issue list as CSV (same filters and visibility)
-         * @description Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, confidence, owasp (space-separated category ids). An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.
+         * @description Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, confidence, owasp (space-separated category ids), code_context. An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.
          */
         get: operations["exportIssuesCSV"];
         put?: never;
@@ -1712,6 +1712,8 @@ export interface components {
                 fixed: number;
                 reopened: number;
                 total: number;
+                /** @description Issues closed because another issue stands for the same flaw. Not counted in fixed. */
+                merged: number;
             };
             created_by: components["schemas"]["UserRef"];
             /** Format: date-time */
@@ -1814,6 +1816,9 @@ export interface components {
              * @enum {string|null}
              */
             reachability: "imported" | "not_imported" | null;
+            code_context: components["schemas"]["CodeContext"];
+            /** @description Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it. */
+            also_rules: string[];
         };
         Issue: {
             /** Format: uuid */
@@ -1937,12 +1942,21 @@ export interface components {
             dependency_path: string[];
             /** @description OWASP Top 10 2021 categories, from the issue's CWEs by OWASP's own lists. A tool that names no CWE implies one: Gitleaks CWE-798 (A07), Trivy vulnerabilities and malicious packages CWE-1035 (A06), Checkov CWE-16 (A05). */
             owasp: components["schemas"]["OWASPCategory"][];
+            code_context: components["schemas"]["CodeContext"];
+            /** @description Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it. */
+            also_rules: string[];
+            /** @description Set on an issue that was closed (status fixed) because this other one stands for the same flaw. */
+            duplicate_of: {
+                /** Format: uuid */
+                id: string;
+                key: string;
+            } | null;
         };
         IssueEvent: {
             /** @description Numeric event id, as a string. */
             id: string;
             /** @enum {string} */
-            type: "created" | "status_changed" | "assigned" | "seen_again" | "severity_changed" | "commented" | "exception_requested" | "exception_decided";
+            type: "created" | "status_changed" | "assigned" | "seen_again" | "severity_changed" | "commented" | "exception_requested" | "exception_decided" | "merged";
             actor: components["schemas"]["UserRef"] | null;
             from_value: string | null;
             to_value: string | null;
@@ -2250,13 +2264,22 @@ export interface components {
             fail_on_kev: boolean;
             /** @description Active issues seen in this scan with a CVE in KEV. */
             kev: number;
-            /** @description Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`. */
+            /** @description Ids from blocking that this scan created or reopened, or whose flaw another rule now rates worse than any did before (the rest were already open), for `warden scan --comment`. */
             blocking_new: string[];
             /** @description Every tool the scan selected succeeded. */
             complete: boolean;
             /** @description The selected tools whose run didn't succeed: failed, timed out, skipped, or not finished yet. */
             incomplete_tools: string[];
             fail_on_incomplete: boolean;
+            /** @description The code contexts the caller asked to ignore. */
+            ignore_context: ("test" | "vendored" | "generated")[];
+            /** @description What ignore_context left out of counts, kev and blocking: one entry for each context asked for. */
+            ignored: {
+                /** @enum {string} */
+                code_context: "test" | "vendored" | "generated";
+                counts: components["schemas"]["SeverityCounts"];
+                kev: number;
+            }[];
         };
         SignInPolicy: {
             mfa_roles: components["schemas"]["OrgRole"][];
@@ -2828,8 +2851,11 @@ export interface components {
         CoverageSkip: {
             /** @description The scanner; empty for the upload check, before any scanner ran. */
             tool: string;
-            /** @enum {string} */
-            reason: "excluded_dir" | "not_regular" | "nested_archive" | "duplicate" | "large_binary" | "too_large" | "parse_error" | "timeout" | "tool_error" | "unresolved_dependencies";
+            /**
+             * @description limited: a file (minified, generated or very slow) that got a shorter analysis.
+             * @enum {string}
+             */
+            reason: "excluded_dir" | "not_regular" | "nested_archive" | "duplicate" | "large_binary" | "too_large" | "parse_error" | "timeout" | "tool_error" | "unresolved_dependencies" | "limited";
             count: number;
             /** @description A few of the paths; count is complete. */
             examples: string[];
@@ -2894,6 +2920,11 @@ export interface components {
             /** @description The most severe first; open counts all. */
             issue_ids: string[];
         };
+        /**
+         * @description Where the finding's code is, by its path and, for generated or minified files, its content: the application's own (app, also when unsure), a test, somebody else's code in the repository (vendored), or generated or minified. Only labels, filters and ranks: never changes severity, status or SLA.
+         * @enum {string}
+         */
+        CodeContext: "app" | "test" | "vendored" | "generated";
     };
     responses: never;
     parameters: never;
@@ -4988,14 +5019,17 @@ export interface operations {
                 external_tool?: components["schemas"]["ImportTool"];
                 /** @description Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value. */
                 confidence?: ("high" | "medium" | "low")[];
+                /** @description Repeatable. Where the code is. Issues that no scan has looked at since the upgrade to 0.8 count as app. */
+                code_context?: components["schemas"]["CodeContext"][];
                 /** @description Issues in this OWASP Top 10 2021 category (see Issue.owasp). */
                 owasp?: components["schemas"]["OWASPCategory"];
                 /** @description Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither. */
                 dependency?: "direct" | "indirect";
                 /** @description Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither. */
                 reachability?: "imported" | "not_imported";
-                /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
+                /** @description Title, rule_id, also_rules or file_path substring, or an issue key such as WEB-41. */
                 q?: string;
+                /** @description Within one due date (due_at) or severity (-severity), the application's own code (code_context app) comes first. */
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
                 limit?: number;
                 /** @description Opaque, from next_cursor. */
@@ -5080,6 +5114,8 @@ export interface operations {
                 project_id?: string;
                 /** @description Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value. */
                 confidence?: ("high" | "medium" | "low")[];
+                /** @description Repeatable. Where the code is. Issues that no scan has looked at since the upgrade to 0.8 count as app. */
+                code_context?: components["schemas"]["CodeContext"][];
                 /** @description Issues in this OWASP Top 10 2021 category (see Issue.owasp). */
                 owasp?: components["schemas"]["OWASPCategory"];
                 /** @description Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither. */
@@ -6144,6 +6180,8 @@ export interface operations {
                 fail_on_kev?: boolean;
                 /** @description Fail a scan that finished without one of its tools (incomplete_tools): what a scanner that crashed or timed out would have found is unknown. */
                 fail_on_incomplete?: boolean;
+                /** @description Repeatable. Code contexts whose issues don't count, whatever they are (secrets and KEV included). None by default: whoever writes the code chooses its paths, so moving a file into tests/ would get it past the gate. ignored in the answer says what was left out. */
+                ignore_context?: ("test" | "vendored" | "generated")[];
             };
             header?: never;
             path: {
@@ -7765,14 +7803,17 @@ export interface operations {
                 external_tool?: components["schemas"]["ImportTool"];
                 /** @description Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value. */
                 confidence?: ("high" | "medium" | "low")[];
+                /** @description Repeatable. Where the code is. Issues that no scan has looked at since the upgrade to 0.8 count as app. */
+                code_context?: components["schemas"]["CodeContext"][];
                 /** @description Issues in this OWASP Top 10 2021 category (see Issue.owasp). */
                 owasp?: components["schemas"]["OWASPCategory"];
                 /** @description Vulnerable packages the project asks for itself, or that another package brings in. Issues whose lockfile doesn't say match neither. */
                 dependency?: "direct" | "indirect";
                 /** @description Vulnerable packages the project's code imports, or certainly doesn't. Issues for which Warden can't tell match neither. */
                 reachability?: "imported" | "not_imported";
-                /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
+                /** @description Title, rule_id, also_rules or file_path substring, or an issue key such as WEB-41. */
                 q?: string;
+                /** @description Within one due date (due_at) or severity (-severity), the application's own code (code_context app) comes first. */
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
             };
             header?: never;

@@ -1,4 +1,4 @@
-import type { Confidence, DependencyKind, FlowStep, IssueSummary, Reachability } from "../api/types";
+import type { CodeContext, Confidence, DependencyKind, FlowStep, IssueSummary, Reachability } from "../api/types";
 
 // v0.8 wave 2: what an issue says about itself beyond severity: how sure its rule is, and for a
 // vulnerable package whether the project asks for it and whether its code imports it. Like KEV and
@@ -11,6 +11,22 @@ export const DEPENDENCY_LABELS: Record<DependencyKind, string> = { direct: "Dire
 export const REACHABILITIES: Reachability[] = ["imported", "not_imported"];
 // "Imported" alone means another tool's result everywhere else in the UI, so this says where.
 export const REACHABILITY_LABELS: Record<Reachability, string> = { imported: "Imported in code", not_imported: "Not imported in code" };
+
+export const CODE_CONTEXTS: CodeContext[] = ["app", "test", "vendored", "generated"];
+export const CODE_CONTEXT_LABELS: Record<CodeContext, string> = { app: "Application code", test: "Test code", vendored: "Vendored code", generated: "Generated code" };
+export const CODE_CONTEXT_MEANING: Record<CodeContext, string> = {
+  app: "The project's own code, or code Warden couldn't place anywhere else.",
+  test: "The path looks like tests, fixtures or examples.",
+  vendored: "The path looks like a copy of someone else's code. Fix it by updating the copy.",
+  generated: "The file is minified or says that a tool wrote it. Fix what it is generated from.",
+};
+export const CODE_CONTEXT_RANKS =
+  "Warden goes by the path and the start of the file, so it can be wrong. This only helps decide what to fix first. It never changes the severity, the status or the SLA, and never hides or closes an issue.";
+
+/** The word for a row: nothing for application code, or for a value this version doesn't know. */
+export function contextLabel(c: string): string | null {
+  return c !== "app" && Object.hasOwn(CODE_CONTEXT_LABELS, c) ? CODE_CONTEXT_LABELS[c as CodeContext] : null;
+}
 
 export const REACHABILITY_RANKS = "This only helps decide what to fix first. It never changes the severity, the status or the SLA, and never hides or closes an issue.";
 export const REACHABILITY_MEANING: Record<Reachability, string> = {

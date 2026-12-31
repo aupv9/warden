@@ -101,7 +101,7 @@ describe("scan page: coverage", () => {
     const t = panel(await scanPage(db.GAPS_SCAN));
     for (const s of [
       "Completed · coverage gaps",
-      "6 gaps",
+      "7 gaps",
       "1,318 files scanned",
       "No SAST rules for Dart , Lua .",
       "no findings doesn't mean it is safe",
@@ -317,5 +317,56 @@ describe("the CI gate", () => {
     const html = await render(`${org()}/projects/${db.projects[0]!.id}/settings`);
     expect(text(html)).toContain("--allow-incomplete");
     for (const pre of html.match(/<pre[\s\S]*?<\/pre>/g) ?? []) expect(pre).not.toContain("--allow-incomplete");
+  });
+});
+
+describe("one flaw is one issue, and whose code it is in", () => {
+  it("the issue page names the other rules, the kind of code and the history line", async () => {
+    const html = text(await render(`/orgs/${db.ORG_ID}/issues/${db.MERGED_ISSUE.id}`));
+    expect(html).toContain("Also found by go.lang.security.audit.database.string-formatted-query wdn.go.sql-injection");
+    expect(html).toContain("fixed when none of these rules finds it any more");
+    expect(html).toContain("Same flaw also found by go.lang.security.audit.database.string-formatted-query, wdn.go.sql-injection");
+    expect(html).toContain("Application code");
+    expect(html).not.toContain("Closed as a duplicate");
+  });
+
+  it("a duplicate links to the issue that goes on", async () => {
+    const html = await render(`/orgs/${db.ORG_ID}/issues/${db.DUPLICATE_ISSUE.id}`);
+    expect(text(html)).toContain(`Closed as a duplicate. ${db.MERGED_ISSUE.key} is about the same flaw`);
+    expect(html).toContain(`href="/orgs/${db.ORG_ID}/issues/${db.MERGED_ISSUE.id}"`);
+  });
+
+  it("the list tags code that isn't the application's and filters by it", async () => {
+    const all = text(await render(`/orgs/${db.ORG_ID}/issues`));
+    expect(all).toContain("Command built from a function argument Test code");
+    expect(all).not.toContain("Application code");
+    const some = text(await render(`/orgs/${db.ORG_ID}/issues?code_context=test&code_context=vendored`));
+    expect(some).toContain("Code is test, vendored");
+    for (const w of [db.TEST_CODE_ISSUE.key, "HTML set from a variable Vendored code"]) expect(some).toContain(w);
+    expect(some).not.toContain(db.MERGED_ISSUE.key);
+    const { data } = await get<{ active: number }>(`/issues/counts?code_context=test`);
+    expect(data.active).toBe(1);
+    expect((await get(`/issues?code_context=docs`)).status).toBe(422);
+  });
+
+  it("searching for a merged rule finds the issue", async () => {
+    const { data } = await get<{ items: IssueSummary[] }>(`/issues?q=wdn.go.sql-injection`);
+    expect(data.items.map((i) => i.key)).toEqual([db.MERGED_ISSUE.key]);
+  });
+
+  it("the scan panel says which files got a shorter analysis and what was merged", async () => {
+    const html = text(await render(`/orgs/${db.ORG_ID}/projects/${db.GAPS_SCAN.project_id}/scans?scan=${db.GAPS_SCAN.id}`));
+    expect(html).toContain("Shorter analysis");
+    expect(html).toContain("1 duplicate closed, the same flaw as another issue");
+  });
+
+  it("the gate says what it was asked to leave out", async () => {
+    const path = `/scans/${db.GAPS_SCAN.id}/gate?fail_on=high`;
+    const strict = (await get<Gate>(path)).data;
+    const loose = (await get<Gate>(`${path}&ignore_context=test`)).data;
+    expect(strict.ignored).toEqual([]);
+    expect(loose.ignored.map((i) => [i.code_context, i.counts.high])).toEqual([["test", 1]]);
+    expect(strict.counts.high - loose.counts.high).toBe(1);
+    expect((await get(`${path}&ignore_context=app`)).status).toBe(422);
   });
 });

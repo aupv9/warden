@@ -32,6 +32,12 @@ export const REASONS: Record<CoverageReason, ReasonText> = {
     noun: ["file", "files"],
     gap: true,
   },
+  limited: {
+    title: "Shorter analysis",
+    detail: "Minified, generated or very slow files. The scanner spent less time on them, so some results for them may be missing.",
+    noun: ["file", "files"],
+    gap: true,
+  },
   too_large: {
     title: "Too large for the scanner",
     detail: "Over the scanner's file size limit, so not analyzed.",

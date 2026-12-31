@@ -279,7 +279,7 @@ function scan(p: Project, partial: Partial<Scan>, createdAgo: number): Scan {
     file_size: 48 * 1024 * 1024,
     tools: p.default_tools,
     error_code: null,
-    stats: { new: 0, fixed: 0, reopened: 0, total: 0 },
+    stats: { new: 0, fixed: 0, reopened: 0, total: 0, merged: 0 },
     created_by: users.minh,
     created_at: created,
     queued_at: created,
@@ -321,7 +321,7 @@ export const scans: Scan[] = [
     WEB,
     {
       file_name: "storefront-release-2.3.zip",
-      stats: { new: 4, fixed: 7, reopened: 1, total: 31 },
+      stats: { new: 4, fixed: 7, reopened: 1, total: 31, merged: 0 },
       created_by: users.linh,
       via_token: { id: "00000000-0000-4000-8000-00000000f001", name: "GitHub Actions (main)", prefix: "k7m2q4xa" },
     },
@@ -333,7 +333,7 @@ export const scans: Scan[] = [
       file_name: "storefront-main.zip",
       status: "partial",
       created_by: users.linh,
-      stats: { new: 2, fixed: 0, reopened: 0, total: 26 },
+      stats: { new: 2, fixed: 0, reopened: 0, total: 26, merged: 0 },
       finished_at: ago(DAY + 30 * 60_000 - 1_800_000),
       tool_runs: [
         { tool: "gitleaks", tool_version: "8.28.0", status: "succeeded", findings_count: 3, duration_ms: 12_000, error: null },
@@ -352,7 +352,7 @@ export const scans: Scan[] = [
     { tool: "trivy", tool_version: "0.67.2", status: "skipped", findings_count: null, duration_ms: null, error: null },
     { tool: "checkov", tool_version: "3.2.480", status: "skipped", findings_count: null, duration_ms: null, error: null },
   ] }, 6 * DAY),
-  scan(WEB, { file_name: "storefront-2.2.zip", stats: { new: 26, fixed: 0, reopened: 0, total: 26 } }, 7 * DAY),
+  scan(WEB, { file_name: "storefront-2.2.zip", stats: { new: 26, fixed: 0, reopened: 0, total: 26, merged: 0 } }, 7 * DAY),
   scan(PAY, { file_name: "payments-api.zip" }, DAY),
   // v0.5 wave 2: a second project with an image, so the org-wide Image filter has two groups.
   scan(
@@ -364,14 +364,14 @@ export const scans: Scan[] = [
       file_name: "payments-3.0.1.tar",
       file_size: 96 * 1024 * 1024,
       tools: ["trivy"],
-      stats: { new: 0, fixed: 0, reopened: 0, total: 0 },
+      stats: { new: 0, fixed: 0, reopened: 0, total: 0, merged: 0 },
       tool_runs: [{ tool: "trivy", tool_version: "0.75.0", status: "succeeded", findings_count: 0, duration_ms: 41_000, error: null }],
       sbom: { components: 168, size: 402_118, formats: BOTH_SBOMS },
     },
     2 * DAY,
   ),
   scan(INFRA, { file_name: "terraform.zip" }, 5 * DAY),
-  scan(projects[4]!, { file_name: "legacy-portal-final.zip", stats: { new: 0, fixed: 3, reopened: 0, total: 9 } }, 24 * DAY),
+  scan(projects[4]!, { file_name: "legacy-portal-final.zip", stats: { new: 0, fixed: 3, reopened: 0, total: 9, merged: 0 } }, 24 * DAY),
   // v0.3: image scans (a `docker save` .tar), Trivy only, issues tracked per target.
   scan(
     WEB,
@@ -383,7 +383,7 @@ export const scans: Scan[] = [
       file_size: 187 * 1024 * 1024,
       tools: ["trivy"],
       created_by: users.linh,
-      stats: { new: 5, fixed: 1, reopened: 0, total: 5 },
+      stats: { new: 5, fixed: 1, reopened: 0, total: 5, merged: 0 },
       tool_runs: [{ tool: "trivy", tool_version: "0.75.0", status: "succeeded", findings_count: 5, duration_ms: 96_000, error: null }],
       sbom: { components: 412, size: 1_284_311, formats: BOTH_SBOMS },
     },
@@ -405,7 +405,7 @@ export const scans: Scan[] = [
     3 * DAY,
   ),
   // v0.4: Acme Labs' project (scans[11]).
-  scan(LAB, { file_name: "notebooks-main.zip", tools: ["gitleaks", "trivy"], created_by: users.huy, stats: { new: 0, fixed: 2, reopened: 0, total: 3 } }, 5 * H),
+  scan(LAB, { file_name: "notebooks-main.zip", tools: ["gitleaks", "trivy"], created_by: users.huy, stats: { new: 0, fixed: 2, reopened: 0, total: 3, merged: 0 } }, 5 * H),
   // v0.4 wave 2: history scans (a git bundle from `warden scan --history`, Gitleaks only, target
   // "(history)"), from the nightly CI job (scans[12], scans[13]).
   scan(
@@ -418,7 +418,7 @@ export const scans: Scan[] = [
       tools: ["gitleaks"],
       created_by: users.linh,
       via_token: { id: "00000000-0000-4000-8000-00000000f001", name: "GitHub Actions (main)", prefix: "k7m2q4xa" },
-      stats: { new: 2, fixed: 0, reopened: 0, total: 2 },
+      stats: { new: 2, fixed: 0, reopened: 0, total: 2, merged: 0 },
       tool_runs: [{ tool: "gitleaks", tool_version: "8.28.0", status: "succeeded", findings_count: 4, duration_ms: 212_000, error: null }],
       history: { commits: 2481, truncated: false },
     },
@@ -532,6 +532,9 @@ function issue(s: IssueSeed): Issue {
     reachability: null,
     data_flow: [],
     dependency_path: [],
+    code_context: "app",
+    also_rules: [],
+    duplicate_of: null,
     owasp: [], // the server derives it from the CWEs (quality.ts)
   };
 }
@@ -1689,7 +1692,7 @@ export const PULLED_SCAN = scan(
     file_size: 191 * 1024 * 1024,
     tools: ["trivy", "gitleaks"],
     created_by: users.linh,
-    stats: { new: 2, fixed: 0, reopened: 0, total: 7 },
+    stats: { new: 2, fixed: 0, reopened: 0, total: 7, merged: 0 },
     tool_runs: [
       { tool: "trivy", tool_version: "0.75.0", status: "succeeded", findings_count: 5, duration_ms: 88_000, error: null },
       { tool: "gitleaks", tool_version: "8.28.0", status: "succeeded", findings_count: 2, duration_ms: 23_000, error: null },
@@ -1800,7 +1803,7 @@ export const CODEQL_IMPORT = scan(
     tools: ["external"],
     via_token: GH_TOKEN,
     created_by: users.linh,
-    stats: { new: 2, fixed: 1, reopened: 0, total: 13 },
+    stats: { new: 2, fixed: 1, reopened: 0, total: 13, merged: 0 },
     tool_runs: [{ tool: "external", tool_version: "2.23.1", status: "succeeded", findings_count: 13, duration_ms: 9_000, error: null }],
     import: { tool: "codeql", category: "/language:python/", format: "sarif", tool_version: "2.23.1", results: 14, dropped: 1, screened: 2 },
   },
@@ -1816,7 +1819,7 @@ export const GITLAB_SAST_IMPORT = scan(
     file_size: 88_102,
     tools: ["external"],
     created_by: users.minh,
-    stats: { new: 1, fixed: 0, reopened: 0, total: 1 },
+    stats: { new: 1, fixed: 0, reopened: 0, total: 1, merged: 0 },
     tool_runs: [{ tool: "external", tool_version: "6.6.0", status: "succeeded", findings_count: 1, duration_ms: 4_000, error: null }],
     import: { tool: "gitlab-sast", category: "", format: "gitlab-sast", tool_version: "6.6.0", results: 1, dropped: 0, screened: 0 },
   },
@@ -1928,6 +1931,7 @@ const coverageWithGaps: ScanCoverage = {
     { tool: "opengrep", reason: "too_large", count: 2, examples: ["web/src/generated/schema.ts", "internal/geo/tables.go"] },
     { tool: "opengrep", reason: "parse_error", count: 7, examples: ["web/src/legacy/cart.jsx", "web/src/legacy/coupon.jsx", "api/reports.py", "api/templates/mail.py", "internal/http/routes_gen.go"] },
     { tool: "checkov", reason: "parse_error", count: 1, examples: ["deploy/chart/templates/ingress.yaml"] },
+    { tool: "opengrep", reason: "limited", count: 3, examples: ["web/public/legacy/cart.min.js", "web/src/generated/schema.ts", "internal/geo/tables.go"] },
     { tool: "opengrep", reason: "timeout", count: 1, examples: ["web/src/vendor-shim/editor.js"] },
     { tool: "trivy", reason: "unresolved_dependencies", count: 1, examples: ["tools/notify/package.json"] },
   ],
@@ -2059,3 +2063,78 @@ Object.assign(byRule("CVE-2026-11802")[0]!, {
   reachability: "not_imported",
   dependency_path: ["axios@1.12.2", "follow-redirects@1.15.11"],
 } satisfies Partial<Issue>);
+
+// ---- v0.8: one flaw is one issue, and whose code it is in ----
+
+/** Three rules report this one: Warden's names it, the others are listed. */
+export const MERGED_ISSUE = byRule("go.lang.security.sqli")[0]!;
+MERGED_ISSUE.also_rules = ["go.lang.security.audit.database.string-formatted-query", "wdn.go.sql-injection"];
+issues.push(
+  issue({
+    p: WEB,
+    title: "Command built from a function argument",
+    severity: "high",
+    status: "open",
+    tool: "opengrep",
+    rule_id: "wdn.python.command-injection",
+    file_path: "tests/helpers/run_server.py",
+    start_line: 24,
+    snippet: 'subprocess.run(f"./serve --port {port}", shell=True)',
+    dueIn: 20 * DAY,
+    cwe: ["CWE-78"],
+    description: "A shell command is built from a value the function receives.",
+    remediation: "Pass the arguments as a list and leave shell=True out.",
+  }),
+  issue({
+    p: WEB,
+    title: "HTML set from a variable",
+    severity: "medium",
+    status: "open",
+    tool: "opengrep",
+    rule_id: "javascript.browser.security.insecure-document-method",
+    file_path: "web/public/vendor/editor/editor.js",
+    start_line: 4120,
+    snippet: "node.innerHTML = value;",
+    dueIn: 60 * DAY,
+    cwe: ["CWE-79"],
+    description: "A value is written into the page as HTML.",
+    remediation: "Use textContent, or update the vendored editor to a release that escapes it.",
+  }),
+  issue({
+    p: WEB,
+    title: "Formatted string used as a SQL query",
+    severity: "high",
+    status: "fixed",
+    tool: "opengrep",
+    rule_id: "go.lang.security.audit.database.string-formatted-query",
+    file_path: "internal/order/repo.go",
+    start_line: 88,
+    snippet: 'q := "SELECT * FROM orders WHERE id = " + r.URL.Query().Get("id")',
+    dueIn: -1 * DAY,
+    cwe: ["CWE-89"],
+    description: "A SQL query is built with string formatting.",
+    remediation: "Use a parameterised query.",
+  }),
+);
+export const TEST_CODE_ISSUE = issues.at(-3)!;
+export const VENDORED_ISSUE = issues.at(-2)!;
+export const DUPLICATE_ISSUE = issues.at(-1)!;
+TEST_CODE_ISSUE.code_context = "test";
+TEST_CODE_ISSUE.also_rules = ["python.lang.security.audit.dangerous-subprocess-use"];
+VENDORED_ISSUE.code_context = "vendored";
+DUPLICATE_ISSUE.duplicate_of = { id: MERGED_ISSUE.id, key: MERGED_ISSUE.key };
+for (const i of issues.slice(-3)) {
+  comments[i.id] = [];
+  events[i.id] = [{ id: uuid(), type: "created", actor: null, from_value: null, to_value: "open", note: null, created_at: ago(7 * DAY) }];
+}
+events[DUPLICATE_ISSUE.id]!.unshift({
+  id: uuid(),
+  type: "status_changed",
+  actor: null,
+  from_value: "open",
+  to_value: "fixed",
+  note: `the same flaw as ${MERGED_ISSUE.key}, which goes on (merged by scan ${GAPS_SCAN.id})`,
+  created_at: ago(2 * H),
+});
+events[MERGED_ISSUE.id]!.unshift({ id: uuid(), type: "merged", actor: null, from_value: "", to_value: MERGED_ISSUE.also_rules.join(" "), note: null, created_at: ago(2 * H) });
+GAPS_SCAN.stats.merged = 1;
