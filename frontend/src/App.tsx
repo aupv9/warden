@@ -37,6 +37,17 @@ const PreferencesPage = lazyRoute(() => import("./routes/Preferences"), "Prefere
 const IntegrationsPage = lazyRoute(() => import("./routes/Integrations"), "IntegrationsPage");
 const ScanRulesPage = lazyRoute(() => import("./routes/ScanRules"), "ScanRulesPage");
 const ScanRulePage = lazyRoute(() => import("./routes/ScanRule"), "ScanRulePage");
+const DynamicScansPage = lazyRoute(() => import("./routes/DynamicScans"), "DynamicScansPage");
+const DynamicTargetsTab = lazyRoute(() => import("./routes/DynamicTargets"), "DynamicTargetsTab");
+const NewDynamicTarget = lazyRoute(() => import("./routes/DynamicTargets"), "NewDynamicTarget");
+const DynamicTargetLayout = lazyRoute(() => import("./routes/DynamicTarget"), "DynamicTargetLayout");
+const TargetOverview = lazyRoute(() => import("./routes/DynamicTarget"), "TargetOverview");
+const TargetScope = lazyRoute(() => import("./routes/DynamicTargetScope"), "TargetScope");
+const TargetCredentials = lazyRoute(() => import("./routes/DynamicTargetCredentials"), "TargetCredentials");
+const TargetScenarios = lazyRoute(() => import("./routes/DynamicTargetScenarios"), "TargetScenarios");
+const TargetScenario = lazyRoute(() => import("./routes/DynamicTargetScenarios"), "TargetScenario");
+const TargetCoverage = lazyRoute(() => import("./routes/DynamicTargetRuns"), "TargetCoverage");
+const TargetSchedules = lazyRoute(() => import("./routes/DynamicTargetRuns"), "TargetSchedules");
 const RegistriesPage = lazyRoute(() => import("./routes/settings/Registries"), "RegistriesPage");
 
 export function createQueryClient(): QueryClient {
@@ -106,6 +117,23 @@ export const appRoutes: RouteObject[] = [
               { path: "issues", element: <ProjectIssuesTab /> },
               { path: "scans", element: <ProjectScansTab /> },
               { path: "components", element: <ProjectComponentsTab /> },
+              // v0.9: running applications to scan; the target's tabs share its frame.
+              { path: "dynamic-targets", element: <DynamicTargetsTab /> },
+              { path: "dynamic-targets/new", element: <NewDynamicTarget /> },
+              {
+                path: "dynamic-targets/:targetId",
+                element: <DynamicTargetLayout />,
+                children: [
+                  { index: true, element: <TargetOverview /> },
+                  { path: "scope", element: <TargetScope /> },
+                  { path: "credentials", element: <TargetCredentials /> },
+                  { path: "scenarios", element: <TargetScenarios /> },
+                  { path: "scenarios/new", element: <TargetScenario /> },
+                  { path: "scenarios/:scenarioId", element: <TargetScenario /> },
+                  { path: "coverage", element: <TargetCoverage /> },
+                  { path: "schedules", element: <TargetSchedules /> },
+                ],
+              },
               { path: "members", element: <ProjectMembersTab /> },
               { path: "settings", element: <ProjectSettingsTab /> },
             ],
@@ -116,6 +144,8 @@ export const appRoutes: RouteObject[] = [
           { path: "issues", element: <IssuesPage />, children: [{ path: ":issueId", element: null }] },
           { path: "components", element: <ComponentsPage /> },
           { path: "exceptions", element: <ExceptionsPage /> },
+          // v0.9: the kill switch and the approvals inbox of dynamic scans.
+          { path: "dynamic-scans", element: <DynamicScansPage /> },
           { path: "members", element: <MembersPage /> },
           { path: "audit-log", element: <AuditLogPage /> },
           { path: "settings", element: <OrgSettingsPage /> },

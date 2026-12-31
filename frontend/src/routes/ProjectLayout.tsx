@@ -27,6 +27,7 @@ export function ProjectLayout() {
   const archived = !!project.data?.archived_at;
   const canScan = !!project.data && can("run_scan", org.role, project.data.my_role) && !archived;
   const onScans = pathname.startsWith(`${base}/scans`);
+  const onDynamic = pathname.startsWith(`${base}/dynamic-targets`);
   const onSettings = pathname.startsWith(`${base}/settings`);
 
   return (
@@ -57,7 +58,7 @@ export function ProjectLayout() {
           </>
         }
         actions={
-          canScan && !onScans ? (
+          canScan && !onScans && !onDynamic ? (
             <ButtonLink to={`${base}/scans`} variant="primary">
               <UploadIcon size={14} /> Upload .zip
             </ButtonLink>
@@ -69,6 +70,7 @@ export function ProjectLayout() {
             <NavLink to={`${base}/issues`}>Issues</NavLink>
             <NavLink to={`${base}/scans`}>Scans</NavLink>
             <NavLink to={`${base}/components`}>Components</NavLink>
+            <NavLink to={`${base}/dynamic-targets`}>Dynamic targets</NavLink>
             <NavLink to={`${base}/members`}>Members</NavLink>
             <NavLink to={`${base}/settings`}>Settings</NavLink>
           </Segmented>

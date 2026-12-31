@@ -8668,14 +8668,16 @@ export interface operations {
                 /** @description Only issues with a CVE in KEV. */
                 kev?: boolean;
                 epss_min?: number;
-                /** @description Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external). */
-                source?: "code" | "image" | "history" | "import";
+                /** @description Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external), or dynamic scans. */
+                source?: "code" | "image" | "history" | "import" | "dast";
                 /** @description Issues from image scans of this repository. History issues are filtered with source=history. */
                 target?: string;
                 /** @description Imported issues of this tool (implies tool=external). */
                 external_tool?: components["schemas"]["ImportTool"];
                 /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
                 q?: string;
+                /** @description Issues of the dynamic scan target with this key (implies source=dast). */
+                dast_target?: string;
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
             };
             header?: never;

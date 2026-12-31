@@ -1,4 +1,4 @@
-import { SEVERITIES, TOOLS } from "../api/types";
+import { DAST_TOOLS, SEVERITIES, TOOLS } from "../api/types";
 import type { AssignRule, ProjectMember, Severity, Tool } from "../api/types";
 import { SEVERITY_LABELS, TOOL_LABELS, userName } from "./format";
 
@@ -8,9 +8,9 @@ import { SEVERITY_LABELS, TOOL_LABELS, userName } from "./format";
 // project member, ≤ 50 rules); the server checks again.
 
 export const MAX_RULES = 50;
-/** What a rule can match on: a Warden scanner, or (v0.8) `external`, any imported result. Every
+/** What a rule can match on: a Warden scanner (v0.9: on code or on a dynamic target), or (v0.8) `external`, any imported result. Every
  *  value the contract has, so editing a rule never drops its scanner and widens it. */
-export const RULE_TOOLS: Tool[] = [...TOOLS, "external"];
+export const RULE_TOOLS: Tool[] = [...TOOLS, ...DAST_TOOLS, "external"];
 export const RULE_TOOL_LABELS: Record<Tool, string> = { ...TOOL_LABELS, external: "Imported (any tool)" };
 export const GLOB_MAX = 200;
 

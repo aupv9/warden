@@ -87,6 +87,8 @@ export const mockFlags = {
   /** v0.7 wave 2: `?mock_registries=empty` starts without registry credentials;
    *  `?mock_registries=unavailable` answers SECRETS_KEY_MISSING when credentials are saved. */
   registries: PARAMS.get("mock_registries"),
+  /** v0.9: `?mock_dast=off` (the server has dynamic scans off), `paused` or `empty` (no targets). */
+  dast: PARAMS.get("mock_dast"),
 };
 
 /** v0.5: GET /web-config. Mock mode never signs in, so the IdP is never contacted. */
@@ -267,6 +269,9 @@ export function fakeSha256(seed: number): string {
   return out;
 }
 
+/** Also used by mock/dast.ts. */
+export { issue as mockIssue, scan as mockScan };
+
 function scan(p: Project, partial: Partial<Scan>, createdAgo: number): Scan {
   const created = ago(createdAgo);
   const s: Scan = {
@@ -300,6 +305,7 @@ function scan(p: Project, partial: Partial<Scan>, createdAgo: number): Scan {
     org_rules: [],
     pulled: false,
     import: null,
+    dast: null,
     ...partial,
   };
   // Like the server: an SBOM exists when Trivy ran to the end (and hasn't expired).
@@ -441,7 +447,7 @@ export const scans: Scan[] = [
 
 const issueN: Record<string, number> = { WEB: 40, PAY: 6, INFRA: 3, LAB: 7 };
 
-interface IssueSeed {
+export interface IssueSeed {
   p: Project;
   title: string;
   severity: Severity;
@@ -523,6 +529,11 @@ function issue(s: IssueSeed): Issue {
     org_rule: s.orgRule ?? null,
     image_layer: s.imageLayer ?? null,
     external_tool: s.externalTool ?? null,
+    http_method: null,
+    http_path: null,
+    http: null,
+    related: [],
+    can_retest: false,
   };
 }
 

@@ -13,6 +13,7 @@ import { useOrgCtx } from "../layout/OrgLayout";
 import { userName } from "../lib/format";
 import { PROJECT_ROLE_LABELS } from "../lib/permissions";
 import { showToast } from "../lib/toast";
+import { visibleText } from "../lib/visibleText";
 
 export function isConflict(err: unknown): boolean {
   return isApiError(err, "VERSION_CONFLICT") || isApiError(err, "INVALID_TRANSITION");
@@ -127,7 +128,7 @@ export function AssignForm({
       <div className="issue-chips" aria-label="Issues">
         {issues.slice(0, 8).map((i) => (
           <Pill key={i.id}>
-            <span className="mono">{i.key}</span> {i.title}
+            <span className="mono">{i.key}</span> {visibleText(i.title)}
           </Pill>
         ))}
         {issues.length > 8 && <Pill>+{issues.length - 8} more</Pill>}

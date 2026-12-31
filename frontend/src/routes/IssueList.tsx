@@ -6,9 +6,10 @@ import { useIssues } from "../api/hooks/issues";
 import { useOrgMembers } from "../api/hooks/orgs";
 import { useProjects } from "../api/hooks/projects";
 import { flattenPages } from "../api/paging";
-import { ISSUE_STATUSES, SEVERITIES, TOOLS } from "../api/types";
-import type { IssueSort, IssueStatus, IssueSummary, OrgMember, Project, ScannerTool, Severity, SeverityCounts } from "../api/types";
+import { ISSUE_STATUSES, SEVERITIES } from "../api/types";
+import type { IssueSort, IssueStatus, IssueSummary, OrgMember, Project, Severity, SeverityCounts } from "../api/types";
 import { Avatar, ProjectDot } from "../components/Avatar";
+import { DastTag, dastWhere } from "../components/HttpFinding";
 import { HistoryTag, ImportTag, MaliciousTag, SeverityMark, StatusMark } from "../components/Badges";
 import { Button } from "../components/Button";
 import { Dialog } from "../components/Dialog";
@@ -20,6 +21,7 @@ import { Popover } from "../components/Popover";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/States";
 import { useOrgCtx } from "../layout/OrgLayout";
 import { dueShort, location, SEVERITY_LABELS, STATUS_LABELS, TOOL_LABELS, userName } from "../lib/format";
+import { dastTargetChoices, isDastIssue } from "../lib/dast";
 import {
   applyView,
   currentView,
@@ -27,6 +29,7 @@ import {
   describeFilters,
   EPSS_PRESETS,
   epssMinText,
+  FILTER_TOOLS,
   hasActiveFilters,
   imageTargetGroups,
   ISSUE_KINDS,
@@ -39,11 +42,12 @@ import {
   KIND_LABELS,
   parseEpssMin,
   parseIssueFilters,
+  pickOrigin,
   SAVED_VIEWS,
   SOURCE_LABELS,
   toggleSeverity,
 } from "../lib/issueFilters";
-import type { IssueFilters, IssueKindFilter, IssueSourceFilter, SavedView, StatusFilter, TargetGroup } from "../lib/issueFilters";
+import type { FilterTool, IssueFilters, IssueKindFilter, IssueSourceFilter, SavedView, StatusFilter, TargetGroup } from "../lib/issueFilters";
 import { formatEpss, isLicenseIssue, isVulnIssue, KEV_LABEL } from "../lib/intel";
 import { isMaliciousIssue } from "../lib/malicious";
 import { isHistoryIssue } from "../lib/history";
@@ -55,6 +59,7 @@ import { can } from "../lib/permissions";
 import { useShortcuts } from "../lib/shortcuts";
 import { useIsPhone, useIsWide, useMediaQuery } from "../lib/useMediaQuery";
 import { usePageTitle } from "../lib/usePageTitle";
+import { visibleText } from "../lib/visibleText";
 import { AssignForm } from "./AssignForm";
 import { IssueDetail, IssueDetailPage } from "./IssueDetail";
 import { NoScansYet } from "./ProjectScans";
@@ -278,7 +283,8 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
     (filters.source ? 1 : 0) +
     (filters.epssMin !== null ? 1 : 0) +
     (filters.target ? 1 : 0) +
-    (filters.externalTool ? 1 : 0);
+    (filters.externalTool ? 1 : 0) +
+    (filters.dastTarget ? 1 : 0);
   // v0.4: the Image filter picks from the image repositories scanned in the project in scope
   // (GET …/projects/{p}/targets). v0.5 wave 2: without a project in scope, from every visible
   // project's (GET /orgs/{org}/targets?kind=image), grouped by project. A target already in the
@@ -293,6 +299,9 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
   const orgImportTargets = useOrgImportTargets(orgId, !scopeProject);
   const importTools = importToolChoices(scopeProject ? projectTargets.data : orgImportTargets.data, filters.externalTool);
   const importToolsLoading = scopeProject ? projectTargets.isPending : orgImportTargets.isPending;
+  // v0.9: the "Dynamic target" filter picks from the dynamic targets scanned in the project in
+  // scope. Without one there is no list of them, so only a key already in the URL is offered.
+  const dastTargets = dastTargetChoices(projectTargets.data, filters.dastTarget);
 
   const phoneFilters = (
     <>
@@ -319,15 +328,15 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
       <Select
         label="Scanner"
         value={filters.tool}
-        onChange={(e) => update({ ...filters, tool: e.target.value as ScannerTool | "", externalTool: e.target.value ? "" : filters.externalTool })}
-        options={[{ value: "", label: "All scanners" }, ...TOOLS.map((t) => ({ value: t, label: TOOL_LABELS[t] }))]}
+        onChange={(e) => update(pickOrigin(filters, { tool: e.target.value as FilterTool | "" }))}
+        options={[{ value: "", label: "All scanners" }, ...FILTER_TOOLS.map((t) => ({ value: t, label: TOOL_LABELS[t] }))]}
       />
       {importTools.length > 0 && (
         <Select
           label="Imported from"
           hint="Results of other tools, imported from CI"
           value={filters.externalTool}
-          onChange={(e) => update({ ...filters, externalTool: e.target.value, tool: e.target.value ? "" : filters.tool })}
+          onChange={(e) => update(pickOrigin(filters, { externalTool: e.target.value }))}
           options={[{ value: "", label: "Any imported tool" }, ...importTools.map((t) => ({ value: t, label: importToolLabel(t) }))]}
         />
       )}
@@ -343,6 +352,14 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
         }
       />
       <Select label="Source" value={filters.source} onChange={(e) => update({ ...filters, source: e.target.value as IssueSourceFilter | "" })} options={SOURCE_OPTIONS} />
+      {dastTargets.length > 0 && (
+        <Select
+          label="Dynamic target"
+          value={filters.dastTarget}
+          onChange={(e) => update(pickOrigin(filters, { dastTarget: e.target.value }))}
+          options={[{ value: "", label: "Any dynamic target" }, ...dastTargets.map((k) => ({ value: k, label: k }))]}
+        />
+      )}
       {targetGroups.length > 0 && (
         <Select
           label="Image"
@@ -400,6 +417,7 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
         targetsLoading={targetsLoading}
         importTools={importTools}
         importToolsLoading={importToolsLoading}
+        dastTargets={dastTargets}
       />
       <span className="filter-bar-end">
         {canAssign && selected.size > 0 && (
@@ -768,7 +786,7 @@ function SearchBox({ value, onChange, inputRef }: { value: string; onChange: (q:
 
 // ---- Filter chips ("Severity is Critical, High ×") and the "+ Filter" menu ----
 
-type Field = "severity" | "status" | "project" | "assignee" | "tool" | "pastSla" | "kind" | "kev" | "epss" | "source" | "target" | "externalTool";
+type Field = "severity" | "status" | "project" | "assignee" | "tool" | "pastSla" | "kind" | "kev" | "epss" | "source" | "target" | "externalTool" | "dastTarget";
 const FIELD_LABELS: Record<Field, string> = {
   severity: "Severity",
   status: "Status",
@@ -782,6 +800,7 @@ const FIELD_LABELS: Record<Field, string> = {
   source: "Source",
   target: "Image",
   externalTool: "Imported from",
+  dastTarget: "Dynamic target",
 };
 /** On/off filters: picking one in "+ Filter" applies it, and its chip has nothing to edit. */
 const TOGGLES: Partial<Record<Field, (f: IssueFilters) => IssueFilters>> = {
@@ -804,6 +823,8 @@ interface ChipCtx {
   /** v0.8: the imported tools in scope (from the import targets), for "Imported from". */
   importTools: string[];
   importToolsLoading: boolean;
+  /** v0.9: keys of the dynamic targets in scope. */
+  dastTargets: string[];
 }
 
 function FilterChips(ctx: ChipCtx) {
@@ -829,14 +850,16 @@ function FilterChips(ctx: ChipCtx) {
   if (f.source) chips.push({ field: "source", k: "Source is", v: SOURCE_LABELS[f.source], clear: { ...f, source: "" } });
   if (f.target) chips.push({ field: "target", k: "Image is", v: f.target, clear: { ...f, target: "" } });
   if (f.externalTool) chips.push({ field: "externalTool", k: "Imported from", v: importToolLabel(f.externalTool), clear: { ...f, externalTool: "" } });
+  if (f.dastTarget) chips.push({ field: "dastTarget", k: "Dynamic target is", v: f.dastTarget, clear: { ...f, dastTarget: "" } });
 
   const available: Field[] = (
-    ["severity", "status", "project", "assignee", "tool", "pastSla", "kev", "epss", "kind", "source", "target", "externalTool"] as Field[]
+    ["severity", "status", "project", "assignee", "tool", "pastSla", "kev", "epss", "kind", "source", "target", "externalTool", "dastTarget"] as Field[]
   ).filter(
     (x) =>
       !(x === "project" && !projects) &&
       !(x === "target" && ctx.targetGroups.length === 0) &&
       !(x === "externalTool" && ctx.importTools.length === 0) &&
+      !(x === "dastTarget" && ctx.dastTargets.length === 0) &&
       !chips.some((c) => c.field === x),
   );
 
@@ -1026,9 +1049,9 @@ function FieldEditor({ field, ctx, close, onBack }: { field: Field; ctx: ChipCtx
       body = (
         <>
           {radio(
-            TOOLS.map((t) => ({ value: t, label: TOOL_LABELS[t] })),
+            FILTER_TOOLS.map((t) => ({ value: t, label: TOOL_LABELS[t] })),
             f.tool,
-            (v) => ({ ...f, tool: v as ScannerTool, externalTool: "" }),
+            (v) => pickOrigin(f, { tool: v as FilterTool }),
           )}
           {ctx.importTools.length > 0 && <p className="faint small menu-note">Warden's own scanners. Results of other tools are under Imported from.</p>}
         </>
@@ -1041,13 +1064,20 @@ function FieldEditor({ field, ctx, close, onBack }: { field: Field; ctx: ChipCtx
             {radio(
               ctx.importTools.map((t) => ({ value: t, label: importToolLabel(t) })),
               f.externalTool,
-              (v) => ({ ...f, externalTool: v, tool: "" }),
+              (v) => pickOrigin(f, { externalTool: v }),
             )}
             <p className="faint small menu-note">Results of other tools, imported from CI with warden import.</p>
           </>
         ) : (
           <p className="faint small menu-note">{ctx.importToolsLoading ? "Loading tools…" : "Nothing has been imported."}</p>
         );
+      break;
+    case "dastTarget":
+      body = radio(
+        ctx.dastTargets.map((k) => ({ value: k, label: <span className="mono">{k}</span> })),
+        f.dastTarget,
+        (v) => pickOrigin(f, { dastTarget: v }),
+      );
       break;
     case "kind":
       body = radio(
@@ -1077,7 +1107,7 @@ function FieldEditor({ field, ctx, close, onBack }: { field: Field; ctx: ChipCtx
             const items = radio(
               g.targets.map((t) => ({ value: t, label: <span className="mono">{t}</span> })),
               f.target,
-              (v) => ({ ...f, target: v }),
+              (v) => pickOrigin(f, { target: v }),
             );
             return g.label === null ? (
               <Fragment key="">{items}</Fragment>
@@ -1127,7 +1157,12 @@ interface RowProps {
   project?: Project;
 }
 
+/** v0.9: a dynamic finding's title may quote the target. */
+const titleText = (i: IssueSummary) => (isDastIssue(i) ? visibleText(i.title) : i.title);
+
 function whereText(i: IssueSummary): string {
+  // v0.9: the request, from the scanned application (made visible, text only).
+  if (isDastIssue(i)) return dastWhere(i);
   let where: string;
   if (i.package_name) {
     const v = `${i.package_version ?? ""}${i.fixed_version ? ` → ${i.fixed_version}` : ""}`;
@@ -1143,6 +1178,14 @@ function whereText(i: IssueSummary): string {
 /** v0.3: KEV and EPSS beside the title of a dependency vulnerability (ranking signals, never
  *  instead of the severity), and a tag on license-policy issues. */
 function IntelMarks({ issue: i }: { issue: IssueSummary }) {
+  // v0.9: found by a dynamic scan.
+  if (isDastIssue(i)) {
+    return (
+      <span className="intel-marks">
+        <DastTag />
+      </span>
+    );
+  }
   // v0.8: found by another tool, imported from its report.
   if (isImportIssue(i)) {
     return (
@@ -1262,7 +1305,7 @@ function IssueRow(p: RowProps & { showSource: boolean }) {
         <span className="issue-line">
           <span className="key">{i.key}</span>
           <Link to={p.href} className="row-link" aria-current={p.open ? "true" : undefined} onFocus={p.onFocus}>
-            {i.title}
+            {titleText(i)}
           </Link>
           <IntelMarks issue={i} />
           {where && <span className="where">{where}</span>}
@@ -1315,7 +1358,7 @@ function QueueItem(p: RowProps & { showSeverity: boolean; phone: boolean }) {
             <Due dueAt={i.due_at} />
           </span>
         </span>
-        <span className="q-title">{i.title}</span>
+        <span className="q-title">{titleText(i)}</span>
         <span className="q-meta">
           {where && <span className="mono">{where}</span>}
           <span>{issueToolLabel(i)}</span>

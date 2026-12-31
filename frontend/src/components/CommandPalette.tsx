@@ -11,6 +11,7 @@ import { can } from "../lib/permissions";
 import { ProjectDot } from "./Avatar";
 import { SeverityMark } from "./Badges";
 import { SearchIcon } from "./Icons";
+import { visibleText } from "../lib/visibleText";
 
 export interface Item {
   id: string;
@@ -32,6 +33,7 @@ export function pageItems(base: string, role: OrgRole): Item[] {
     { id: "p-components", group: "Pages", label: "Components", to: `${base}/components` },
     { id: "p-malicious", group: "Pages", label: "Malicious packages", to: `${base}/issues?kind=malicious` },
     { id: "p-exceptions", group: "Pages", label: "Exceptions", to: `${base}/exceptions` },
+    { id: "p-dynamic", group: "Pages", label: "Dynamic scans", to: `${base}/dynamic-scans` },
     { id: "p-members", group: "Pages", label: "Members", to: `${base}/members` },
     ...(can("view_audit_log", role) ? [{ id: "p-audit", group: "Pages" as const, label: "Audit log", to: `${base}/audit-log` }] : []),
     ...(can("manage_integrations", role)
@@ -120,12 +122,12 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       ? flattenPages(issues.data?.pages).map((i) => ({
           id: `i-${i.id}`,
           group: "Issues",
-          label: `${i.key} ${i.title}`,
+          label: `${i.key} ${visibleText(i.title)}`,
           to: `${base}/issues/${i.id}`,
           render: () => (
             <>
               <span className="mono faint">{i.key}</span>
-              <span className="grow ellipsis">{i.title}</span>
+              <span className="grow ellipsis">{visibleText(i.title)}</span>
               <SeverityMark severity={i.severity} quiet />
             </>
           ),

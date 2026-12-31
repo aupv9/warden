@@ -31,7 +31,9 @@ export type ScannerTool = "gitleaks" | "opengrep" | "trivy" | "checkov";
 /** v0.8: a tool as the server reports it. `external` marks scans and issues imported from another
  *  tool (POST …/scans/import); which one is in `Scan.import.tool` / `Issue.external_tool`. The
  *  server answers 422 wherever `external` would be chosen as a scan's tool. */
-export type Tool = ScannerTool | "external";
+export type Tool = ScannerTool | DastTool | "external";
+/** v0.9: what a dynamic scan runs. Never a choice at upload: a profile decides. */
+export type DastTool = "zap" | "nuclei" | "scenario" | "tls";
 /** v0.8: the tool whose results were imported: codeql, gitlab-sast, semgrep, snyk-code,
  *  sonarqube, or `external.<key>` for any other (IMPORT_TOOL_RE in lib/imports.ts). Typed
  *  `string` like the contract; it comes from the uploader, so it is shown as text only. */
@@ -241,6 +243,8 @@ export interface Scan {
   /** v0.8: set on import scans (kind `import`): another tool's report, uploaded from CI with
    *  `warden import`. null on every other kind. */
   import: ScanImport | null;
+  /** v0.9: set on dynamic scans (kind `dast`). */
+  dast: DastScanInfo | null;
 }
 
 export type ImportFormat = "sarif" | "gitlab-sast";
@@ -264,10 +268,10 @@ export interface ScanImport {
 
 /** v0.4 wave 2 adds `history`: a `git bundle` from `warden scan --history` (CLI only), Gitleaks
  *  only, target `(history)`. */
-export type ScanKind = "source" | "image" | "history" | "import";
+export type ScanKind = "source" | "image" | "history" | "import" | "dast";
 /** What the web UI can upload: a browser can't build a git bundle, and (v0.8) imports come from
- *  CI only (`warden import`). */
-export type UploadKind = Exclude<ScanKind, "history" | "import">;
+ *  CI only (`warden import`). A dynamic scan (v0.9) uploads nothing. */
+export type UploadKind = Exclude<ScanKind, "history" | "import" | "dast">;
 /** v0.4: the SBOM files a scan can have. */
 export type SbomFormat = "cyclonedx-json" | "spdx-json";
 /** v0.4: `?format=` of GET …/sbom. */
@@ -339,6 +343,9 @@ export interface IssueSummary {
   license_category: LicenseCategory | null;
   /** v0.8: the tool an imported issue (tool `external`) came from; null otherwise. */
   external_tool: ImportTool | null;
+  /** v0.9: where a dynamic finding is (`GET`, `/users/{id}`); null for every other issue. */
+  http_method: string | null;
+  http_path: string | null;
 }
 
 export interface IssuePage extends Page<IssueSummary> {
@@ -377,6 +384,13 @@ export interface Issue extends IssueSummary {
   /** v0.7 wave 2: a secret Gitleaks found in an image's layers: the lowest layer that holds it,
    *  set even when a later layer deletes the file (it is still in the image). */
   image_layer: IssueImageLayer | null;
+  /** v0.9: the request a dynamic finding is about, with its evidence. All of it comes from the
+   *  scanned application: text only, through lib/visibleText.ts. */
+  http: HttpLocation | null;
+  /** v0.9: static findings of the same weakness (a suggestion, at most 10). */
+  related: RelatedIssue[];
+  /** v0.9: POST …/retest would be accepted from this caller. */
+  can_retest: boolean;
 }
 
 export interface IssueImageLayer {
@@ -527,6 +541,9 @@ export const AUDIT_ACTIONS = [
   "webhook.secret_rotated",
   // v0.5 wave 2
   "audit.verified",
+  // v0.9
+  "dast.paused",
+  "dast.resumed",
 ] as const;
 
 /** v0.5 wave 2: POST /orgs/{org}/audit-log/verify recomputes the org's hash chain. */
@@ -542,7 +559,7 @@ export interface AuditVerification {
 
 // ---- v0.2: API tokens and the scan gate ----
 
-export type TokenScope = "scan:write" | "issues:read";
+export type TokenScope = "scan:write" | "issues:read" | "dast:run";
 
 /** A token named on a scan (`Scan.via_token`); openapi schema TokenRef. */
 export interface TokenRef {
@@ -550,7 +567,7 @@ export interface TokenRef {
   name: string;
   prefix: string;
 }
-export const TOKEN_SCOPES: TokenScope[] = ["scan:write", "issues:read"];
+export const TOKEN_SCOPES: TokenScope[] = ["scan:write", "issues:read", "dast:run"];
 
 export interface ApiToken {
   id: UUID;
@@ -592,7 +609,10 @@ export interface Gate {
   kev: number;
   /** v0.4 wave 2: ids from `blocking` that this scan created or reopened (`warden scan --comment`). */
   blocking_new: UUID[];
+  /** v0.9: why a dynamic scan can't pass although nothing blocks (GATE_PROBLEM_TEXT). */
+  problem: GateProblem | null;
 }
+export type GateProblem = "truncated" | "auth" | "coverage" | "inconclusive";
 
 // ---- v0.2: notifications ----
 
@@ -1118,6 +1138,418 @@ export interface ImportScanBody {
   sha256: string;
 }
 
+// ---- v0.9: dynamic scans ----
+
+/** passive only reads (GET, HEAD, OPTIONS); the others change data and need an approval. */
+export type DastProfile = "passive" | "api" | "full" | "scenario";
+export const DAST_PROFILES: DastProfile[] = ["passive", "api", "full", "scenario"];
+export type DastEnvironment = "production" | "staging" | "ephemeral";
+export const DAST_ENVIRONMENTS: DastEnvironment[] = ["production", "staging", "ephemeral"];
+export type DastMethod = "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE";
+export const DAST_METHODS: DastMethod[] = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
+
+export interface DastAuthCheck {
+  path: string;
+  status: number;
+  body_contains: string;
+}
+
+/** What a scan may do. Every change makes a new version, which voids the approval. */
+export interface DastTargetConfig {
+  include_paths: string[];
+  exclude_paths: string[];
+  methods: DastMethod[];
+  seed_paths: string[];
+  max_rps: number;
+  max_connections: number;
+  max_requests: number;
+  max_minutes: number;
+  min_endpoints: number;
+  allow_invalid_tls: boolean;
+  auth_check: DastAuthCheck | null;
+}
+
+export type DastVerifyError = "not_found" | "mismatch" | "unreachable" | "blocked";
+
+/** Proof that the org controls the host. The token isn't a secret: it is published. */
+export interface DastVerification {
+  verified: boolean;
+  method: "dns" | "http" | null;
+  verified_at: Timestamp | null;
+  checked_at: Timestamp | null;
+  error: DastVerifyError | null;
+  token: string;
+  dns_name: string;
+  dns_value: string;
+  http_url: string;
+}
+
+/** Of the target's current version. */
+export type DastApprovalState = "none" | "pending" | "approved" | "expired";
+
+export interface DastApiSpec {
+  format: "openapi" | "graphql";
+  title: string;
+  operations: number;
+}
+
+export interface DastTarget {
+  id: UUID;
+  project_id: UUID;
+  key: string;
+  name: string;
+  base_url: string;
+  environment: DastEnvironment;
+  version: number;
+  config: DastTargetConfig;
+  api_spec: DastApiSpec | null;
+  verification: DastVerification;
+  approval: DastApprovalState;
+  approval_expires_at: Timestamp | null;
+  last_scan: { id: UUID; status: ScanStatus; profile: DastProfile; created_at: Timestamp; finished_at: Timestamp | null } | null;
+  open_issues: number;
+  /** Names of the target's credentials. */
+  actors: string[];
+  archived: boolean;
+  created_by: UserRef;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface CreateDastTargetBody {
+  key: string;
+  name: string;
+  base_url: string;
+  environment: DastEnvironment;
+  config?: DastTargetConfig;
+  api_spec?: string;
+}
+
+/** `version` is required with environment, config or api_spec (409 VERSION_CONFLICT). */
+export interface UpdateDastTargetBody {
+  name?: string;
+  environment?: DastEnvironment;
+  config?: DastTargetConfig;
+  api_spec?: string | null;
+  archived?: boolean;
+  version?: number;
+}
+
+export interface DastTargetVersion {
+  version: number;
+  config: DastTargetConfig;
+  api_spec: DastApiSpec | null;
+  created_by: UserRef;
+  created_at: Timestamp;
+}
+
+/** `days`: ISO weekdays (1 Monday) the window starts on; `end` before `start` is the next day. */
+export interface DastWindow {
+  days: number[];
+  start: string;
+  end: string;
+  timezone: string;
+}
+
+export type DastApprovalStatus = "pending" | "approved" | "rejected" | "revoked" | "expired";
+export const DAST_APPROVAL_STATUSES: DastApprovalStatus[] = ["pending", "approved", "rejected", "revoked", "expired"];
+
+export interface DastApproval {
+  id: UUID;
+  target: { id: UUID; project_id: UUID; key: string; name: string; base_url: string; environment: DastEnvironment };
+  version: number;
+  /** Whether `version` is still the target's current one. */
+  current: boolean;
+  reason: string;
+  window: DastWindow | null;
+  status: DastApprovalStatus;
+  requested_by: UserRef;
+  decided_by: UserRef | null;
+  note: string | null;
+  expires_at: Timestamp;
+  decided_at: Timestamp | null;
+  created_at: Timestamp;
+  can_decide: boolean;
+}
+
+export interface CreateDastApprovalBody {
+  reason: string;
+  window?: DastWindow | null;
+  expires_in_days: number;
+}
+
+export interface DastDecisionBody {
+  decision: "approve" | "reject" | "revoke";
+  note?: string;
+}
+
+export type DastCredentialKind = "header" | "bearer" | "basic" | "cookie" | "oauth2_client_credentials" | "login";
+export const DAST_CREDENTIAL_KINDS: DastCredentialKind[] = ["bearer", "header", "basic", "cookie", "oauth2_client_credentials", "login"];
+
+export interface DastLogin {
+  path: string;
+  format: "form" | "json";
+  fields: { [name: string]: string };
+  csrf_path?: string;
+  csrf_field?: string;
+  token_pointer?: string;
+}
+
+export interface DastCredentialConfig {
+  header_name?: string;
+  cookie_name?: string;
+  token_path?: string;
+  scope?: string;
+  login?: DastLogin;
+}
+
+/** Write-only. Reaches a request through a closure only (hooks/dast.ts), never a cache. */
+export interface DastCredentialSecret {
+  value?: string;
+  username?: string;
+  password?: string;
+  client_id?: string;
+  client_secret?: string;
+  totp_secret?: string;
+}
+
+export type DastCredentialError = "auth_failed" | "auth_lost" | "unreachable" | "blocked";
+
+export interface DastCredential {
+  id: UUID;
+  actor: string;
+  is_default: boolean;
+  kind: DastCredentialKind;
+  config: DastCredentialConfig;
+  created_by: UserRef;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  last_used_at: Timestamp | null;
+  last_error: DastCredentialError | null;
+}
+
+export interface CreateDastCredentialBody {
+  actor: string;
+  is_default?: boolean;
+  kind: DastCredentialKind;
+  config?: DastCredentialConfig;
+  secret: DastCredentialSecret;
+}
+
+export interface UpdateDastCredentialBody {
+  is_default?: boolean;
+  kind?: DastCredentialKind;
+  config?: DastCredentialConfig;
+  secret?: DastCredentialSecret;
+}
+
+export interface DastEndpoint {
+  method: string;
+  path: string;
+  /** 0: no answer. */
+  last_status: number;
+  requests: number;
+  described: boolean;
+  last_scan_id: UUID;
+  first_seen_at: Timestamp;
+  last_seen_at: Timestamp;
+}
+
+export interface DastCoverage extends Page<DastEndpoint> {
+  total: number;
+  described_total: number;
+  described_seen: number;
+}
+
+export interface DastScheduleBody {
+  profile: DastProfile;
+  weekdays: number[];
+  time: string;
+  timezone: string;
+  enabled: boolean;
+}
+
+export interface DastSchedule extends DastScheduleBody {
+  id: UUID;
+  next_run_at: Timestamp;
+  last_run_at: Timestamp | null;
+  last_scan_id: UUID | null;
+  /** Why the last run didn't start (an API error code). */
+  last_error: string | null;
+  created_by: UserRef;
+  created_at: Timestamp;
+}
+
+export interface CreateDastScanBody {
+  profile: DastProfile;
+  scenario_keys?: string[];
+}
+
+/** `inconclusive` proves nothing: the UI never shows it as a success. */
+export type ScenarioResult = "passed" | "violated" | "inconclusive";
+
+export interface DastScenarioSummary {
+  id: UUID;
+  target_id: UUID;
+  key: string;
+  rule_id: string;
+  title: string;
+  severity: Severity;
+  enabled: boolean;
+  version: number;
+  approved: boolean;
+  actors: string[];
+  methods: string[];
+  last_result: ScenarioResult | null;
+  last_run_at: Timestamp | null;
+  created_by: UserRef;
+  updated_at: Timestamp;
+}
+
+export interface DastScenario extends DastScenarioSummary {
+  /** YAML as Warden rendered it. */
+  body: string;
+  version_created_by: UserRef;
+  approved_by: UserRef | null;
+  approved_at: Timestamp | null;
+  can_approve: boolean;
+}
+
+export interface CreateDastScenarioBody {
+  body: string;
+  enabled?: boolean;
+}
+
+export interface UpdateDastScenarioBody {
+  body?: string;
+  enabled?: boolean;
+  version: number;
+}
+
+export interface DastScenarioVersion {
+  version: number;
+  body: string;
+  sha256: string;
+  created_by: UserRef;
+  created_at: Timestamp;
+  approved_by: UserRef | null;
+  approved_at: Timestamp | null;
+}
+
+export interface DastScenarioValidation {
+  ok: boolean;
+  key: string | null;
+  title: string | null;
+  severity: Severity | null;
+  actors: string[];
+  methods: string[];
+  body: string | null;
+  problems: RuleProblem[];
+}
+
+export interface DastScenarioDraftsBody {
+  kind: "bola" | "bfla";
+  owner: string;
+  other: string;
+  operations?: { method: string; path: string }[];
+}
+
+export interface DastScenarioDrafts {
+  items: { key: string; title: string; body: string }[];
+  skipped: { method: string; path: string; reason: string }[];
+}
+
+export interface DastLimits {
+  max_rps: number;
+  max_connections: number;
+  max_requests: number;
+  max_minutes: number;
+}
+
+export interface DastOrg {
+  enabled: boolean;
+  paused: boolean;
+  limits: DastLimits;
+  pending_approvals: number;
+}
+
+export type DastTruncated = "max_requests" | "max_minutes" | "window_closed" | "target_errors" | "auth_lost";
+
+export interface DastScenarioOutcome {
+  key: string;
+  version: number;
+  result: ScenarioResult;
+  reason: string | null;
+  asserts: { id: string; result: ScenarioResult }[];
+  /** Teardown steps that failed: test data left on the target. */
+  leftover: string[];
+}
+
+export interface DastSummary {
+  requests: number;
+  /** By reason: client, origin, scope, address, budget, request. */
+  blocked: { [reason: string]: number };
+  endpoints: number;
+  min_endpoints: number;
+  auth: "none" | "ok" | "failed" | "lost";
+  truncated: DastTruncated | null;
+  warnings: string[];
+  scenarios: DastScenarioOutcome[];
+}
+
+export interface DastScanInfo {
+  target_id: UUID;
+  target_key: string;
+  target_name: string;
+  base_url: string;
+  version: number;
+  profile: DastProfile;
+  retest_issue_id: UUID | null;
+  /** Set when the scan finished: there are no live numbers. */
+  summary: DastSummary | null;
+}
+
+export interface HttpEvidenceStep {
+  id: string;
+  actor: string;
+  request: string;
+  expected: string;
+  actual: string;
+  ok: boolean;
+}
+
+export interface HttpEvidence {
+  url: string;
+  request_line: string;
+  request_headers: { [name: string]: string };
+  attack: string;
+  match: string;
+  status: number;
+  response_headers: { [name: string]: string };
+  steps: HttpEvidenceStep[];
+}
+
+export interface HttpLocation {
+  method: string;
+  path: string;
+  param: string | null;
+  /** Pages a site-wide finding was seen on. */
+  url_count: number | null;
+  /** low never fails the gate. */
+  confidence: "high" | "medium" | "low";
+  evidence: HttpEvidence | null;
+}
+
+export interface RelatedIssue {
+  id: UUID;
+  key: string;
+  title: string;
+  tool: Tool;
+  severity: Severity;
+  status: IssueStatus;
+  reason: "cwe" | "cwe_route";
+}
+
 // ---- Errors ----
 
 /** `error.code` values the API can answer (openapi schema Error). */
@@ -1145,13 +1577,24 @@ export type ApiErrorCode =
   | "WEBHOOK_LIMIT"
   | "SECRETS_KEY_MISSING"
   // v0.6: 422 from the scan-rule endpoints, with metadata.problems: RuleProblem[].
-  | "RULE_INVALID";
+  | "RULE_INVALID"
+  // v0.9: 409s of whatever would send requests to a dynamic target.
+  | "DAST_DISABLED"
+  | "DAST_PAUSED"
+  | "DAST_NOT_VERIFIED"
+  | "DAST_NOT_APPROVED"
+  | "DAST_OUTSIDE_WINDOW"
+  | "DAST_SCAN_RUNNING"
+  // v0.9: 422 from the scenario endpoints, with metadata.problems like RULE_INVALID.
+  | "SCENARIO_INVALID";
 
 // ---- Enumerations used by the UI ----
 
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
 /** Warden's scanners, in the order the UI lists them. Never `external` (v0.8), which no scan chooses. */
 export const TOOLS: ScannerTool[] = ["gitleaks", "opengrep", "trivy", "checkov"];
+/** v0.9, in the server's order. */
+export const DAST_TOOLS: DastTool[] = ["zap", "nuclei", "scenario", "tls"];
 export const ISSUE_STATUSES: IssueStatus[] = [
   "open",
   "assigned",
