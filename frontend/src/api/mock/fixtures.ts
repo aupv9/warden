@@ -2066,9 +2066,9 @@ Object.assign(byRule("CVE-2026-11802")[0]!, {
 
 // ---- v0.8: one flaw is one issue, and whose code it is in ----
 
-/** Three rules report this one: Warden's names it, the others are listed. */
+/** Three rules report this one: one names it, the others are listed. */
 export const MERGED_ISSUE = byRule("go.lang.security.sqli")[0]!;
-MERGED_ISSUE.also_rules = ["go.lang.security.audit.database.string-formatted-query", "wdn.go.sql-injection"];
+MERGED_ISSUE.also_rules = ["go.lang.security.audit.database.string-formatted-query", "go.lang.security.injection.tainted-sql-string"];
 issues.push(
   issue({
     p: WEB,

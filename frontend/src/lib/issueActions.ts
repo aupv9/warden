@@ -34,7 +34,7 @@ function transitionLabel(from: IssueStatus, to: IssueStatus): string {
 export function issueActions(
   issue: Pick<
     Issue,
-    "status" | "assignee" | "allowed_transitions" | "can_assign" | "can_request_exception" | "pending_exception_id"
+    "status" | "assignee" | "allowed_transitions" | "can_assign" | "can_request_exception" | "pending_exception_id" | "duplicate_of"
   >,
 ): IssueAction[] {
   const actions: IssueAction[] = [];
@@ -54,8 +54,10 @@ export function issueActions(
     actions.push({ kind: "assign", label, via: "bulk" });
   }
 
+  // A duplicate was closed because another issue goes on: there is no fix here to verify.
+  if (issue.duplicate_of) allowed.delete("verified");
   const primary = PRIMARY_ORDER.find((s) => allowed.has(s));
-  const transitions = issue.allowed_transitions.filter((s, i, a) => !NOT_BUTTONS.includes(s) && a.indexOf(s) === i);
+  const transitions = issue.allowed_transitions.filter((s, i, a) => allowed.has(s) && !NOT_BUTTONS.includes(s) && a.indexOf(s) === i);
   // Secondary transitions first, the primary one last (rightmost, as in the wireframe).
   for (const to of transitions) {
     if (to === primary) continue;

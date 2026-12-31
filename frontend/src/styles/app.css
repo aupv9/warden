@@ -2071,7 +2071,8 @@ button.fchip-main:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.kv dd.mono {
+.kv dd.mono,
+.kv dd .plain-list.mono {
   font-size: var(--text-sm);
 }
 .timeline {

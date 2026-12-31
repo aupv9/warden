@@ -323,9 +323,9 @@ describe("the CI gate", () => {
 describe("one flaw is one issue, and whose code it is in", () => {
   it("the issue page names the other rules, the kind of code and the history line", async () => {
     const html = text(await render(`/orgs/${db.ORG_ID}/issues/${db.MERGED_ISSUE.id}`));
-    expect(html).toContain("Also found by go.lang.security.audit.database.string-formatted-query wdn.go.sql-injection");
+    expect(html).toContain("Also found by go.lang.security.audit.database.string-formatted-query go.lang.security.injection.tainted-sql-string");
     expect(html).toContain("fixed when none of these rules finds it any more");
-    expect(html).toContain("Same flaw also found by go.lang.security.audit.database.string-formatted-query, wdn.go.sql-injection");
+    expect(html).toContain("Same flaw also found by go.lang.security.audit.database.string-formatted-query, go.lang.security.injection.tainted-sql-string");
     expect(html).toContain("Application code");
     expect(html).not.toContain("Closed as a duplicate");
   });
@@ -350,7 +350,7 @@ describe("one flaw is one issue, and whose code it is in", () => {
   });
 
   it("searching for a merged rule finds the issue", async () => {
-    const { data } = await get<{ items: IssueSummary[] }>(`/issues?q=wdn.go.sql-injection`);
+    const { data } = await get<{ items: IssueSummary[] }>(`/issues?q=go.lang.security.injection.tainted-sql-string`);
     expect(data.items.map((i) => i.key)).toEqual([db.MERGED_ISSUE.key]);
   });
 
