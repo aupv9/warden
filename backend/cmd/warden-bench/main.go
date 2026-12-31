@@ -52,11 +52,11 @@ func run() (bool, error) {
 	var root, mirror, image, runtime, local, extra, only, reportDir, rulesLabel string
 	var mode, cves, osv string
 	var tools, joernImage, shard string
-	var update, rescore, whole, flowRetry bool
-	var parallel, flowLimit, flowScans int
+	var update, rescore, whole, flowRetry, flowSampled bool
+	var parallel, flowScans int
 	flag.StringVar(&tools, "tools", toolOpengrep, "opengrep, or opengrep,joern to also measure Joern alone and with Opengrep; joern alone scans without scoring (-mode cve)")
 	flag.StringVar(&joernImage, "joern-image", "", "local Joern scanner image (default: build scanners/joern/Dockerfile)")
-	flag.IntVar(&flowLimit, "flow-limit", 0, "-mode cve: only so many CVEs per data set for Joern, the first in a random but fixed order (0: all, the only run that is compared with the thresholds)")
+	flag.BoolVar(&flowSampled, "flow-sample", false, "-mode cve: Joern on a fixed random sample of each data set, for all numbers with Joern; only a run on all CVEs is compared with the thresholds")
 	flag.IntVar(&flowScans, "flow-scans", -1, "make at most so many new Joern scans (0: score the kept ones; below 0: no limit). Every scan is kept under .cache/bench/flow, and the next run goes on from there")
 	flag.BoolVar(&flowRetry, "flow-retry", false, "scan again what Joern ran out of time or memory on, or failed on")
 	flag.StringVar(&shard, "flow-shard", "", "-tools joern: i/n, the i-th of n parts of the scans, for several machines")
@@ -75,7 +75,7 @@ func run() (bool, error) {
 	flag.BoolVar(&rescore, "rescore", false, "don't run Opengrep: score the SARIF an earlier run left in the report directory")
 	flag.StringVar(&cves, "cve", "", "-mode cve: comma-separated CVE ids to measure (default: all, the only run that is compared with the thresholds)")
 	flag.BoolVar(&whole, "whole-projects", false, "-mode cve: also scan each vulnerable project whole, for the number of alerts (hours)")
-	flag.IntVar(&parallel, "parallel", 1, "corpora, or with -mode realworld projects, scanned at a time; each uses two CPUs")
+	flag.IntVar(&parallel, "parallel", 1, "corpora, or with -mode realworld and for Joern projects, scanned at a time; each uses two CPUs, and with Joern up to 4 GB")
 	flag.Parse()
 	if update && rescore {
 		return false, errors.New("-update needs a fresh scan, not -rescore")
@@ -85,7 +85,7 @@ func run() (bool, error) {
 	}
 	withJoern := tools != toolOpengrep
 	flowOnly := tools == toolJoern
-	o := flowOptions{limit: flowLimit, shard: 1, shards: 1}
+	o := flowOptions{sample: flowSampled, shard: 1, shards: 1}
 	switch {
 	case !slices.Contains([]string{toolOpengrep, toolOpengrep + "," + toolJoern, toolJoern}, tools):
 		return false, fmt.Errorf("unknown -tools %q", tools)
@@ -138,7 +138,7 @@ func run() (bool, error) {
 		}
 		defer os.RemoveAll(work)
 		o.fetchCache = filepath.Join(work, "fetch")
-		if flow, err = newFlowScanner(root, joernImage, runtime, work, flowScans, flowRetry); err != nil {
+		if flow, err = newFlowScanner(root, joernImage, runtime, work, flowScans, parallel, flowRetry); err != nil {
 			return false, err
 		}
 	}

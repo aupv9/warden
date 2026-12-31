@@ -114,7 +114,11 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 		if !gate {
 			return false, errors.New("-update needs a whole run, without -cve and without some projects only")
 		}
-		if len(part) > 0 {
+		// A sample goes into the README, which says what it is, and has no thresholds.
+		if o.flow != nil && o.flow.left > 0 {
+			return false, fmt.Errorf("-update: Joern has %d scans left to make", o.flow.left)
+		}
+		if len(part) > 0 && !o.flowOptions.sample {
 			return false, fmt.Errorf("-update: Joern hasn't scanned all of %s", strings.Join(part, ", "))
 		}
 		limits.update(board)
@@ -137,12 +141,21 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 		if o.mode == modeRealworld {
 			names = []string{modeRealworld}
 		}
-		rep.Failures = append(limits.check(board, names), limits.check(flowBoard, flowNames)...)
+		rep.Failures = limits.check(board, names)
+		// The whole of a set with Joern takes a night, so its first thresholds come
+		// after the code that needs them.
+		for _, n := range flowNames {
+			if _, ok := limits[n]; ok {
+				rep.Failures = append(rep.Failures, limits.check(&scoreboard{Groups: []*groupScore{flowBoard.group(n)}}, []string{n})...)
+			} else {
+				part = append(part, strings.TrimSuffix(n, flowSuffix))
+			}
+		}
 	}
 	if flowTable != "" {
 		table += "\n" + flowTable
 		if len(part) > 0 {
-			table += "\nNot compared with the thresholds, Joern has only a part of: " + strings.Join(part, ", ") + ".\n"
+			table += "\nWith Joern not compared with thresholds (only a part, or none set yet): " + strings.Join(part, ", ") + ".\n"
 		}
 	}
 	for i, f := range rep.Failures {
@@ -196,18 +209,15 @@ func scanOnly(ctx context.Context, s *flowScanner, root, only, ids, reportDir st
 		if err != nil {
 			return err
 		}
+		drawn := draw(n, cves)
 		if ids != "" {
 			cves = slices.DeleteFunc(cves, func(c *cve) bool { return !slices.Contains(strings.Split(ids, ","), c.CVE) })
 		}
-		runs = append(runs, &cveRun{name: n, language: e.Language, cves: cves})
+		runs = append(runs, &cveRun{name: n, language: e.Language, cves: cves, sample: drawn})
 	}
-	scores, err := runFlowCVE(ctx, s, runs, o)
+	fs, err := scanFlowCVE(ctx, s, runs, o)
 	if err != nil {
 		return err
-	}
-	var fs []feasibility
-	for _, x := range scores {
-		fs = append(fs, x.Feasible)
 	}
 	if err := writeJSON(filepath.Join(reportDir, "joern-scans.json"), fs); err != nil {
 		return err

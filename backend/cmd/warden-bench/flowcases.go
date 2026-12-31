@@ -186,8 +186,8 @@ func (f *flowCases) markdown() string {
 }
 
 // newFlowScanner is the scanner behind -tools …,joern.
-func newFlowScanner(root, image, runtime, work string, max int, retry bool) (*flowScanner, error) {
-	s := &flowScanner{spec: joernSpec(), runtime: runtime, work: work, cache: filepath.Join(root, ".cache/bench/flow"), run: sandbox.Run, max: max, retry: retry}
+func newFlowScanner(root, image, runtime, work string, max, parallel int, retry bool) (*flowScanner, error) {
+	s := &flowScanner{spec: sandbox.Tools[toolJoern], runtime: runtime, work: work, cache: filepath.Join(root, ".cache/bench/flow"), run: sandbox.Run, max: max, parallel: parallel, retry: retry}
 	var err error
 	if s.image, err = resolveImage(root, toolJoern, image); err != nil {
 		return nil, err

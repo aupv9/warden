@@ -748,6 +748,7 @@ func runCVE(ctx context.Context, s *scanner, root string, names []string, sets m
 		if err != nil {
 			return nil, err
 		}
+		drawn := draw(name, cves)
 		if len(only) > 0 {
 			cves = slices.DeleteFunc(cves, func(c *cve) bool { return !slices.Contains(only, c.CVE) })
 		}
@@ -796,7 +797,7 @@ func runCVE(ctx context.Context, s *scanner, root string, names []string, sets m
 			sc.add(r, g, v.Class)
 		}
 		out.board.Groups, out.scores = append(out.board.Groups, g), append(out.scores, sc)
-		out.sets = append(out.sets, &cveRun{name: name, language: e.Language, cves: cves, spans: spans, findings: res.Findings})
+		out.sets = append(out.sets, &cveRun{name: name, language: e.Language, cves: cves, sample: drawn, spans: spans, findings: res.Findings})
 	}
 	return out, nil
 }

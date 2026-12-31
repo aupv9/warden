@@ -453,8 +453,8 @@ Joern follows data from file to file, in Java, Kotlin and Python. It is optional
 
 ```sh
 scripts/bench.sh -tools opengrep,joern                       # the benchmark cases
-scripts/bench.sh cve -tools opengrep,joern                   # the CVEs; the first run takes many hours
-scripts/bench.sh cve -tools opengrep,joern -flow-limit 30    # 30 CVEs per set, in a random, fixed order; no thresholds
+scripts/bench.sh cve -tools opengrep,joern -flow-sample -parallel 2   # Joern on a random sample of the CVEs: 2 to 4 hours
+scripts/bench.sh cve -tools opengrep,joern -parallel 2       # on all of them: a day
 scripts/bench.sh cve -tools joern -flow-scans 20             # only make the next 20 scans
 scripts/bench.sh cve -tools opengrep,joern -flow-scans 0     # only score the scans there are
 ```
@@ -462,7 +462,8 @@ scripts/bench.sh cve -tools opengrep,joern -flow-scans 0     # only score the sc
 `-joern-image` names a local image; without it `scanners/joern/Dockerfile` is built. Each scan's result is kept in `.cache/bench/flow`, under
 a hash of the code, the image (its rules are inside), the command and its limits, so a run that was stopped goes on where it was, and a change
 of any of these scans again. How Joern ended is a result too: a scan that ran out of time or memory isn't tried again without `-flow-retry`.
-Errors of Docker or of a download are never kept. A project's files are deleted after its scan.
+Errors of Docker or of a download are never kept. A project's files are deleted after its scan. A scan has 2 CPUs and 4 GB, so `-parallel 2` needs
+a machine with 4 CPUs and more than 8 GB.
 
 What is different from Opengrep's part:
 
@@ -473,9 +474,12 @@ What is different from Opengrep's part:
   reported (PySASTBench's rule), which for Joern is the dangerous call. So the numbers can be set against Opengrep's and, as roughly as
   before, the papers'. In Python the fix is often where the data comes in, though, and a flow from there into another file is then a miss. The columns "any step of a
   flow" count these, for both tools. They are for reading next to the others, not next to a paper: a wider rule finds more by itself.
-- The fixed version counts the other way by the same rule, in every row.
+- The fixed version counts the other way by the same rule, in every row. It is scanned only where Joern hit the vulnerable version; elsewhere it counts as not
+  flagged by Joern, which the text below the table counts.
+- The sample is 20 CVEs of `cve-java` and of `cve-python` and 10 of each fresh set: the first by a hash of their ids. It was fixed before any scan with the rules it measures.
+  With so few, read the interval, not the share. It has no thresholds.
 - "both" scores the findings of the two together, as a scan reports them. It can't find less than Opengrep alone, so what to look at is what the false positives cost.
-- A version that Joern has no report for (out of time, out of memory, failed) counts as nothing found. A project that can't be fetched is in none of the rows.
+- A version that Joern has no report for (out of time, out of memory, failed, larger than an upload may be) counts as nothing found, and so does a report that the worker would refuse. A project that can't be fetched is in none of the rows.
 - All three rows are over the same CVEs, those that Joern was run on.
 
 The thresholds of both tools together are named `<corpus>+joern` and apply only to runs with Joern, for a data set of CVEs only when at most one in

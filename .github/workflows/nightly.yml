@@ -228,7 +228,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           docker load -q -i joern.tar && rm joern.tar
-          ./scripts/bench.sh cve -tools joern -joern-image warden/joern:bench -flow-shard "$SHARD/8"
+          ./scripts/bench.sh cve -tools joern -joern-image warden/joern:bench -flow-shard "$SHARD/8" -parallel 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: joern-scans-${{ matrix.shard }}

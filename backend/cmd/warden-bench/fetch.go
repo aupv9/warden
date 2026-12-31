@@ -39,7 +39,11 @@ const (
 	maxFetchBytes = 2 << 30
 )
 
-var errNoFiles = errors.New("the commit has none of the files")
+var (
+	errNoFiles = errors.New("the commit has none of the files")
+	// errTooLarge: over the limits above, which are at least those of an upload.
+	errTooLarge = errors.New("too large")
+)
 
 // source is a repository at a commit, and which of its files to take.
 type source struct {
@@ -96,7 +100,7 @@ func (s source) parseTree(raw []byte) ([]blob, error) {
 			continue
 		}
 		if out = append(out, blob{f[2], p}); len(out) > maxFetchFiles {
-			return nil, fmt.Errorf("%s: more than %d files", s.ID, maxFetchFiles)
+			return nil, fmt.Errorf("%s: %w: more than %d files", s.ID, errTooLarge, maxFetchFiles)
 		}
 	}
 	return out, nil
@@ -266,7 +270,7 @@ func writeBlobs(dir string, blobs []blob, r *bufio.Reader) error {
 			continue
 		}
 		if total += size; total > maxFetchBytes {
-			return fmt.Errorf("more than %d bytes", int64(maxFetchBytes))
+			return fmt.Errorf("%w: more than %d bytes", errTooLarge, int64(maxFetchBytes))
 		}
 		body := make([]byte, size+1) // with the newline after it
 		if _, err := io.ReadFull(r, body); err != nil {

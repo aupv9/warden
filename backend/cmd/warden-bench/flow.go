@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
+	"sync"
 
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
@@ -30,7 +30,7 @@ import (
 
 const (
 	toolOpengrep = "opengrep"
-	toolJoern    = "joern"
+	toolJoern    = sarif.ToolJoern
 	// flowSuffix names the results of both tools together: "cve-java+joern" next
 	// to Opengrep's own "cve-java", each with thresholds of its own.
 	flowSuffix = "+joern"
@@ -39,62 +39,6 @@ const (
 // flowExt: the languages that Joern has rules for, and their files.
 var flowExt = map[string]string{"java": ".java", "kotlin": ".kt", "python": ".py"}
 
-// joernSpec is the worker's own ToolSpec.
-//
-// Until the worker has one, this is what the image is measured with. TODO(merge
-// of the flow backend): drop it, and shimJoern with it.
-func joernSpec() sandbox.ToolSpec {
-	if s, ok := sandbox.Tools[toolJoern]; ok {
-		return s
-	}
-	return sandbox.ToolSpec{
-		Name: toolJoern, Timeout: 20 * time.Minute, CPUs: "2", Memory: "4g", TmpfsSize: "1g",
-		Command: []string{"java", "-XX:MaxRAMPercentage=75", "-XX:+UseParallelGC", "-XX:+ExitOnOutOfMemoryError",
-			"-cp", "/app/classes:/app/lib/*", "warden.flow.Main", "/rules", "/src", "/out/result.sarif"},
-		IncompleteExit: 10,
-	}
-}
-
-// parseJoern reads a SARIF of Joern's as the worker does.
-func parseJoern(doc map[string]any) ([]sarif.Finding, error) {
-	if _, ok := sandbox.Tools[toolJoern]; ok {
-		return sarif.Parse(doc, toolJoern, sarif.Options{})
-	}
-	shimJoern(doc)
-	return sarif.Parse(doc, toolOpengrep, sarif.Options{})
-}
-
-// shimJoern makes Joern's SARIF readable for a parser that doesn't know the tool
-// yet: it goes through as Opengrep's, whose severity and data flow are read the
-// same way, and Opengrep's paths begin with the mount point.
-func shimJoern(doc map[string]any) {
-	var walk func(v any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case map[string]any:
-			if a, ok := x["artifactLocation"].(map[string]any); ok {
-				if uri, ok := a["uri"].(string); ok && !strings.HasPrefix(uri, "/") {
-					a["uri"] = "/src/" + uri
-				}
-			}
-			for _, y := range x {
-				walk(y)
-			}
-		case []any:
-			for _, y := range x {
-				walk(y)
-			}
-		}
-	}
-	if runs, ok := doc["runs"].([]any); ok {
-		for _, r := range runs {
-			if run, ok := r.(map[string]any); ok {
-				walk(run["results"])
-			}
-		}
-	}
-}
-
 // How a scan ended.
 const (
 	flowOK         = "ok"
@@ -102,6 +46,7 @@ const (
 	flowTimeout    = "timeout"
 	flowMemory     = "out of memory"
 	flowFailed     = "failed"
+	flowTooLarge   = "too large" // not scanned: over the limits of a fetch, and of an upload
 )
 
 // flowLanguage is one language's entry in properties.warden.languages.
@@ -120,9 +65,6 @@ type flowNotes struct {
 	TooLarge        []string       `json:"too_large"`
 	ToolError       []string       `json:"tool_error"`
 	RulesIncomplete []string       `json:"rules_incomplete"`
-	// These two are more than the contract asks of the engine; 0 when it says nothing.
-	PeakMB     float64 `json:"peak_rss_mb"`
-	CPUSeconds float64 `json:"cpu_seconds"`
 }
 
 func (n flowNotes) lost(file string) bool {
@@ -131,16 +73,19 @@ func (n flowNotes) lost(file string) bool {
 
 // flowMeta is what is kept of a scan, next to its SARIF.
 type flowMeta struct {
-	Code    string    `json:"code"` // what was scanned
-	Image   string    `json:"image"`
-	Date    string    `json:"date"`
-	Status  string    `json:"status"`
-	Error   string    `json:"error,omitempty"`
-	Seconds float64   `json:"seconds"`
-	Files   int       `json:"files"`
-	Lines   int       `json:"lines"`
-	Version string    `json:"version,omitempty"`
-	Notes   flowNotes `json:"notes"`
+	Code    string  `json:"code"` // what was scanned
+	Image   string  `json:"image"`
+	Date    string  `json:"date"`
+	Status  string  `json:"status"`
+	Error   string  `json:"error,omitempty"`
+	Seconds float64 `json:"seconds"`
+	Files   int     `json:"files"`
+	Lines   int     `json:"lines"`
+	Version string  `json:"version,omitempty"`
+	// Of the container, sampled (usage.go); 0 where the machine doesn't say.
+	PeakMB     float64   `json:"peak_mb,omitempty"`
+	CPUSeconds float64   `json:"cpu_seconds,omitempty"`
+	Notes      flowNotes `json:"notes"`
 }
 
 type flowResult struct {
@@ -168,10 +113,13 @@ type flowScanner struct {
 	// run is sandbox.Run, but for tests.
 	run func(context.Context, sandbox.ToolSpec, sandbox.RunConfig) sandbox.ToolRun
 	// max: this many new scans at most; below 0 there is no limit.
-	max   int
-	retry bool // scan again what ran out of time or memory, or failed
+	max      int
+	parallel int
+	retry    bool // scan again what ran out of time or memory, or failed
 	// version is Joern's, from the last result.
 	version string
+	made    int // scans of the last scanAll
+	left    int // scans that max left for the next run
 }
 
 // key names a result by everything it depends on.
@@ -216,7 +164,7 @@ func (s *flowScanner) load(j flowJob) *flowResult {
 	if !ok {
 		return nil
 	}
-	if r.Findings, err = parseJoern(doc); err != nil {
+	if r.Findings, err = sarif.Parse(doc, toolJoern, sarif.Options{}); err != nil {
 		return nil
 	}
 	return r
@@ -262,13 +210,13 @@ func (s *flowScanner) store(j flowJob, m flowMeta, report string) error {
 var errFetch = errors.New("the code can't be fetched")
 
 // scanAll returns the result of each job, nil where there is none: not made
-// (max) or not fetched. The next job's code is fetched during a
-// scan, and it is deleted after its own: the projects together are too large to keep.
+// (max) or not fetched. The next job's code is fetched during the
+// scans, and deleted right after its own: the projects together are too large to keep.
 func (s *flowScanner) scanAll(ctx context.Context, jobs []flowJob) ([]*flowResult, error) {
 	out := make([]*flowResult, len(jobs))
 	first := map[string]int{} // CVEs share versions of a project
 	var todo []int
-	left := 0
+	s.left, s.made = 0, 0
 	for i, j := range jobs {
 		k := s.key(j)
 		if _, ok := first[k]; ok {
@@ -281,10 +229,12 @@ func (s *flowScanner) scanAll(ctx context.Context, jobs []flowJob) ([]*flowResul
 		if s.max < 0 || len(todo) < s.max {
 			todo = append(todo, i)
 		} else {
-			left++
+			s.left++
 		}
 	}
-	fmt.Fprintf(os.Stderr, "==> joern: %d versions, %d to scan now, %d left for later\n", len(first), len(todo), left)
+	fmt.Fprintf(os.Stderr, "==> joern: %d versions, %d to scan now, %d left for later\n", len(first), len(todo), s.left)
+	s.made = len(todo)
+	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	type staged struct {
 		i   int
@@ -311,29 +261,56 @@ func (s *flowScanner) scanAll(ctx context.Context, jobs []flowJob) ([]*flowResul
 			}
 		}
 	}()
-	for st := range ready {
+	one := func(st staged) error {
+		defer os.RemoveAll(st.dir)
 		j := jobs[st.i]
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if errors.Is(st.err, errTooLarge) {
+			// A miss like a scan that failed, not a project to leave out.
+			st.err = s.store(j, flowMeta{Code: j.Code, Image: s.image, Date: today(), Status: flowTooLarge, Error: st.err.Error()}, "")
+			if out[st.i] = s.load(j); st.err == nil {
+				fmt.Fprintf(os.Stderr, "    %s: %s\n", j.Name, flowTooLarge)
+				return nil
+			}
 		}
 		if st.err != nil {
 			fmt.Fprintf(os.Stderr, "    %s: %v: %v\n", j.Name, errFetch, st.err)
-			os.RemoveAll(st.dir)
-			continue
+			return nil
 		}
-		err := s.scan(ctx, j, st.dir)
-		os.RemoveAll(st.dir)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", j.Name, err)
+		if err := s.scan(ctx, j, st.dir); err != nil {
+			return fmt.Errorf("%s: %w", j.Name, err)
 		}
-		if out[st.i] = s.load(j); out[st.i] == nil {
-			return nil, fmt.Errorf("%s: joern's report can't be read", j.Name)
+		r := s.load(j)
+		if r == nil {
+			return fmt.Errorf("%s: joern's report can't be read", j.Name)
 		}
-		r := out[st.i]
+		out[st.i] = r // no other scan has this index
 		fmt.Fprintf(os.Stderr, "    %s: %s, %.0f s, %d files, %d findings\n", j.Name, r.Status, r.Seconds, r.Files, len(r.Findings))
+		return nil
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	errs := make([]error, max(1, s.parallel))
+	var wg sync.WaitGroup
+	for w := range errs {
+		wg.Go(func() {
+			for st := range ready {
+				if errs[w] = ctx.Err(); errs[w] == nil {
+					errs[w] = one(st)
+				}
+				if errs[w] != nil {
+					cancel()
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	// The one that failed says more than the others, which it stopped.
+	for _, err := range errs {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 	}
 	for i, j := range jobs {
 		if out[i] = out[first[s.key(j)]]; out[i] != nil {
@@ -359,14 +336,10 @@ func (s *flowScanner) scan(ctx context.Context, j flowJob, dir string) error {
 	if m.Lines, err = countLines(tree.Files); err != nil {
 		return err
 	}
-	// Joern reads nothing from the mirror. Docker would make the directory there.
-	none := filepath.Join(dir, "mirror")
-	if err := os.MkdirAll(filepath.Join(none, s.spec.Name), 0o755); err != nil {
-		return err
-	}
-	run := s.run(ctx, s.spec, sandbox.RunConfig{
-		ScanID: fmt.Sprintf("bench-%d-%s", os.Getpid(), filepath.Base(dir)), ScanDir: dir, Image: s.image, Runtime: s.runtime, MirrorDir: none,
-	})
+	id := fmt.Sprintf("bench-%d-%s", os.Getpid(), filepath.Base(dir))
+	used := watch(ctx, sandbox.ContainerName(id, s.spec.Name))
+	run := s.run(ctx, s.spec, sandbox.RunConfig{ScanID: id, ScanDir: dir, Image: s.image, Runtime: s.runtime})
+	m.PeakMB, m.CPUSeconds = used()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -390,11 +363,40 @@ func (s *flowScanner) scan(ctx context.Context, j flowJob, dir string) error {
 		m.Error = msg[max(0, len(msg)-500):]
 		return s.store(j, m, "")
 	}
-	if m.Version, m.Notes, err = flowInfo(run.Sarif); err != nil {
+	var complete bool
+	if m.Version, m.Notes, err = flowInfo(run.Sarif); err == nil {
+		complete, err = acceptedByWorker(run.Sarif, src, tree.Files)
+	}
+	if err != nil {
+		// The worker would fail the tool for it, and show none of its findings.
 		m.Status, m.Error = flowFailed, fmt.Sprintf("unusable report: %.300s", err)
 		return s.store(j, m, "")
 	}
+	if !complete {
+		m.Status = flowIncomplete
+	}
 	return s.store(j, m, run.Sarif)
+}
+
+// acceptedByWorker reads a report as the worker does (orchestrator.flowCoverage),
+// against the code it is about, and says whether it covers all of it.
+func acceptedByWorker(file, src string, files map[string]string) (bool, error) {
+	doc, err := sarif.Load(file)
+	if err != nil {
+		return false, err
+	}
+	present := map[string]int{}
+	for rel := range files {
+		if l := sarif.FlowLanguageOf(rel); l != "" {
+			present[l]++
+		}
+	}
+	rep, err := sarif.ParseFlow(doc, func(rel string) bool { return files[rel] != "" }, present)
+	if err != nil {
+		return false, err
+	}
+	_, err = sarif.Parse(doc, toolJoern, sarif.Options{SourceRoot: src})
+	return !rep.Incomplete, err
 }
 
 func flowInfo(file string) (string, flowNotes, error) {
@@ -530,6 +532,9 @@ func summarize(name string, results []*flowResult) feasibility {
 		f.Scans++
 		f.Status[r.Status]++
 		f.Lines += r.Lines
+		if r.Status == flowTooLarge {
+			continue
+		}
 		f.Total += r.Seconds
 		secs = append(secs, r.Seconds)
 		if !r.report() {
@@ -542,11 +547,11 @@ func summarize(name string, results []*flowResult) feasibility {
 		if len(r.Notes.RulesIncomplete) > 0 {
 			f.Cut++
 		}
-		if r.Notes.CPUSeconds > 0 {
-			cpu = append(cpu, r.Notes.CPUSeconds)
+		if r.CPUSeconds > 0 {
+			cpu = append(cpu, r.CPUSeconds)
 		}
-		if r.Notes.PeakMB > 0 {
-			peaks = append(peaks, r.Notes.PeakMB)
+		if r.PeakMB > 0 {
+			peaks = append(peaks, r.PeakMB)
 		}
 		for _, x := range r.Findings {
 			f.Found++
@@ -572,15 +577,22 @@ func quantile(v []float64, q float64) float64 {
 
 func markdownFeasibility(fs []feasibility) string {
 	var b strings.Builder
-	b.WriteString("| Joern on | Versions scanned | Finished | Incomplete | Out of time | Out of memory | Failed | Files in the graph | Median | 90% within | Longest | Findings | High or above | per 10,000 lines |\n")
-	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
+	b.WriteString("| Joern on | Versions scanned | Finished | Incomplete | Out of time | Out of memory | Failed | Too large | Files in the graph | Median | 90% within | Longest | Memory, median | Findings | High or above | per 10,000 lines |\n")
+	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
 	for _, f := range fs {
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %s | %.0f s | %.0f s | %.0f s | %d | %d | %.1f |\n", f.Name, f.Scans,
-			f.Status[flowOK], f.Status[flowIncomplete], f.Status[flowTimeout], f.Status[flowMemory], f.Status[flowFailed],
-			show(pct(ratio(f.InGraph, f.Files))), f.Median, f.P90, f.Max, f.Found, f.High, 10_000*float64(f.Found)/float64(max(1, f.OKLines)))
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %s | %.0f s | %.0f s | %.0f s | %.1f GB | %d | %d | %.1f |\n", f.Name, f.Scans,
+			f.Status[flowOK], f.Status[flowIncomplete], f.Status[flowTimeout], f.Status[flowMemory], f.Status[flowFailed], f.Status[flowTooLarge],
+			show(pct(ratio(f.InGraph, f.Files))), f.Median, f.P90, f.Max, f.PeakMB/1024, f.Found, f.High, 10_000*float64(f.Found)/float64(max(1, f.OKLines)))
 	}
 	return b.String()
 }
+
+// flowSample is how many CVEs of each data set -flow-sample takes: all of them
+// have 621 versions, one or two days of scans on one machine. Which ones follows
+// from their ids alone (byHash), so nobody chose them, and it was fixed on
+// 2026-12-31, before there was a result with real rules. A larger sample holds
+// the smaller one.
+var flowSample = map[string]int{"cve-java": 20, "cve-python": 20, "fresh-java": 10, "fresh-python": 10}
 
 // byHash puts things in an order that has nothing to do with what they are, so
 // that the first ones are a fair sample and a run that is stopped has one.
