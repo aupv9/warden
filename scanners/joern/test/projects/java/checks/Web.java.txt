@@ -30,6 +30,12 @@ class Web {
     p = q;
     Runtime.getRuntime().exec(p); // flow: run
   }
+  void fallback(@RequestParam String p) throws Exception {
+    String q = p;
+    if (!p.matches("[a-z]+")) { p = "x"; }
+    Runtime.getRuntime().exec(p);
+    Runtime.getRuntime().exec(q); // flow: run
+  }
   void type(@RequestParam int n, @RequestParam java.util.UUID u) { s.fine("a" + n + u); }
   void otherWay(@RequestParam String p) throws Exception {
     String c = Math.random() > 1 ? Esc.escapeEverything(p) : p;

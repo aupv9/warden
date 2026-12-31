@@ -43,6 +43,25 @@ object Result {
     }
 }
 
+/** The files that took too long: the main process starts again without them. */
+object Slow {
+  val Exit = 42 // the JVM uses 1, 3 and 134
+  def path(result: Path): Path = result.resolveSibling(s"${result.getFileName}.slow")
+  def read(result: Path): List[String] = ujson.read(Files.readString(path(result))).arr.map(_.str).toList
+
+  /** Ends this process when a file takes longer than `limit`: one file can be written so that it takes hours. */
+  def watch(limit: Long, result: Path): Unit = {
+    val t = new Thread(() =>
+      while (true) {
+        Thread.sleep(500)
+        val slow = Watch.longerThan(limit)
+        if (slow.nonEmpty) { Files.writeString(path(result), ujson.write(slow)); Runtime.getRuntime.halt(Exit) }
+      }, "watch")
+    t.setDaemon(true)
+    t.start()
+  }
+}
+
 /** Worker LANGUAGE RULES SRC FILES RESULT MILLISECONDS: one language in a process of its own, so that whatever
   * the upload makes it do (run out of memory or stack, never end) costs that language only. FILES is a JSON list.
   * After every rule RESULT is written anew.
@@ -57,6 +76,8 @@ object Worker {
     System.setOut(nowhere)
     System.setErr(nowhere)
     var failure: Throwable = null
+    // A file may take a tenth of the language's time.
+    Slow.watch(math.max(java.lang.Long.getLong("warden.slowest", 20_000L), budget.toLong / 10) * 1_000_000, Path.of(result))
     val run: Runnable = () =>
       try work(language, Path.of(rules), Path.of(src), Path.of(files), Path.of(result), deadline, s => log.println(s))
       catch { case e: Throwable => failure = e }
@@ -65,13 +86,16 @@ object Worker {
     t.start()
     t.join()
     if (failure != null) {
-      // The class only: a message may quote the upload.
-      log.println(s"$language: ${failure.getClass.getName}")
+      log.println(s"$language: ${where(failure)}")
       Runtime.getRuntime.halt(1)
     }
     // Not exit: Joern leaves threads and hooks behind that may wait.
     Runtime.getRuntime.halt(0)
   }
+
+  /** What failed, without the message: that may quote the upload. */
+  private def where(e: Throwable) =
+    e.getClass.getName + e.getStackTrace.take(4).map(f => s" ${f.getClassName}:${f.getLineNumber}").mkString(" at", "", "")
 
   private def work(language: String, rules: Path, src: Path, files: Path, result: Path, deadline: Long, log: String => Unit): Unit = {
     val start = System.nanoTime
@@ -93,7 +117,7 @@ object Worker {
         try engine.run(rule, math.min(until, deadline))
         catch {
           case e: OutOfMemoryError => throw e
-          case e: Throwable => log(s"$language: ${rule.id}: ${e.getClass.getName}"); Outcome(Nil, false)
+          case e: Throwable => log(s"$language: ${rule.id}: ${where(e)}"); Outcome(Nil, false)
         }
       val flows = o.findings.map { f =>
         val s = f.steps.last

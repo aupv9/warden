@@ -5,6 +5,11 @@ class Web(val s: Service) {
   fun let(@RequestParam p: Foo) { p.let { Runtime.getRuntime().exec(it) } // flow: run
   }
 }
+fun urls(@RequestParam p: String, base: String) {
+  fetch("https://api.example/x?q=$p")
+  fetch("$base/x/${p.trim()}")
+  fetch("https://$p/x") // flow: fetch
+}
 fun early(call: Call, s: Service) {
   val id = call.parameters["id"] ?: return
   Runtime.getRuntime().exec(id) // flow: run

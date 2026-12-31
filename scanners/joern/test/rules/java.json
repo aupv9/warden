@@ -35,6 +35,13 @@
  ],
  "flows": [
   {
+   "name": "lookup",
+   "method": ".*\\.ext\\..*",
+   "flows": [
+    "0->-1"
+   ]
+  },
+  {
    "name": "copy",
    "flows": [
     "1->2"

@@ -20,9 +20,9 @@ object Upload {
   // them would take the analysis of everything else with them.
   val MaxFileBytes = 1_000_000L
 
-  // The parsers look ahead at every open bracket, some with exponential effort, and recurse into each of them. Real
-  // code stays below 50.
-  val MaxDepth = 200
+  // Parsers and type solvers recurse into nested code and walk back up from every node. Lexer.depth of real code
+  // stays below a few hundred.
+  val MaxDepth = 1000
 
   /** Lists the regular files under root by language, without following symbolic links. The second value says whether
     * everything could be read: a directory that can't be listed may hide any file.

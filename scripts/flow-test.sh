@@ -7,12 +7,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cp="$("$ROOT/scripts/flow-build.sh")"
-run() { java "-Xmx${FLOW_HEAP:-2g}" -Xss64m -cp "$cp" "$@" 2> >(grep -v '^Picked up ' >&2); }
+run() { LC_ALL=C.UTF-8 java "-Xmx${FLOW_HEAP:-2g}" -Xss64m -cp "$cp" "$@" 2> >(grep -v '^Picked up ' >&2); }
 status=0
 if [ "${1:-}" = engine ]; then
   for l in java kotlin python; do
     run warden.flow.RuleTest "$ROOT/scanners/joern/test/rules" "$ROOT/scanners/joern/test/projects" "$l" || status=1
   done
+  run warden.flow.EngineTest "$ROOT/scanners/joern/test/rules" || status=1
   exit "$status"
 fi
 langs=("$@"); [ $# -gt 0 ] || langs=(java kotlin python)

@@ -8,7 +8,7 @@ package warden.flow
 
 import io.joern.dataflowengineoss.queryengine.*
 import io.joern.dataflowengineoss.queryengine.Engine.*
-import io.joern.dataflowengineoss.semanticsloader.Semantics
+import io.joern.dataflowengineoss.semanticsloader.{FlowPath, ParameterNode, Semantics}
 import io.shiftleft.codepropertygraph.generated.nodes.*
 import io.shiftleft.semanticcpg.language.*
 
@@ -121,7 +121,7 @@ class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
       def whole = ReachableByResult(task.taskStack, path)
       def outArg = Vector(ReachableByResult(task.taskStack,
         PathElement(node, task.callSiteStack, isOutputArg = true) +: path.tail, partial = true))
-      def parents = shortestResults(expandIn(node, path, task.callSiteStack).flatMap { p =>
+      def parents = shortestResults(expandIn(node, path, task.callSiteStack).filter(p => reachesResult(p.node, node)).flatMap { p =>
         known.get(p.node.asInstanceOf[CfgNode]) match {
           case Some(rs) => rs.map { r =>
               val stop = r.path.indexWhere(x => x.node == p.node && x.callSiteStack == p.callSiteStack)
@@ -143,6 +143,21 @@ class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
       }
       known.updateWith(node)(old => Some(old.getOrElse(Vector()) ++ rs))
       rs
+    }
+
+    /** Whether a call's result holds what its argument holds. Joern asks only whether the argument is used at all, and
+      * every argument is: it keeps its own value.
+      */
+    private def reachesResult(from: AstNode, to: CfgNode): Boolean = (from, to) match {
+      case (a: Expression, c: Call) if a.inCall.exists(_ == c) =>
+        val known = semanticsForCall(c)
+        known.isEmpty || known.exists(_.mappings.exists {
+          case FlowPath.PassThroughMapping => a.argumentIndex != 0
+          case FlowPath.FlowMapping(x: ParameterNode, y: ParameterNode) => y.index == -1 && y.name.isEmpty &&
+              (if (a.argumentName.isDefined && x.name.isDefined) x.name == a.argumentName else x.index == a.argumentIndex)
+          case _ => false
+        })
+      case _ => true
     }
 
     private def cameFrom(call: Call, path: Vector[PathElement]): Boolean = path.lift(1).map(_.node) match {

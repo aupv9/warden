@@ -132,18 +132,46 @@ class Lexer(text: String, language: String) {
     stop
   }
 
-  /** How deep brackets are nested. */
+  private val operators = "+-*/%&|^!~?:=<>.".toSet
+  private val words = Set("not", "and", "or", "in", "is", "await", "lambda", "if", "elif", "else", "instanceof", "as")
+
+  /** About how deep the syntax tree gets: open brackets, and the operators, calls and else-ifs that are chained in the
+    * statements around each. `a + b + c` is a tree of depth 2, like `((a))`; a tree's cost can be the square of that.
+    */
   def depth: Int = {
-    var depth, most, i = 0
+    // Of every open bracket: how much is chained in the current statement inside it.
+    var chained = new Array[Int](64)
+    var open, sum, most, i = 0
+    var last = ' ' // the last character that isn't a space or a comment
+    def add(n: Int): Unit = { chained(open) += n; sum += n; if (sum > most) most = sum }
+    def reset(): Unit = { sum -= chained(open); chained(open) = 0 }
+    def next(from: Int): Int = { var j = from; while (j < text.length && text(j).isWhitespace) j += 1; j }
+    /** Whether the statement goes on at j, after a line end or a closing brace. */
+    def goesOn(j: Int) = j < text.length && ("+-*/%&|^?:=<>.,)]".indexOf(text(j)) >= 0 || text.startsWith("else", j) || text.startsWith("elif", j))
     while (i < text.length) {
+      val c = text(i)
       val k = skip(i)
-      if (k > i) i = k
+      if (k > i) { if (c == '"' || c == '\'') last = c; i = k }
       else {
-        text(i) match {
-          case '(' | '[' | '{' => depth += 1; most = math.max(most, depth)
-          case ')' | ']' | '}' => depth = math.max(0, depth - 1)
-          case _ =>
+        if (c == '(' || c == '[' || c == '{') {
+          add(1)
+          open += 1
+          if (open == chained.length) chained = java.util.Arrays.copyOf(chained, open * 2)
+          chained(open) = 0
+        } else if (c == ')' || c == ']' || c == '}') {
+          if (open > 0) { reset(); open -= 1 }
+          if (c == '}' && !goesOn(next(i + 1))) reset()
+        } else if (c == ';') { if (!goesOn(next(i + 1))) reset() }
+        else if (c == ',') reset()
+        else if (c == '\n' && language != "java" && (!python || open == 0)) {
+          if (last != '\\' && !operators(last) && !goesOn(next(i + 1))) reset()
+        } else if (operators(c)) add(1)
+        else if (Character.isJavaIdentifierStart(c)) {
+          val s = i
+          while (i + 1 < text.length && Character.isJavaIdentifierPart(text(i + 1))) i += 1
+          if (i - s < 10 && words(text.substring(s, i + 1))) add(1)
         }
+        if (!c.isWhitespace) last = c
         i += 1
       }
     }

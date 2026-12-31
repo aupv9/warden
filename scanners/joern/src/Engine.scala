@@ -25,7 +25,7 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
   private val calls: Vector[Call] = cpg.call.toVector
   private lazy val byName: Map[String, Vector[Call]] = calls.groupBy(_.name)
   private lazy val typeDecls: Map[String, TypeDecl] = cpg.typeDecl.map(t => t.fullName -> t).toMap
-  private val checks = new Checks(cpg, spec.exits)
+  private val checks = new Checks(cpg, spec.language, spec.exits)
   private val filled = mutable.HashMap[String, Pat]()
 
   // The conditions, one matcher at a time
@@ -34,7 +34,7 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
     // The name decides most often, and there are far fewer names than calls.
     val named = if (m.name.isEmpty) calls else byName.iterator.filter((n, _) => m.name(n)).flatMap(_._2).toVector
     named.filter(c =>
-      m.method(c.methodFullName) && m.code(c.code) && m.typeName(receiverType(c)) &&
+      m.method(c.methodFullName) && m.code(c.code) && m.typeName(receiverType(c)) && inClass(m, c) &&
         m.where.forall((a, p) => c.argument.exists(x => isArg(x, a) && p.matches(x.code))) &&
         !m.notWhere.exists((a, p) => c.argument.exists(x => isArg(x, a) && p.matches(x.code))))
   }
@@ -106,8 +106,10 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
         m.code(if (python) texts.parameter(p) else p.code)
     ).toVector
 
+  private def inClass(m: Matcher, c: Call) = m.base.isEmpty || m.base.any(classOf(c.method).toList.flatMap(bases))
+
   private def fields(m: Matcher): Vector[Call] =
-    byName.getOrElse(Operators.fieldAccess, Vector()).filter(c =>
+    byName.getOrElse(Operators.fieldAccess, Vector()).filter(c => inClass(m, c) &&
       m.code(c.code) && m.name(c.argument.collectFirst { case f: FieldIdentifier => f.canonicalName }.getOrElse("")) &&
         m.typeName(c.argument.collectFirst { case i: Identifier => i.typeFullName; case x: Call => x.typeFullName }.getOrElse("")))
 
@@ -119,11 +121,10 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
 
   /** Whether a call with a source text that `p` matches is in the same class as the node (Python: the same file). */
   private def beside(n: CfgNode, p: Pat): Boolean = {
-    val key = (p, if (python) n.file.name.nextOption().getOrElse("") else classOf(n.method).map(_.id).getOrElse(-1L))
-    besides.getOrElseUpdate(key, calls.exists(c => p.matches(c.code) &&
-      (if (python) c.file.name.nextOption().getOrElse("") else classOf(c.method).map(_.id).getOrElse(-1L)) == key._2))
+    def around(x: CfgNode): Any = if (python) x.file.name.nextOption() else classOf(x.method).map(_.id)
+    besides.getOrElseUpdate(p, calls.filter(c => p.matches(c.code)).map(around).toSet)(around(n))
   }
-  private val besides = mutable.HashMap[(Pat, Any), Boolean]()
+  private val besides = mutable.HashMap[Pat, Set[Any]]()
 
   /** The dangerous arguments, each with its call. */
   private def sinks(m: Matcher): Vector[(CfgNode, Option[Call])] =
@@ -166,9 +167,12 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
     clean ++= spec.sanitizers.flatMap(matching).map(_.id)
     clean ++= noResult(spec.flows).map(_.id)
     for (t <- spec.safeTypes) {
-      clean ++= cpg.identifier.filter(n => t.matches(n.typeFullName)).id
       clean ++= cpg.parameter.filter(n => t.matches(n.typeFullName)).id
-      clean ++= calls.filter(n => t.matches(n.typeFullName)).map(_.id)
+      // Python's variables have no type, and Joern guesses: one `x = 0` makes an int of every x in the function.
+      if (!python) {
+        clean ++= cpg.identifier.filter(n => t.matches(n.typeFullName)).id
+        clean ++= calls.filter(n => t.matches(n.typeFullName)).map(_.id)
+      }
     }
     clean ++= checks.clean(guardsOf(spec.guards))
     (startingPoints(spec.sources), clean)
@@ -218,10 +222,11 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
     Option.when(step(end.getOrElse(sink)).isDefined && short.nonEmpty)(Finding(rule, short, end.map(_.name).getOrElse("")))
   }
 
+  private val shift = Frontends.shift(spec.language)
   private def step(n: AstNode): Option[Step] = n match {
     case c: CfgNode =>
       for (f <- c.file.name.nextOption() if f != "<unknown>" && f != "<empty>"; l <- c.lineNumber if l > 0)
-        yield Step(f, l, c.columnNumber.filter(_ > 0).getOrElse(0))
+        yield Step(f, l, c.columnNumber.map(_ + shift).filter(_ > 0).getOrElse(0))
     case _ => None
   }
 }

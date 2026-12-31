@@ -39,6 +39,26 @@
      ]
     }
    ]
+  },
+  {
+   "id": "fetch",
+   "message": "Test rule fetch.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "fetch",
+     "args": [
+      1
+     ]
+    }
+   ],
+   "safe_prefix": "(https?://[^/{}]+|\\{\\})/.*"
   }
  ]
 }

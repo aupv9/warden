@@ -1,0 +1,36 @@
+from flask import request
+from typing import Annotated
+from http.server import BaseHTTPRequestHandler
+import os
+from .repo import Repo
+bp = object()
+
+def keywords(conn):
+    conn.execute(sql="select " + request.args["x"], other=1)  # flow: sql
+    x = conn.execute("select 1", request.args["x"])
+    os.system(x)
+
+@bp.route("/<a>")
+def injected(a, repo: Annotated[Repo, Depends(make)], other: Repo | None):
+    repo.find(a)
+
+@bp.route("/<n>")
+def number(n: int, x):
+    y = 0 if x else request.args["y"]
+    os.system(n)
+    os.system(y)  # flow: run
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        os.system(self.path)  # flow: run
+
+def view_name(request):
+    os.system(request.GET.get("q"))  # flow: run
+
+class Page:
+    def get(self, key):
+        return 1
+
+class Other:
+    def do_GET(self):
+        os.system(self.path)

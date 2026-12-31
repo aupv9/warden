@@ -3,7 +3,9 @@ package warden.flow
 import io.joern.x2cpg.ValidationMode
 import io.joern.x2cpg.passes.frontend.{MetaDataPass, TypeNodePass}
 import io.joern.x2cpg.report.{Category, ScanReport}
-import io.shiftleft.codepropertygraph.generated.{Cpg, Languages}
+import io.shiftleft.codepropertygraph.generated.nodes.Unknown
+import io.shiftleft.codepropertygraph.generated.{Cpg, Languages, NodeTypes}
+import io.shiftleft.semanticcpg.language.*
 import io.shiftleft.utils.IOUtils
 
 import java.nio.file.Path
@@ -87,7 +89,7 @@ object KotlinFrontend extends Frontend {
   }
 
   override protected def overlays(cpg: Cpg): Unit = KotlinFixes.overlays(cpg)
-  override protected def refine(cpg: Cpg): Unit = Kotlin2Cpg.postProcessingPass(cpg)
+  override protected def refine(cpg: Cpg, texts: SourceText): Unit = Kotlin2Cpg.postProcessingPass(cpg)
 
   protected def survives(root: Path, file: String): Boolean = {
     val env = environment(root, List(file), new ScanReport)
@@ -102,9 +104,21 @@ object KotlinFrontend extends Frontend {
 object PythonFrontend extends Frontend {
   import io.joern.pysrc2cpg.{CodeToCpg, EdgeBuilder, LineAndColumn, NodeBuilder, Py2Cpg}
   import io.joern.x2cpg.frontendspecific.pysrc2cpg.*
-  import io.joern.x2cpg.passes.callgraph.NaiveCallLinker
   val language = "python"
   val extension = ".py"
+
+  // Two things that Joern's parser can't read, and what it can: a form feed at the start of a line cost the whole
+  // file, and an except with several exceptions and no parentheses (Python 3.14) everything after it. Line numbers stay.
+  private val formFeed = "(?m)^\\f+".r
+  private val bareExcept = "(?m)^([ \\t]*+except[ \\t]++)([\\w.]++(?:[ \\t]*+,[ \\t]*+[\\w.]++)++)([ \\t]*+:)".r
+  private def read(root: Path, file: String): String =
+    bareExcept.replaceAllIn(formFeed.replaceAllIn(IOUtils.readEntireFile(root.resolve(file)), ""), "$1($2)$3")
+
+  /** Statements that the parser gave up on; what follows them can be missing, too. */
+  override protected def broken(cpg: Cpg): Iterator[String] =
+    cpg.graph.nodes(NodeTypes.UNKNOWN).collect {
+      case u: Unknown if u.parserTypeName.endsWith("ErrorStatement") => u.file.name.nextOption()
+    }.flatten
 
   protected def build(root: Path, files: List[String], report: ScanReport): Cpg = {
     val cpg = Cpg.empty
@@ -116,25 +130,31 @@ object PythonFrontend extends Frontend {
     val any = nodes.typeDeclNode(Constants.ANY, Constants.ANY, "N/A", Nil, LineAndColumn(1, 1, 1, 1, 1, 1))
     new EdgeBuilder(diff).astEdge(any, global, 0)
     flatgraph.DiffGraphApplier.applyDiff(cpg.graph, diff)
-    val inputs = files.map(f => () => Py2Cpg.InputPair(IOUtils.readEntireFile(root.resolve(f)), f))
-    new CodeToCpg(cpg, inputs, ValidationMode.Disabled, false, report).createAndApply()
+    val inputs = files.map(f => (() => Py2Cpg.InputPair(read(root, f), f)): Py2Cpg.InputProvider)
+    val names = java.util.IdentityHashMap[Py2Cpg.InputProvider, String]
+    for ((i, f) <- inputs.zip(files)) names.put(i, f)
+    new CodeToCpg(cpg, inputs, ValidationMode.Disabled, false, report) {
+      override def runOnPart(d: DiffGraphBuilder, input: Py2Cpg.InputProvider): Unit =
+        guarded(names.get(input), report)(super.runOnPart(d, input))
+    }.createAndApply()
     cpg
   }
 
-  override protected def refine(cpg: Cpg): Unit = {
+  override protected def refine(cpg: Cpg, texts: SourceText): Unit = {
     new ImportsPass(cpg).createAndApply()
     new PythonImports(cpg).createAndApply()
+    new PythonParamTypes(cpg, texts.parameter).createAndApply()
     new PythonImportResolverPass(cpg).createAndApply()
     new PythonInheritanceNamePass(cpg).createAndApply()
     new DynamicTypeHintFullNamePass(cpg).createAndApply()
     new PythonTypeRecoveryPassGenerator(cpg).generate().foreach(_.createAndApply())
     new PythonTypeHintCallLinker(cpg).createAndApply()
-    new NaiveCallLinker(cpg).createAndApply()
+    new PythonNames(cpg).createAndApply()
     new PythonCalls(cpg).createAndApply()
   }
 
   protected def survives(root: Path, file: String): Boolean = {
-    new io.joern.pythonparser.PyParser().parse(IOUtils.readEntireFile(root.resolve(file)))
+    new io.joern.pythonparser.PyParser().parse(read(root, file))
     true
   }
 }

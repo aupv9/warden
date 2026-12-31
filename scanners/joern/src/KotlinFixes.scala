@@ -12,7 +12,7 @@ import io.shiftleft.semanticcpg.layers.LayerCreatorContext
   * doesn't get from x into the lambda. Runs before the overlays, which make the parameters' OUT nodes. */
 class ImplicitLambdaParameter(cpg: Cpg) extends CpgPass(cpg) {
   override def run(b: DiffGraphBuilder): Unit = {
-    cpg.method.filter(m => m.name.startsWith("<lambda>") && m.parameter.isEmpty).foreach { m =>
+    cpg.method.filter(m => m.name != null && m.name.startsWith("<lambda>") && m.parameter.isEmpty).foreach { m =>
       val uses = m.ast.isIdentifier.nameExact("it").filter(i => i._refOut.isEmpty).l
       if (uses.nonEmpty) {
         val p = NewMethodParameterIn().name("it").code("it").index(1).order(1).isVariadic(false)
