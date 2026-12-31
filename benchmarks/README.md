@@ -24,10 +24,11 @@ Two more modes measure the same rules and command on real code ([below](#real-cv
 nightly, not on pull requests:
 
 ```sh
-scripts/bench.sh cve                                        # both CVE data sets, about 10 minutes
+scripts/bench.sh cve                                        # all four CVE sets, about 15 minutes
 scripts/bench.sh cve -corpus cve-java -cve CVE-2018-17297   # some CVEs; no thresholds
 scripts/bench.sh cve -corpus cve-java -whole-projects       # also every file of each project: hours
-scripts/bench.sh realworld                                  # the projects with labelled findings
+scripts/bench.sh realworld -parallel 2                      # the projects with labelled findings, 1.5 hours or more
+scripts/bench.sh fresh                                      # pick the CVEs of cve-fresh.json again (no scan)
 ```
 
 After a rule change that moves the results, run `-update` and commit the diff of `thresholds.json`:
@@ -160,14 +161,15 @@ Opengrep reported no timeouts or errors.
 ## Real CVEs
 
 `scripts/bench.sh cve` scans code that had a published vulnerability and asks whether a finding of the
-right class is at the function that the fix changed. The data sets are other people's:
+right class is at the function that the fix changed. Two data sets are other people's; the other two are
+Warden's own ([below](#cves-that-nobody-has-worked-on)):
 
 | Set | Data set | CVEs | Used by | Licence |
 |---|---|--:|---|---|
 | `cve-java` | [CWE-Bench-Java](https://github.com/iris-sast/cwe-bench-java) | 120 | [IRIS](https://arxiv.org/html/2405.17238v3) | MIT |
 | `cve-python` | [PySASTBench](https://github.com/Victor725/PySASTBench) | 108 | [PyFlow](https://arxiv.org/html/2608.07026) | none in the repository; its archive on Zenodo is CC BY 4.0 |
 
-Nothing of them is in this repository. `scripts/bench.sh` fetches them at the commits in
+Nothing of these two is in this repository. `scripts/bench.sh` fetches them at the commits in
 [`cve.json`](cve.json), and the tool then takes the labelled files of each project out of git, at the
 vulnerable and the fixed commit. All of it is untrusted: there is no checkout, links and submodules
 stay behind, sizes and paths are checked, and nothing is built or run.
@@ -245,12 +247,36 @@ Opengrep reported: cve-python: Shorter analysis ×2. **Some findings were lost t
 | cve-python | 94 | 20 | 13 | 2 | 19 | 19 | 3 | 65% | 81% |
 | cve-python | 502 | 10 | 7 | 0 | 8 | 7 | 5 | 70% | 58% |
 | cve-python | all | 108 | 53 | 15 | 63 | 100 | 22 | 49% | 71% |
+| fresh-java | 22 | 11 | 0 | 0 | 1 | 11 | 1 | 0% | 0% |
+| fresh-java | 77 | 1 | 0 | 0 | 0 | 1 | 0 | 0% | - |
+| fresh-java | 78 | 2 | 0 | 0 | 1 | 2 | 0 | 0% | - |
+| fresh-java | 79 | 14 | 0 | 0 | 0 | 14 | 0 | 0% | - |
+| fresh-java | 89 | 9 | 1 | 1 | 2 | 9 | 0 | 11% | 100% |
+| fresh-java | 94 | 3 | 0 | 0 | 0 | 3 | 0 | 0% | - |
+| fresh-java | 502 | 9 | 5 | 0 | 6 | 9 | 3 | 56% | 62% |
+| fresh-java | 611 | 8 | 3 | 3 | 3 | 8 | 2 | 38% | 60% |
+| fresh-java | 918 | 3 | 0 | 0 | 0 | 3 | 0 | 0% | - |
+| fresh-java | all | 60 | 9 | 4 | 13 | 60 | 6 | 15% | 60% |
+| fresh-python | 22 | 20 | 0 | 0 | 3 | 20 | 0 | 0% | - |
+| fresh-python | 77 | 2 | 1 | 0 | 2 | 2 | 1 | 50% | 50% |
+| fresh-python | 78 | 4 | 0 | 0 | 0 | 4 | 0 | 0% | - |
+| fresh-python | 79 | 8 | 0 | 0 | 0 | 8 | 0 | 0% | - |
+| fresh-python | 89 | 4 | 2 | 1 | 2 | 4 | 0 | 50% | 100% |
+| fresh-python | 94 | 4 | 1 | 0 | 1 | 4 | 1 | 25% | 50% |
+| fresh-python | 502 | 7 | 3 | 0 | 3 | 7 | 2 | 43% | 60% |
+| fresh-python | 918 | 10 | 0 | 0 | 2 | 10 | 0 | 0% | - |
+| fresh-python | 1336 | 1 | 0 | 0 | 1 | 1 | 0 | 0% | - |
+| fresh-python | all | 60 | 7 | 1 | 14 | 60 | 4 | 12% | 64% |
 
 cve-java: 120 CVEs, 7 left out (the data set labels no function: 5; the vulnerable version has none of the labelled files: 2). 6 of the scored ones have no fixed version.
 In 3 the vulnerable version has none of the labelled functions, so no finding can count.
 
 cve-python: 108 CVEs, 0 left out. 8 of the scored ones have no fixed version.
 6 have a label that names no function as written; it was matched by its last part, and 2 of them were found.
+
+fresh-java: 60 CVEs, 0 left out. 0 of the scored ones have no fixed version.
+
+fresh-python: 60 CVEs, 0 left out. 0 of the scored ones have no fixed version.
 
 | Why a CVE is missed | cve-java | cve-python |
 |---|--:|--:|
@@ -265,6 +291,80 @@ cve-python: 108 CVEs, 0 left out. 8 of the scored ones have no fixed version.
 | `label`: the labelled functions are missing in the vulnerable version or have nothing to do with the flaw | 6 | 0 |
 | not read yet | 0 | 0 |
 <!-- cve-results:end -->
+
+### CVEs that nobody has worked on
+
+The misses in the two sets above were read, and they decided what was built next, so their numbers no longer
+say how the rules do on unseen code. `fresh-java` and `fresh-python` are for that. **Whoever writes rules
+must not open [`cve-fresh.json`](cve-fresh.json), the code behind it or a list of what is missed in it.** Once somebody has,
+the set is spent, and a new one is needed (another seed, later advisories).
+
+The selection was fixed, and committed, before any of it was scanned. `scripts/bench.sh fresh` applies it:
+
+1. All advisories of [OSV](https://osv.dev)'s Maven and PyPI dumps (CC BY 4.0) that aren't withdrawn and name exactly
+   one CVE; the advisories of one CVE are read as one.
+2. First published from 2024-01-01 to 2026-12-30.
+3. A CWE that the tool scores: 22, 77, 78, 79, 89, 94, 502, 611, 918 or 1336. With several, the first one
+   listed is the CVE's.
+4. Exactly one commit on github.com among the references, by its full id. With several it isn't clear which one is
+   the fix, or which branch it is for.
+5. Not a CVE of `cve-java` or `cve-python`, and not a repository of theirs or in
+   [`cve-fresh-exclude.json`](cve-fresh-exclude.json): the projects that rules were written against, and those read
+   afterwards. Repositories compare by name without the owner, so that a fork or a moved one is excluded too.
+6. The rest is put in the order of SHA-256("warden-fresh-1 " + CVE id), and taken from the top until there
+   are 60 per language. A CVE is passed over when
+   - its repository, by name, is already in the set (Java is picked first);
+   - the commit can't be fetched in three tries;
+   - the commit is a merge, or has no parent;
+   - it changes no source file of the language outside tests, vendored and generated code (the
+     `code_context` that Warden gives an issue), or more than 10;
+   - no function that the parent has is changed.
+
+The labels are mechanical too: the vulnerable version is the commit's parent, the fixed version the commit, and
+the labels are the functions of the parent whose lines differ from, or are missing in, the fix. Lines
+are compared without indentation, and blank lines and lines with only a comment don't count. A line belongs to the innermost function
+around it; imports, fields, decorators and annotations above a method belong to none. No one looks at a CVE
+to put it in or leave it out, and a CVE isn't replaced because of what a scan says.
+
+What the rules left, from the dumps of 2026-12-31 (their SHA-256 is in the list):
+
+| | Java | Python |
+|---|--:|--:|
+| CVEs with an advisory that isn't withdrawn and names only this CVE | 7237 | 6990 |
+| first published from 2024-01-01 to 2026-12-30 | 2423 | 4234 |
+| with a CWE that the tool scores | 734 | 1473 |
+| with exactly one commit on github.com, by its full id | 262 | 756 |
+| not known from the older sets or the excluded repositories | 236 | 631 |
+| looked at, in random order, until the set was full | 135 | 113 |
+| passed over: the repository is already in the set | 38 | 24 |
+| passed over: the commit can't be fetched | 0 | 2 |
+| passed over: a merge, or no parent | 10 | 3 |
+| passed over: no such source file changed | 14 | 6 |
+| passed over: more than 10 changed | 7 | 10 |
+| passed over: no function of the parent changed | 6 | 8 |
+| **in the set** | **60** | **60** |
+
+The results stand in the table above. How to read them:
+
+- 60 CVEs per language are few. A recall of 15% has a 95% interval of about 8 to 26%, and a class with a handful of CVEs says
+  nothing. Compare two versions of the rules by the CVEs that changed, not by the percentages.
+- Both sets are scored like the older one of their language: in Java any step of a flow counts, in Python only the line of the finding.
+- The labels hold up against labels made with care. On 87 fix commits of `cve-java` the same method gives 280
+  functions, 225 of them also labelled there, with an overlap in 85 of the 87 CVEs. Scored with its labels
+  instead of the data sets' own, the same scan finds 8 instead of 10 of 85 CVEs of `cve-java`, and 18 of 33 of `cve-python`
+  either way (the CVEs with one usable fix commit).
+- So the lower recall in Python than in `cve-python` comes mostly from which CVEs are in the set, not from the
+  labels. Why these are harder wasn't looked into, on purpose.
+- A fix often changes more than the flaw: a new parameter, a caller, a cleanup. A finding of the right class in such a function counts as found.
+  The other way round, a flaw in a function that the fix doesn't touch, in a template or in a decorator can't be found here.
+- The fixed version counts as safe although the commit may not fix all of it, or leaves a call that is
+  still risky by itself. That lowers the precision.
+- The CWE is the advisory's, and advisories are sometimes wrong.
+- CVEs with several commits, a merge commit or only a pull request are missing, and so are the projects that
+  fix in silence.
+- Nobody checked whether a pattern rule could find a CVE at all; some may be a missing permission or a design flaw.
+- "Unseen" means by the people and agents who work on the rules. A language model that helps to write them may
+  know some of the CVEs from its training.
 
 ## Findings in mature projects
 

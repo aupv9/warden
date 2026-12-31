@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 type realOptions struct {
 	mode, root, only, cves, reportDir string
 	update, whole                     bool
+	parallel                          int
 }
 
 // runReal is -mode cve and -mode realworld: real code instead of benchmark
@@ -51,7 +53,7 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 			return false, err
 		}
 		for _, n := range names {
-			rep.Corpora[n] = sets[n].Commit
+			rep.Corpora[n] = cmp.Or(sets[n].Commit, sets[n].File)
 		}
 		misses, err := loadMisses(o.root)
 		if err != nil {
@@ -59,7 +61,7 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 		}
 		detail, table = scores, markdownCVE(scores)+markdownMisses(scores, misses)
 	default:
-		score, b, sc, err := runRealworld(ctx, s, o.root, names)
+		score, b, sc, err := runRealworld(ctx, s, o.root, names, o.parallel)
 		if err != nil {
 			return false, err
 		}

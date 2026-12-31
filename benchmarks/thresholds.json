@@ -43,6 +43,34 @@
       }
     }
   },
+  "fresh-java": {
+    "min_recall_pct": 12,
+    "max_fpr_pct": 13,
+    "classes": {
+      "pathtraver": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 15
+      },
+      "xss": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      }
+    }
+  },
+  "fresh-python": {
+    "min_recall_pct": 8,
+    "max_fpr_pct": 10,
+    "classes": {
+      "pathtraver": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      },
+      "ssrf": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 5
+      }
+    }
+  },
   "owasp-java": {
     "min_recall_pct": 88,
     "max_fpr_pct": 26,

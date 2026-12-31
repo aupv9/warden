@@ -7,6 +7,8 @@
 #   scripts/bench.sh cve [flags]              real CVEs, benchmarks/cve.json
 #   scripts/bench.sh realworld [flags]        read findings in mature projects,
 #                                             benchmarks/realworld/labels-*.json
+#   scripts/bench.sh fresh                    pick benchmarks/cve-fresh.json again from
+#                                             OSV's dumps (OSV=DIR: dumps you have)
 #   scripts/bench.sh fetch                    only fill .cache/bench/corpora
 #
 # MIRROR=DIR measures the rules of that mirror instead of syncing them into
@@ -19,6 +21,7 @@ CORPORA="$ROOT/benchmarks/corpora.json"
 MODE=cases
 case "${1:-}" in
   cve) MODE=cve CORPORA="$ROOT/benchmarks/cve.json"; shift ;;
+  fresh) MODE=cve-select CORPORA="$ROOT/benchmarks/cve.json"; shift ;;
   realworld) MODE=realworld CORPORA=; shift ;;
 esac
 CACHE="$ROOT/.cache/bench"
@@ -52,8 +55,20 @@ fetch() { # name repo commit
   [[ "$name" =~ ^[a-z0-9-]+$ && "$commit" =~ ^[0-9a-f]{40}$ ]] ||
     { echo "ERROR: $CORPORA: $name needs a full commit id" >&2; exit 1; }
   fetch "$name" "$repo" "$commit"
-done < <(jq -er 'to_entries[] | [.key, .value.repo, .value.commit] | @tsv' "$CORPORA")
+done < <(jq -er 'to_entries[] | select(.value.repo) | [.key, .value.repo, .value.commit] | @tsv' "$CORPORA")
 [ "${1:-}" != fetch ] || exit 0
+
+if [ "$MODE" = cve-select ]; then
+  if [ -z "${OSV:-}" ]; then
+    OSV="$CACHE/osv"
+    mkdir -p "$OSV"
+    for eco in Maven PyPI; do
+      curl -fsS --proto '=https' --max-time 900 --max-filesize 1000000000 -o "$OSV/$eco.zip" \
+        "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip"
+    done
+  fi
+  exec go -C "$ROOT/backend" run ./cmd/warden-bench -mode "$MODE" -root "$ROOT" -osv "$(cd "$OSV" && pwd)" "$@"
+fi
 
 if [ -z "${MIRROR:-}" ]; then
   MIRROR="$CACHE/mirror"
