@@ -12,7 +12,7 @@ All notable changes to Warden are listed here. The format follows
   running applications your projects register as targets, with ZAP 2.17.1, Nuclei v3.11.1 and its
   own scenario runner. Profiles `passive`, `api` (OpenAPI, Swagger, GraphQL), `full` and `scenario`.
   Active profiles need proof of control of the host and an approval, by a security lead who didn't ask
-  for it, of exactly the target's current version. See README "Dynamic scans (DAST)".
+  for it, of exactly the target's current version, a new secret of a credential included. See README "Dynamic scans (DAST)".
 - An egress proxy per dynamic scan (`warden-egress`) is all its scanners can reach. It holds every
   request to the approved origin, paths, methods, addresses and limits, signs in, and keeps
   credentials and sessions from the scanners. It ends by itself when its worker is gone.
@@ -22,7 +22,7 @@ All notable changes to Warden are listed here. The format follows
 - Target credentials (login with TOTP, bearer, header, cookie, Basic, OAuth client credentials), sealed with
   `secrets.key` and re-encrypted by `warden-admin secrets rotate`.
 - Schedules, "Retest" on dynamic issues, and strict auto-fix: only a complete, signed-in scan in which
-  the same rule ran and the same endpoint answered closes an issue.
+  the same rule ran and the same endpoint answered to the same parameter closes an issue.
 - `warden dast` for CI, and the API token scope `dast:run`. The gate of a dynamic scan has a `problem`
   (`truncated`, `auth`, `coverage`, `inconclusive`, `tools`) and never passes with one.
 - Kill switch: pause an org's dynamic scans in the web UI, or `warden-admin dast pause --all | --org`.

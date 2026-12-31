@@ -752,8 +752,9 @@ API description and business scenarios. Four checks stand between a target and a
 2. **Approval of exactly this version.** Everything but a passive scan needs a security lead to
    approve the target's current version: scope, methods, limits, environment, API description
    and who it signs in as. Nobody decides their own request, and an approval lasts at most 180
-   days. Any change makes a new version, which voids the approval and stops a running scan; only
-   replacing a credential's secret doesn't. A scenario's text is approved separately, by a
+   days. Any change makes a new version, which voids the approval and stops a running scan. That
+   includes a credential's new secret: Warden can't tell whose it is. A request names the version
+   that was read, so nobody approves a later one by mistake. A scenario's text is approved separately, by a
    security lead who didn't write it.
 3. **Environment.** `production` targets also need a time window for active scans, and never run
    business scenarios, whoever approves.
@@ -806,6 +807,11 @@ check**: a path that answers one way when signed in and another way when not. Th
 again when a session ends; a scan that loses its sign-in for good is cut short and closes nothing.
 
 - Use accounts made for scanning, with passwords of at least 8 characters.
+- A user name or client id isn't treated as a secret: people who may manage the target or approve
+  see it, unless it looks like a key. Changing a password voids the approval, so plan rotations
+  with the approver; passive scans go on.
+- A sign-in, token or CSRF path can't be under an excluded path. The methods and included paths
+  don't apply to signing in.
 - Exclude the logout path. Warden signs in again after a logout, but not without limit.
 - Login pages that need a browser (JavaScript, WebAuthn, a CAPTCHA) aren't supported; use a
   token instead.
@@ -815,7 +821,8 @@ again when a session ends; a scan that loses its sign-in for good is cut short a
 Upload OpenAPI 3.0/3.1, Swagger 2.0 (JSON or YAML) or a GraphQL schema (SDL, not an introspection
 result), at most 900 KiB, in one file: references to other files or URLs are refused. Hosts in it are
 ignored, only the path of the first server counts. Descriptions, examples that look like credentials and
-long values are dropped before anything is stored. A GraphQL endpoint is `/graphql` unless the
+long values are dropped before anything is stored. An API process reads two descriptions at a time, one
+per org; more get `429` with `Retry-After`. A GraphQL endpoint is `/graphql` unless the
 schema has a comment line `# warden-path: /your/path`.
 
 ### Business scenarios
@@ -870,12 +877,13 @@ teardown:
 ### Results, the gate and schedules
 
 - **Auto-fix is strict.** An issue closes only when a complete scan, signed in as every actor all
-  the time, ran the same rule to its end and the same endpoint answered normally; otherwise it
-  stays open. Issues about exposed files need closing by hand, because the endpoint is gone.
-  "Retest" on an issue checks just that rule and endpoint.
-- **The gate** also fails, with a `problem`, when the scan didn't look properly: `truncated`, `auth`,
-  `coverage` (no endpoint reached, or fewer than the target's minimum), `inconclusive` or
-  `tools`. ZAP's low-confidence findings are counted and never block.
+  the time, ran the same rule to its end, and the same endpoint answered normally to a request with the
+  same parameter; otherwise it stays open. An answer that came only in part doesn't count. Close by
+  hand: exposed files, because the endpoint is gone, and findings in a header, a cookie or a part
+  of the path. "Retest" on an issue checks just that rule, endpoint and parameter.
+- **The gate** also fails, with a `problem`, when the scan didn't look properly: `truncated` (out of
+  time or requests), `auth`, `coverage` (no endpoint reached, or fewer than the target's minimum; for a
+  retest, the issue's own endpoint and parameter), `inconclusive` or `tools`. ZAP's low-confidence findings are counted and never block.
 - **Schedules** (at most 10 per target) use the wall clock of their time zone. A run more than an hour
   late is skipped. A schedule runs with the rights of whoever saved it last, so it stops
   (`SCHEDULE_CREATOR_NOT_ALLOWED`) when they lose them.
@@ -916,7 +924,7 @@ teardown:
 | `DAST_TARGET_BLOCKED` | The host resolves to an address that isn't allowed; the operator decides whether it belongs in `WARDEN_DAST__ALLOW_PRIVATE_CIDRS` |
 | `DAST_AUTH_FAILED`, `auth_lost` | Test the credential on the target's page; check that the sign-in check fails for someone who isn't signed in, and that the logout path is excluded |
 | `warden_dast_halts_total` or `warden_dast_stale_scans_total` rises | Scans are being stopped, or workers are dying |
-| A credential leaked | Change it at the target, then save the new secret; `warden-admin secrets rotate` only changes the encryption |
+| A credential leaked | Change it at the target, then save the new secret, which stops a running scan and needs a new approval; `warden-admin secrets rotate` only changes the encryption |
 
 ### What it doesn't do
 
@@ -924,7 +932,8 @@ teardown:
 - No blind injection that needs timing or an out-of-band server, no denial of service, no password
   guessing, and CVE templates only for vulnerabilities known to be exploited.
 - Signed-in scans don't report missing flags on session cookies, because scanners never see them.
-- No WebSocket, HTTP/2 or gRPC; request bodies over 4 MB are refused, answers cut at 8 MB.
+- No WebSocket, HTTP/2 or gRPC; request bodies over 4 MB, compressed or malformed ones are refused,
+  answers cut at 8 MB.
 - An expired certificate hides a wrong name or an untrusted issuer until it is renewed.
 
 How much of the [OWASP Top 10 (2021)](https://owasp.org/Top10/) it can see:
