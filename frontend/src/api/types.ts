@@ -1249,6 +1249,9 @@ export interface DastActor {
   name: string;
   kind: DastCredentialKind;
   is_default: boolean;
+  /** The user name or client id. null: only the secret says whose it is, or the caller neither
+   *  manages the project's targets nor approves. */
+  identity: string | null;
 }
 
 export interface DastTargetVersion {
@@ -1291,7 +1294,9 @@ export interface DastApproval {
   can_decide: boolean;
 }
 
+/** `version`: the one the requester read (409 VERSION_CONFLICT when there is a newer one). */
 export interface CreateDastApprovalBody {
+  version: number;
   reason: string;
   window?: DastWindow | null;
   expires_in_days: number;
@@ -1340,6 +1345,8 @@ export interface DastCredential {
   is_default: boolean;
   kind: DastCredentialKind;
   config: DastCredentialConfig;
+  /** As in DastActor. */
+  identity: string | null;
   created_by: UserRef;
   created_at: Timestamp;
   updated_at: Timestamp;

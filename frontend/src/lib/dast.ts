@@ -1,6 +1,8 @@
+import { fieldErrors } from "../api/errors";
 import { DAST_METHODS } from "../api/types";
 import type {
   DastApprovalStatus,
+  DastCredential,
   DastCredentialConfig,
   DastActor,
   DastCredentialError,
@@ -472,13 +474,26 @@ export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
     const spec = (s: DastTargetVersion["api_spec"] | undefined) => (s ? apiSpecText(s) : "none");
     if (spec(from.api_spec) !== spec(to.api_spec)) add(`API description: ${spec(from.api_spec)} → ${spec(to.api_spec)}`, (to.api_spec?.operations ?? 0) > (from.api_spec?.operations ?? 0));
   }
-  if (from.actors && to.actors) lists("Signs in as", from.actors.map(actorText), to.actors.map(actorText), true, false);
+  if (from.actors && to.actors) {
+    lists("Signs in as", from.actors.map(actorText), to.actors.map(actorText), true, false);
+    // A new token makes a version that reads the same. Say so rather than "no change".
+    if (out.length === 0 && to.actors.some((x) => x.identity === null)) add("Nothing that shows here. An actor may have a new secret, and with it another account", true);
+  }
   return out;
 }
 
-/** An actor's name can't hold anything odd: the server takes a-z, 0-9, "-" and "_". */
+/** The name can't hold anything odd (the server takes a-z, 0-9 and "_"); the account can. */
 export function actorText(a: DastActor): string {
-  return `${a.name} (${CREDENTIAL_KIND_LABELS[a.kind] ?? a.kind}${a.is_default ? ", default" : ""})`;
+  const as = a.identity === null ? "" : ` as “${visibleText(a.identity, { max: 512 })}”`;
+  return `${a.name}${as} (${CREDENTIAL_KIND_LABELS[a.kind] ?? a.kind}${a.is_default ? ", default" : ""})`;
+}
+
+/** Kinds whose value alone says whose it is. */
+const NAMELESS: readonly DastCredentialKind[] = ["header", "bearer", "cookie"];
+/** Why an actor is shown without its account. */
+export function hiddenIdentity(a: Pick<DastActor, "kind" | "identity">): string | null {
+  if (a.identity !== null) return null;
+  return NAMELESS.includes(a.kind) ? "Warden can't tell whose value it is" : "account not shown";
 }
 
 export function authCheckText(a: NonNullable<DastTargetConfig["auth_check"]>): string {
@@ -676,6 +691,28 @@ export function validateCredential(f: CredentialForm, secret: DastCredentialSecr
     if (f.kind === "login" && f.loginFields.some((x) => x.value.includes("{totp}")) && !secret.totp_secret) e.totp_secret = "A field uses {totp}, so enter the TOTP secret.";
   }
   return e;
+}
+
+/** Whether saving makes a new version, which no approval covers: the server keeps it only for the
+ *  same user name or client id (UpdateDASTCredential). */
+export function credentialVoids(c: Pick<DastCredential, "kind" | "identity" | "is_default">, f: Pick<CredentialForm, "is_default">, secret: DastCredentialSecret, moved: boolean): boolean {
+  const typed = SECRET_FIELDS[c.kind].some((x) => !!secret[x.name]);
+  const id = c.kind === "oauth2_client_credentials" ? secret.client_id : secret.username;
+  return moved || f.is_default !== c.is_default || (typed && (c.identity === null || id !== c.identity));
+}
+
+/** The server's fields by this form's names: config.login.path is login_path. */
+export function dastFieldErrors(err: unknown): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(fieldErrors(err)).map(([k, v]) => [
+      k
+        .replace(/^config\./, "")
+        .replace(/^login\.(?=csrf_|token_)/, "")
+        .replace(/^login\./, "login_")
+        .replace(/^auth_check\..*/, "auth_check"),
+      v,
+    ]),
+  );
 }
 
 export const TEST_POLL_MAX_MS = 2 * 60_000;

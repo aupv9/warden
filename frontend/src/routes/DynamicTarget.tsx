@@ -1,9 +1,10 @@
 import { Suspense, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, NavLink, Outlet, useNavigate, useOutletContext, useParams } from "react-router";
-import { useDastOrg, useDastScenarios, useDastTarget, useDastTargetApprovals, useRequestDastApproval, useStartDastScan, useUpdateDastTarget, useVerifyDastTarget } from "../api/hooks/dast";
+import { useDastOrg, useDastScenarios, useDastTarget, useDastTargetApprovals, useDastTargetVersions, useRequestDastApproval, useStartDastScan, useUpdateDastTarget, useVerifyDastTarget } from "../api/hooks/dast";
 import type { TargetRef } from "../api/hooks/dast";
 import { useScans } from "../api/hooks/scans";
+import { isApiError } from "../api/client";
 import { fieldErrors, isNotFound } from "../api/errors";
 import { flattenPages } from "../api/paging";
 import { DAST_ENVIRONMENTS, DAST_PROFILES } from "../api/types";
@@ -12,7 +13,7 @@ import { DotMark, Pill, ScanStatusMark } from "../components/Badges";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { CopyButton } from "../components/CopyButton";
-import { CopyLine, DastStateBanner, EnvironmentTag, TargetText, WindowFields } from "../components/Dast";
+import { Actors, CopyLine, DastStateBanner, EnvironmentTag, TargetText, WindowFields } from "../components/Dast";
 import { Dialog } from "../components/Dialog";
 import { focusFirstInvalid, Select, TextArea, TextField } from "../components/Field";
 import { AlertIcon, BackIcon, CheckIcon, LockIcon } from "../components/Icons";
@@ -258,7 +259,8 @@ function Instructions({ target: t }: { target: DastTarget }) {
 function ApprovalCard({ current, loading, error }: { current: DastApproval | undefined; loading: boolean; error: unknown }) {
   const { target: t, manage } = useTargetCtx();
   const { orgId } = useOrgCtx();
-  const [asking, setAsking] = useState(false);
+  // The version the dialog shows is the one it asks for, whatever happens to the target meanwhile.
+  const [asking, setAsking] = useState<DastTarget | null>(null);
   const mark = {
     none: <DotMark tone="neutral">Not requested</DotMark>,
     pending: <DotMark tone="accent">Pending</DotMark>,
@@ -312,7 +314,7 @@ function ApprovalCard({ current, loading, error }: { current: DastApproval | und
         {(canAsk || request) && (
           <div className="row">
           {canAsk && (
-            <Button variant={t.approval === "approved" ? "ghost" : "primary"} onClick={() => setAsking(true)}>
+            <Button variant={t.approval === "approved" ? "ghost" : "primary"} onClick={() => setAsking(t)}>
               {t.approval === "approved" ? "Request again…" : "Request approval…"}
             </Button>
           )}
@@ -326,20 +328,23 @@ function ApprovalCard({ current, loading, error }: { current: DastApproval | und
         {manage && !t.verification.verified && <p className="small muted">Verify the target first; then you can ask for an approval.</p>}
       </div>
       <Dialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        title={`Request approval of version ${t.version}`}
-        description="A security lead other than you reads the whole scope and decides. Changing the scope later needs a new approval."
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title={asking ? `Request approval of version ${asking.version}` : ""}
+        description="A security lead other than you reads the whole scope and decides. Changing the scope, or whom the scans sign in as, needs a new approval."
       >
-        {asking && <ApprovalForm onDone={() => setAsking(false)} />}
+        {asking && <ApprovalForm target={asking} onDone={() => setAsking(null)} />}
       </Dialog>
     </Card>
   );
 }
 
-function ApprovalForm({ onDone }: { onDone: () => void }) {
-  const { target: t, at } = useTargetCtx();
+export function ApprovalForm({ target: t, onDone }: { target: DastTarget; onDone: () => void }) {
+  const { target: live, at } = useTargetCtx();
   const request = useRequestDastApproval(at);
+  const versions = useDastTargetVersions(at);
+  const version = flattenPages(versions.data?.pages).find((v) => v.version === t.version);
+  const conflict = live.version !== t.version || isApiError(request.error, "VERSION_CONFLICT");
   const production = t.environment === "production";
   const [reason, setReason] = useState("");
   const [days, setDays] = useState("30");
@@ -350,12 +355,13 @@ function ApprovalForm({ onDone }: { onDone: () => void }) {
   const shown = { ...fieldErrors(request.error), ...errors };
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (conflict) return;
     const w = windowed ? win : null;
     const v = validateApprovalForm({ reason, days, window: w }, t.environment);
     setErrors(v);
     if (Object.keys(v).length > 0) return focusFirstInvalid(ref.current);
     request.mutate(
-      { reason: reason.trim(), window: w, expires_in_days: Number(days) },
+      { version: t.version, reason: reason.trim(), window: w, expires_in_days: Number(days) },
       {
         onSuccess: () => {
           showToast({ tone: "success", message: "Request sent. A security lead can approve it now." });
@@ -367,6 +373,15 @@ function ApprovalForm({ onDone }: { onDone: () => void }) {
   };
   return (
     <form ref={ref} className="form-grid" onSubmit={submit} noValidate>
+      {conflict && (
+        <Banner tone="warning" title="Someone changed this target.">
+          It isn't at version {t.version} any more, so nothing was sent. Close this, read the current version, then ask again.
+        </Banner>
+      )}
+      <dl className="kv kv-wide">
+        <dt>Signs in as</dt>
+        <dd>{version ? <Actors actors={version.actors} /> : t.actors.join(", ") || "Nobody: signed-out pages only"}</dd>
+      </dl>
       <TextArea
         label="Reason"
         rows={3}
@@ -399,12 +414,12 @@ function ApprovalForm({ onDone }: { onDone: () => void }) {
           <AlertIcon size={14} /> {shown.window}
         </p>
       )}
-      <ActionError error={request.error} overrides={{ CONFLICT: "This version already has a request waiting." }} />
+      <ActionError error={isApiError(request.error, "VERSION_CONFLICT") ? null : request.error} overrides={{ CONFLICT: "This version already has a request waiting." }} />
       <div className="dialog-actions">
         <Button onClick={onDone} disabled={request.isPending}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" busy={request.isPending}>
+        <Button type="submit" variant="primary" busy={request.isPending} disabled={conflict}>
           Send request
         </Button>
       </div>

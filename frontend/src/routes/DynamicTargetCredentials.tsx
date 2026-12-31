@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 import { Link } from "react-router";
 import { useCreateDastCredential, useDastCredentials, useDeleteDastCredential, useSignInTests, useUpdateDastCredential } from "../api/hooks/dast";
 import type { SignInTest } from "../api/hooks/dast";
-import { fieldErrors } from "../api/errors";
 import { DAST_CREDENTIAL_KINDS } from "../api/types";
 import type { DastCredential, DastCredentialKind, DastCredentialSecret } from "../api/types";
 import { DotMark, Pill } from "../components/Badges";
@@ -15,7 +14,7 @@ import { focusFirstInvalid, Select, TextField } from "../components/Field";
 import { AlertIcon, KeyIcon, LockIcon, PlusIcon, TrashIcon } from "../components/Icons";
 import { ActionError, Banner, EmptyState, ErrorState, SkeletonRows } from "../components/States";
 import { useOrgCtx } from "../layout/OrgLayout";
-import { CREDENTIAL_ERROR_TEXT, CREDENTIAL_KIND_LABELS, credentialConfig, credentialForm, credentialSecret, dastTargetHref, SECRET_FIELDS, validateCredential } from "../lib/dast";
+import { CREDENTIAL_ERROR_TEXT, CREDENTIAL_KIND_LABELS, credentialConfig, credentialForm, credentialSecret, credentialVoids, dastFieldErrors, dastTargetHref, SECRET_FIELDS, validateCredential } from "../lib/dast";
 import type { CredentialForm } from "../lib/dast";
 import { formatDateTime, relativeTime, userName } from "../lib/format";
 import { can } from "../lib/permissions";
@@ -28,6 +27,8 @@ import { useProjectCtx } from "./projectCtx";
 // when the dialog closes. Nothing here puts one into a cache, a URL, storage or a message.
 
 const MAX = 20;
+/** The part of a kind's secret that names the account. */
+const NAMED: Partial<Record<DastCredentialKind, string>> = { basic: "user name", login: "user name", oauth2_client_credentials: "client ID" };
 
 export function TargetCredentials() {
   const { orgId, org } = useOrgCtx();
@@ -64,8 +65,9 @@ export function TargetCredentials() {
     <div className="stack target-tab" style={{ gap: 16 }}>
       <p className="comp-intro muted">
         Users a scan can act as, called actors. Warden's proxy signs in and adds the session to each request, so the scanners never see a password or a
-        token. Use test accounts made for this. Adding or deleting an actor, or changing how it signs in, makes a new version of the target: a running
-        scan stops, and active scans need a new approval. A new password or token alone doesn't.
+        token. Use test accounts made for this. Adding or deleting an actor, or changing how or as whom it signs in, makes a new version of the target: a
+        running scan stops, and active scans need a new approval. A new password or client secret for the same user name or client ID doesn't. A new
+        token, header or cookie value always does: Warden can't tell whose it is.
       </p>
       {needsCheck && manage && (
         <Banner tone="warning" title="Set the sign-in check first.">
@@ -156,6 +158,12 @@ export function CredentialRow({
           {c.is_default && <Pill>Default</Pill>}
           <span className="small muted">
             {CREDENTIAL_KIND_LABELS[c.kind]}
+            {c.identity !== null && (
+              <>
+                {" as "}
+                <TargetText max={5000}>{c.identity}</TargetText>
+              </>
+            )}
             {kindDetail(c) && (
               <>
                 {" · "}
@@ -215,7 +223,7 @@ export function CredentialRow({
 }
 
 export function CredentialDialog({ credential: c, first, onDone }: { credential: DastCredential | null; first: boolean; onDone: () => void }) {
-  const { at } = useTargetCtx();
+  const { at, target: t } = useTargetCtx();
   const [form, setForm] = useState<CredentialForm>(() => credentialForm(c ?? undefined));
   const [secret, setSecret] = useState<DastCredentialSecret>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -231,6 +239,7 @@ export function CredentialDialog({ credential: c, first, onDone }: { credential:
   const moved = c !== null && (form.kind !== c.kind || JSON.stringify(config) !== JSON.stringify(credentialConfig(credentialForm(c))));
   const needSecret = c === null || moved;
   const typed = SECRET_FIELDS[form.kind].some((x) => !!secret[x.name]);
+  const voids = (t.approval === "approved" || t.approval === "pending") && (c === null || credentialVoids(c, form, secret, moved));
 
   const create = useCreateDastCredential(at, () => ({
     actor: form.actor.trim(),
@@ -245,7 +254,7 @@ export function CredentialDialog({ credential: c, first, onDone }: { credential:
     ...(typed ? { secret: credentialSecret(form.kind, secret) } : {}),
   }));
   const mutation = c ? update : create;
-  const shown = { ...fieldErrors(mutation.error), ...errors };
+  const shown = { ...dastFieldErrors(mutation.error), ...errors };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -297,6 +306,9 @@ export function CredentialDialog({ credential: c, first, onDone }: { credential:
             Stored encrypted. Never shown again.
             {c && !needSecret && " Leave it empty to keep the current one."}
             {c && needSecret && " The kind or its settings changed, so enter the whole secret again."}
+            {NAMED[form.kind]
+              ? ` Except the ${NAMED[form.kind]}: whoever manages this project's targets or approves its scans can read it. Another one voids the approval; a new ${form.kind === "oauth2_client_credentials" ? "client secret" : "password"} doesn't.`
+              : " Every new value voids the approval, because Warden can't tell whose it is."}
           </span>
         </p>
         <div className="form-row">
@@ -327,6 +339,11 @@ export function CredentialDialog({ credential: c, first, onDone }: { credential:
           <span className="desc">Passive, API and Full scans act as this user. Making one the default takes it from the other.</span>
         </span>
       </label>
+      {voids && (
+        <p className="notice" role="status">
+          Saving makes a new version of the target: a running scan stops, and active scans need a new approval.
+        </p>
+      )}
       {shown.auth_check && (
         <p className="field-error" role="alert">
           <AlertIcon size={14} /> {shown.auth_check}

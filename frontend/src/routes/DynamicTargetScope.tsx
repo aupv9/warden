@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useDastCredentials, useDastTargetVersions, useUpdateDastTarget } from "../api/hooks/dast";
 import { isApiError } from "../api/client";
-import { fieldErrors } from "../api/errors";
 import { flattenPages } from "../api/paging";
 import { DAST_METHODS } from "../api/types";
 import type { DastLimits } from "../api/types";
@@ -13,7 +12,7 @@ import { ChangeList, ScopeFacts, TargetText } from "../components/Dast";
 import { focusFirstInvalid, TextArea, TextField } from "../components/Field";
 import { AlertIcon, LockIcon, RefreshIcon } from "../components/Icons";
 import { ActionError, ErrorState, SkeletonBlock } from "../components/States";
-import { API_SPEC_MAX_BYTES, apiSpecText, changesData, configChanges, configToForm, formToConfig, validateConfig } from "../lib/dast";
+import { API_SPEC_MAX_BYTES, apiSpecText, changesData, configChanges, configToForm, dastFieldErrors, formToConfig, validateConfig } from "../lib/dast";
 import type { ConfigForm } from "../lib/dast";
 import { formatBytes, formatDateTime, relativeTime, userName } from "../lib/format";
 import { utf8Length } from "../lib/scanRules";
@@ -78,7 +77,7 @@ function ScopeForm({
   // Not while an own save is being taken over: the target is newer than the form for a moment.
   const conflict = (live.version !== base.version && !update.isPending && !update.isSuccess) || isApiError(update.error, "VERSION_CONFLICT");
   const voids = live.approval === "approved" || live.approval === "pending";
-  const shown = { ...fieldErrors(update.error), ...errors };
+  const shown = { ...dastFieldErrors(update.error), ...errors };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

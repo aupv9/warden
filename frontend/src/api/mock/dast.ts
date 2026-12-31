@@ -30,7 +30,7 @@ import type {
   Tool,
   UserRef,
 } from "../types";
-import { active, baseUrlProblem, credentialForm, DEFAULT_CONFIG, TARGET_KEY_RE, validateConfig, validateCredential, validateWindow, windowOpen } from "../../lib/dast";
+import { active, baseUrlProblem, credentialForm, DEFAULT_CONFIG, inScope, TARGET_KEY_RE, validateConfig, validateCredential, validateWindow, windowOpen } from "../../lib/dast";
 import { can } from "../../lib/permissions";
 import * as db from "./fixtures";
 
@@ -210,6 +210,7 @@ const credential = (c: Partial<DastCredential> & Pick<DastCredential, "actor" | 
   id: db.uuid(),
   is_default: false,
   config: {},
+  identity: null,
   created_by: u.minh,
   created_at: ago(36 * DAY),
   updated_at: ago(36 * DAY),
@@ -223,6 +224,7 @@ export const credentials: Record<string, DastCredential[]> = {
       actor: "alice",
       kind: "login",
       is_default: true,
+      identity: "alice@shop.acme.example",
       last_used_at: ago(6 * H),
       config: { login: { path: "/login", format: "form", fields: { email: "{username}", password: "{password}" }, csrf_path: "/login", csrf_field: "_csrf" } },
     }),
@@ -230,7 +232,18 @@ export const credentials: Record<string, DastCredential[]> = {
     credential({ actor: "support", kind: "header", config: { header_name: "X-Support-Key" }, last_used_at: ago(3 * DAY), last_error: "auth_failed" }),
   ],
 };
-const actorsOf = (targetId: string): DastActor[] => (credentials[targetId] ?? []).map((c) => ({ name: c.actor, kind: c.kind, is_default: c.is_default }));
+const actorsOf = (targetId: string): DastActor[] => (credentials[targetId] ?? []).map((c) => ({ name: c.actor, kind: c.kind, is_default: c.is_default, identity: c.identity }));
+/** credentialIdentity: whom it signs in as, where something but the secret says so. */
+const identityOf = (kind: DastCredential["kind"], x: Record<string, string>): string | null => {
+  const [id, key] = kind === "oauth2_client_credentials" ? [x.client_id, x.client_secret] : kind === "basic" || kind === "login" ? [x.username, x.password] : [];
+  return id && id !== key ? id : null;
+};
+const signInPaths = (c: DastCredential["config"]): [string, string | undefined][] => [
+  ["config.token_path", c.token_path],
+  ["config.login.path", c.login?.path],
+  ["config.login.csrf_path", c.login?.csrf_path],
+];
+const excluded = (config: Pick<DastTargetConfig, "exclude_paths">, p: string | undefined) => !!p && !inScope({ ...config, include_paths: ["/"] }, p);
 for (const [id, list] of Object.entries(versions)) for (const v of list) v.actors = actorsOf(id);
 
 const endpoint = (method: string, path: string, last_status: number, requests: number, described = true, seen = 6 * H): DastEndpoint => ({
@@ -741,6 +754,13 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
     if (Object.keys(fields).length > 0) throw s.fail(422, "VALIDATION_FAILED", fields);
   };
   const obj = (b: unknown) => (b && typeof b === "object" ? (b as Record<string, unknown>) : {});
+  /** Whoever may neither manage nor approve reads that a scan signs in, not as whom. */
+  const seen = (actors: DastActor[], orgId: string, projectId: string): DastActor[] => {
+    const role = db.projects.find((p) => p.id === projectId)?.my_role;
+    return can("approve_dast", roleOf(orgId), role) || can("manage_dast_targets", roleOf(orgId), role) ? actors : actors.map((a) => ({ ...a, identity: null }));
+  };
+  const signInAllowed = (t: Target, config: DastCredential["config"]) =>
+    invalid(Object.fromEntries(signInPaths(config).filter(([, p]) => excluded(t.config, p)).map(([f]) => [f, "is under one of the target's exclude_paths"])));
   const approvalView = (a: Approval, orgId: string): DastApproval & { target_id?: undefined } => {
     const t = findTarget(a.target_id)!;
     const { target_id: _, ...rest } = a;
@@ -748,7 +768,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
       ...rest,
       target: { id: t.id, project_id: t.project_id, key: t.key, name: t.name, base_url: t.base_url, environment: t.environment },
       current: a.version === t.version,
-      actors: versions[t.id]?.find((v) => v.version === a.version)?.actors ?? [],
+      actors: seen(versions[t.id]?.find((v) => v.version === a.version)?.actors ?? [], orgId, t.project_id),
       can_decide: can("approve_dast", roleOf(orgId)) && a.requested_by.id !== s.me().id,
     };
   };
@@ -902,6 +922,9 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         if (versioned && b.version === undefined) invalid({ version: "is required" });
         if (versioned && b.version !== t.version) throw s.fail(409, "VERSION_CONFLICT");
         if (b.config) invalid(validateConfig(b.config as DastTargetConfig, LIMITS, (credentials[t.id] ?? []).length > 0));
+        for (const c of b.config ? (credentials[t.id] ?? []) : [])
+          for (const [, p] of signInPaths(c.config))
+            if (excluded(b.config as DastTargetConfig, p)) invalid({ "config.exclude_paths": `the actor ${c.actor} signs in at ${p}: change its credential first` });
         const spec = "api_spec" in b ? (b.api_spec === null ? null : parseSpec(b.api_spec)) : undefined;
         if (typeof b.name === "string") t.name = b.name.trim();
         if (typeof b.archived === "boolean") t.archived = b.archived;
@@ -929,7 +952,8 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
       },
     ],
     ["GET", re(`${T}/versions`), (m, url) => {
-      const { items, next_cursor } = s.page(versions[at(m).t.id]!.map((v) => ({ ...v, id: String(v.version) })), url);
+      const { t, orgId } = at(m);
+      const { items, next_cursor } = s.page(versions[t.id]!.map((v) => ({ ...v, actors: seen(v.actors, orgId, t.project_id), id: String(v.version) })), url);
       return { items: items.map(({ id: _, ...v }) => v), next_cursor };
     }],
     ["GET", re(`${T}/approvals`), (m) => {
@@ -943,12 +967,14 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         const { t, orgId } = at(m, "manage_dast_targets");
         const b = obj(body);
         const f: Record<string, string> = {};
+        if (typeof b.version !== "number") f.version = "is required: the version you read";
         if (typeof b.reason !== "string" || b.reason.trim().length < 20 || b.reason.length > 2000) f.reason = "must be 20 to 2000 characters";
         const days = b.expires_in_days;
         if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 180) f.expires_in_days = "must be 1 to 180";
         const w = (b.window ?? null) as DastWindow | null;
         if (w ? Object.keys(validateWindow(w)).length > 0 : t.environment === "production") f.window = w ? "isn't a valid window" : "is required for production";
         invalid(f);
+        if (b.version !== t.version) throw s.fail(409, "VERSION_CONFLICT");
         if (!t.verification.verified) throw s.fail(409, "DAST_NOT_VERIFIED");
         if (approvals.some((a) => a.target_id === t.id && a.version === t.version && a.status === "pending")) throw s.fail(409, "CONFLICT");
         const a = approval(t, { status: "pending", requested_by: s.me(), reason: (b.reason as string).trim(), window: w, expires_at: ahead((days as number) * DAY) }, 0);
@@ -967,10 +993,11 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         if (!b.kind || !DAST_CREDENTIAL_KINDS.includes(b.kind)) invalid({ kind: "unknown kind" });
         const config = b.config ?? {};
         invalid(validateCredential(credentialForm({ actor: b.actor ?? "", is_default: false, kind: b.kind!, config }), b.secret ?? {}, true));
+        signInAllowed(t, config);
         const list = (credentials[t.id] ??= []);
         if (list.some((c) => c.actor === b.actor)) throw s.fail(409, "CONFLICT");
         if (!t.config.auth_check) invalid({ auth_check: "set the target's sign-in check first" });
-        const c = credential({ actor: b.actor!, kind: b.kind!, config, is_default: b.is_default === true || list.length === 0, created_by: s.me(), created_at: now(), updated_at: now() });
+        const c = credential({ actor: b.actor!, kind: b.kind!, config, identity: identityOf(b.kind!, b.secret ?? {}), is_default: b.is_default === true || list.length === 0, created_by: s.me(), created_at: now(), updated_at: now() });
         if (c.is_default) for (const x of list) x.is_default = false;
         list.push(c);
         newVersion(t, {});
@@ -991,14 +1018,18 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         const wasDefault = c.is_default;
         if (changed && !b.secret) invalid({ secret: "is required when the kind or its settings change" });
         if (b.secret) invalid(validateCredential(credentialForm({ actor: c.actor, is_default: false, kind: b.kind ?? c.kind, config: b.config ?? c.config }), b.secret, true));
+        if (b.config) signInAllowed(t, b.config);
         if (b.is_default === true) for (const x of list) x.is_default = false;
         if (b.is_default !== undefined) c.is_default = b.is_default;
         if (b.kind) c.kind = b.kind;
         if (b.config) c.config = b.config;
         if (b.secret) c.last_error = null;
         c.updated_at = now();
-        // A new secret alone is the same identity, so the approval still covers it.
-        if (changed || c.is_default !== wasDefault) newVersion(t, {});
+        // The approval still covers a new password only of the account its approver saw.
+        const identity = b.secret ? identityOf(c.kind, b.secret) : c.identity;
+        const another = b.secret !== undefined && (identity === null || identity !== c.identity);
+        c.identity = identity;
+        if (changed || another || c.is_default !== wasDefault) newVersion(t, {});
         s.audit("dast.credential_updated", "dast_target", t.id, { target_key: t.key, actor: c.actor });
         return c;
       },
