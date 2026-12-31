@@ -1,0 +1,1361 @@
+# Checks that exist and don't hold: the code tests or cleans a value, but in a way an attacker gets
+# around. Most of these rules know nothing about where the value comes from, so they stay at Medium.
+# path-check-allows-absolute does know (a request or an archive entry), but no training project had a
+# case to judge it by, so it is Medium as well.
+# path-traversal and zip-slip in injection.yaml report a path built from such a value, and don't take
+# the wrong path checks below for real ones.
+rules:
+  - id: path-prefix-without-separator
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A path is compared with a base directory as text, and the base has no separator at its end. "/srv/files"
+      is also the start of "/srv/files-private/x", so "../files-private/x" passes the check. Compare with base
+      + File.separator, or compare Path objects: path.normalize().startsWith(base) looks at whole names.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: LOW
+      security-severity: "5.3"
+      license: MIT
+      references: ["https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Path.html#startsWith(java.nio.file.Path)"]
+    mode: taint
+    options: {taint_only_propagate_through_assignments: true}
+    pattern-sources:
+      - pattern: $DIR.getCanonicalPath()
+      - pattern: $DIR.getAbsolutePath()
+      - pattern: $DIR.toRealPath(...).toString()
+      - pattern: $DIR.normalize().toString()
+      - pattern: $DIR.toAbsolutePath().toString()
+      - pattern: (Path $P).toString()
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $B.endsWith(...)
+              - pattern: $B += $SEP
+          - focus-metavariable: $B
+    pattern-sinks:
+      - patterns:
+          - pattern: $PATH.startsWith($B)
+          # Path.startsWith(String) compares whole names.
+          - pattern-not: (Path $P).startsWith($B)
+          - pattern-not: $P.normalize().startsWith($B)
+          - pattern-not: $P.toRealPath(...).startsWith($B)
+          - pattern-not: $P.toAbsolutePath().startsWith($B)
+          - pattern-not: $P.toPath().startsWith($B)
+          # The rest of the path is taken or looked at: not a check, or one that sees the separator.
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $PATH.substring($B.length(), ...); ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $PATH.substring($B.length() + $N, ...); ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $PATH.charAt($B.length()) ...>) { ... } ... }
+          - pattern-not-inside:
+              patterns:
+                - pattern: $PATH.startsWith($B) && $REST
+                - metavariable-regex: {metavariable: $REST, regex: '.*\bcharAt\('}
+          - focus-metavariable: $B
+
+  - id: path-check-not-normalized
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A path is checked against a base directory while it still contains its "../": an absolute path isn't a
+      normalized one, and "/srv/files/../../etc/passwd" starts with "/srv/files". The check always passes.
+      Call normalize() (or toRealPath(), which also follows links) on the path before startsWith(), or use
+      getCanonicalPath() with a File.separator at the end of the base.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Path.html#normalize()"]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $DIR.resolve($NAME)
+              - pattern: new File($DIR, $NAME)
+              - pattern: Paths.get($DIR, $NAME)
+              - pattern: Path.of($DIR, $NAME)
+              - pattern: new File($DIR + $NAME)
+              - pattern: Paths.get($DIR + $NAME)
+          - pattern-not: $DIR.resolve("...")
+          - pattern-not: new File($DIR, "...")
+          - pattern-not: Paths.get($DIR, "...")
+          - pattern-not: Path.of($DIR, "...")
+          - pattern-not: new File($DIR + "...")
+          - pattern-not: Paths.get($DIR + "...")
+          # A name from a listing or an element that has no "../"
+          - pattern-not: $DIR.resolve($X.getFileName())
+          - pattern-not: $DIR.resolve($BASE.relativize(...))
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $X.$CLEAN(...)
+          - metavariable-regex: {metavariable: $CLEAN, regex: '(?i)^(\w*normali[sz]e\w*|toRealPath|getCanonicalPath|getCanonicalFile|cleanPath|getName|getFileName|relativize)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern: $PATH.startsWith($BASEDIR)
+          - pattern-not: $PATH.startsWith("...")
+          - focus-metavariable: $PATH
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... !$P.startsWith(...) ...>) { ... throw $E; }
+              - pattern-inside: |
+                  if (<... !$P.startsWith(...) ...>) throw $E;
+              - pattern-inside: |
+                  if (<... !$P.startsWith(...) ...>) return $V;
+              - pattern-inside: |
+                  if (<... !$P.startsWith(...) ...>) { ... return $V; }
+              - pattern-inside: |
+                  if (<... !$P.startsWith(...) ...>) { ... return; }
+              - pattern-inside: |
+                  if (<... !$P.startsWith(...) ...>) { ... continue; }
+              - pattern-inside: return <... $P.startsWith(...) ...>;
+
+  - id: path-filter-single-pass
+    languages: [java]
+    severity: WARNING
+    message: >-
+      "../" is removed from a path in one pass, and what is left can be a new "../": "....//" becomes "../".
+      It also misses "..\" on Windows. Don't clean a path: resolve it, normalize() it and refuse it unless it
+      still startsWith() the base directory (both as Path), or use only its last element (Path.getFileName()).
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.0"
+      license: MIT
+      references: ["https://cwe.mitre.org/data/definitions/182.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $X.replace("$DOTS", "")
+                  - pattern: StringUtils.replace($X, "$DOTS", "")
+                  - pattern: StringUtils.remove($X, "$DOTS")
+              - metavariable-regex: {metavariable: $DOTS, regex: '^/?\.\.(/|\\\\)$'}
+          - patterns:
+              - pattern-either:
+                  - pattern: $X.replaceAll("$DOTS", "")
+                  - pattern: $X.replaceFirst("$DOTS", "")
+              - metavariable-regex: {metavariable: $DOTS, regex: '^\(?/?(\\\\\.|\.|\[\.\]){2}(/|\\\\/|\[[/\\|]+\])\)?(\||$)'}
+      # Repeated until nothing changes
+      - pattern-not-inside: while (...) { ... }
+      - pattern-not-inside: do { ... } while (...);
+      - pattern-not-inside: |
+          for (...; ...; ...) { ... }
+
+  - id: path-check-allows-absolute
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A file name from a request or an archive is refused when it contains "..", but it is then used as a
+      whole path, or with Path.resolve(), which returns an absolute argument unchanged. "/etc/passwd" has no
+      ".." and passes. Resolve the name against the base directory, normalize() the result and require that it
+      still startsWith() the base directory (both as Path).
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Path.html#resolve(java.nio.file.Path)"]
+    mode: taint
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true, taint_assume_safe_functions: true}
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletRequest $R).$GET(...)
+              - pattern: (ServletRequest $R).$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getParameterNames|getHeader|getHeaders|getHeaderNames|getQueryString|getCookies|getInputStream|getReader|getPart|getParts|getPathInfo|getRequestURI|getRequestURL|getPathTranslated)$
+      - patterns:
+          - pattern-inside: |
+              $RET $METHOD(..., @$ANN(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $ANN
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|RequestPart|MatrixVariable|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|BeanParam|FormDataParam)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-inside: |
+              @$MAPPING(...)
+              $RET $METHOD(..., $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $MAPPING
+              regex: ^(RequestMapping|GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|GET|POST|PUT|DELETE|PATCH)$
+          - pattern-not-inside: |
+              $RET $METHOD(..., @$NOTINPUT(...) $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: (?!^(byte|short|int|long|float|double|boolean|char|Byte|Short|Integer|Long|Float|Double|Boolean|BigDecimal|BigInteger|Number|UUID|Date|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Locale|TimeZone|ZoneId|Model|ModelMap|ModelAndView|RedirectAttributes|RedirectAttributesModelMap|BindingResult|Errors|SessionStatus|HttpServletRequest|HttpServletResponse|ServletRequest|ServletResponse|HttpSession|WebRequest|NativeWebRequest|ServerWebExchange|ServerHttpRequest|ServerHttpResponse|Principal|Authentication|UserDetails|UriInfo|SecurityContext|Pageable|OutputStream|Writer|UriComponentsBuilder|(List|Set|Collection)<\s*(Integer|Long|UUID)\s*>)$)
+          - focus-metavariable: $P
+      - pattern: (MultipartFile $F).getOriginalFilename()
+      - pattern: (Part $F).getSubmittedFileName()
+      - pattern: (ZipEntry $E).getName()
+      - pattern: (ZipArchiveEntry $E).getName()
+      - pattern: (JarEntry $E).getName()
+      - pattern: (TarArchiveEntry $E).getName()
+      - pattern: (ArchiveEntry $E).getName()
+    pattern-sanitizers:
+      # With something in front of it the name is no longer absolute.
+      - pattern: $DIR + $NAME
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new File($P)
+              - pattern: new FileInputStream($P)
+              - pattern: new FileOutputStream($P, ...)
+              - pattern: new FileReader($P, ...)
+              - pattern: new FileWriter($P, ...)
+              - pattern: new RandomAccessFile($P, ...)
+              - pattern: new FileSystemResource($P)
+              - pattern: Paths.get($P)
+              - pattern: Path.of($P)
+              - pattern: (Path $BASE).resolve($P)
+              - pattern: Paths.get(...).resolve($P)
+              - pattern: Path.of(...).resolve($P)
+              - pattern: (File $BASE).toPath().resolve($P)
+          - focus-metavariable: $P
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $P.contains("..") ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $P.contains("../") ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $P.indexOf("..") ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $P.contains("..") ...>) { ... }
+              - pattern-inside: |
+                  if (<... $P.contains("../") ...>) { ... }
+              - pattern-inside: |
+                  if (<... $P.indexOf("..") ...>) { ... }
+          # Something else looks at the start of the name or at the result.
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $Q.startsWith(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $Q.startsWith(...); ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $Q.isAbsolute() ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... $Q.isAbsolute(); ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $P.contains("/") ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $P.indexOf("/") ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $P.indexOf('/') ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $P.charAt(0) ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $P.matches(...) ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $P.contains(File.separator) ...>) { ... } ... }
+          - pattern-not-inside: |
+              $RET $METHOD(...) { ... if (<... $KNOWN.contains($P) ...>) { ... } ... }
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $CHECK(...); ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $O.$CHECK(...); ... }
+                - metavariable-regex: {metavariable: $CHECK, regex: '(?i).*(travers|zip_?slip|(check|validate|verify|assert|ensure|sanitize)\w*path)'}
+
+  - id: check-before-url-decoding
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A value is checked while it is still URL-encoded: getQueryString() and the text of a request's URL
+      contain "%2e%2e%2f", not "../", and a value that is decoded after the check has the same gap. The
+      parameter that is used later has the decoded text. Check the value that is used, after the last
+      decoding; for a path, resolve and normalize() it and require that it startsWith() the base directory
+      (both as Path).
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.0"
+      license: MIT
+      references: ["https://cwe.mitre.org/data/definitions/180.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: URLDecoder.decode($X, ...)
+                  - pattern: UriUtils.decode($X, ...)
+                  - pattern: StringUtils.uriDecode($X, ...)
+                  - pattern: URLUtil.decode($X, ...)
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("$DOTS") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.indexOf("$DOTS") ...>) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (<... !$X.contains("$DOTS") ...>) { ... }
+              - metavariable-regex: {metavariable: $DOTS, regex: '^/?\.\.(/|\\\\)?$'}
+              # and checked again
+              - pattern-not-inside: |
+                  $Y = $D.$DEC($X, ...);
+                  ...
+                  if (<... $Y.contains(...) ...>) { ... }
+              - pattern-not-inside: |
+                  $Y = $D.$DEC($X, ...);
+                  ...
+                  if (<... $Y.startsWith(...) ...>) { ... }
+              - pattern-not-inside: |
+                  $Y = $D.$DEC($X, ...);
+                  ...
+                  if (<... $Y.normalize().startsWith(...) ...>) { ... }
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ.getQueryString().$TEST("$BAD")
+                  - pattern: $ENTITY.getUrl().toString().$TEST("$BAD")
+                  - patterns:
+                      - pattern: $RAW.$TEST("$BAD")
+                      - pattern-either:
+                          - pattern-inside: |
+                              $RAW = $REQ.getQueryString();
+                              ...
+                          - pattern-inside: |
+                              $RAW = $ENTITY.getUrl().toString();
+                              ...
+              - metavariable-regex: {metavariable: $TEST, regex: '^(contains|indexOf)$'}
+              - metavariable-regex: {metavariable: $BAD, regex: '(?i)^/?(\.\.(/|\\\\)?|<|>|''|<script.*|javascript:)$'}
+          - patterns:
+              - pattern-either:
+                  - pattern: $PAT.matcher($REQ.getQueryString())
+                  - pattern: $PAT.matcher($ENTITY.getUrl().toString())
+              - pattern-either:
+                  - pattern-inside: |
+                      class $CLASS { ... $TYPE $PAT = Pattern.compile("$RE", ...); ... }
+                  - pattern-inside: |
+                      $TYPE $PAT = Pattern.compile("$RE", ...);
+                      ...
+              # The characters are looked for without their encoded form
+              - metavariable-regex: {metavariable: $RE, regex: '^(?!.*%).*([;<>`]|\\\\\.\\\\\.)'}
+
+  - id: html-tag-blacklist
+    languages: [java]
+    severity: WARNING
+    message: >-
+      HTML is cleaned by removing the tags or attributes on a list ("<script", "javascript:", "onerror").
+      Markup has more ways to run script than a list can hold, and removing a match can build a new one:
+      "<scr<script>ipt>" becomes "<script>". Escape the value for the place it is written to
+      (HtmlUtils.htmlEscape(), th:text, OWASP Java Encoder), or keep an allowlist of tags with a parser:
+      Jsoup.clean() or OWASP Java HTML Sanitizer.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "5.4"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      $RET $METHOD(...) { ... $X.replaceAll("$TAG", "$TO"); ... }
+                  - pattern: |
+                      $RET $METHOD(...) { ... $X.replace("$TAG", "$TO"); ... }
+                  - pattern: |
+                      $RET $METHOD(...) { ... StringUtils.$REPLACE($X, "$TAG", "$TO"); ... }
+                  - pattern: |
+                      $RET $METHOD(...) { ... $PAT = Pattern.compile("$TAG", ...);
+                      ...
+                      $PAT.matcher($X).replaceAll("$TO"); ... }
+                  - pattern: |
+                      $RET $METHOD(...) { ... Pattern.compile("$TAG", ...).matcher($X).replaceAll("$TO"); ... }
+          - patterns:
+              - pattern-inside: |
+                  class $CLASS { ... $TYPE $PAT = Pattern.compile("$TAG", ...); ... }
+              - pattern: |
+                  $RET $METHOD(...) { ... $PAT.matcher($X).replaceAll("$TO"); ... }
+      - metavariable-regex: {metavariable: $TAG, regex: '(?i).*(<(\\\\s[*+])?(/\??|\\\\/)?(\\\\s[*+])?(script|iframe|img|object)|javascript:|vbscript:|\bon(load|error|click|mouseover|focus)\b|eval\\\\\()'}
+      # Removed, or escaped in this place only. "</script" written as "<\/script" is the right way to put JSON in a page.
+      - metavariable-regex: {metavariable: $TO, regex: '^(\s*|&.*|_+|\*+)$'}
+      # All tags are removed as well: text for a summary or a search index
+      - pattern-not:
+          patterns:
+            - pattern: |
+                $RET $METHOD(...) { ... $Y.replaceAll("$ANY", ...); ... }
+            - metavariable-regex: {metavariable: $ANY, regex: '^(\(\?\w+\))?</?\[\^>\][+*]\??>$|^<\.[+*]\?>$'}
+      - focus-metavariable: $METHOD
+
+  - id: html-escape-misses-quote
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A value is escaped for HTML by something that leaves a quote alone, and is then written between those
+      quotes: StringEscapeUtils.escapeHtml4() doesn't touch the apostrophe, and replacing only "<" and ">"
+      touches no quote at all. The value can end the attribute or string and add an event handler. Put the
+      value in double quotes, and escape with something that covers both quotes: Spring's
+      HtmlUtils.htmlEscape() or OWASP Encode.forHtmlAttribute().
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "5.9"
+      license: MIT
+      references: ["https://commons.apache.org/proper/commons-text/apidocs/org/apache/commons/text/StringEscapeUtils.html#escapeHtml4(java.lang.String)"]
+    mode: taint
+    pattern-sources:
+      - label: APOS
+        pattern-either:
+          - pattern: StringEscapeUtils.escapeHtml4(...)
+          - pattern: StringEscapeUtils.escapeHtml3(...)
+          - pattern: StringEscapeUtils.escapeHtml(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $X.replace("<", "&lt;")
+                  - pattern: $X.replaceAll("<", "&lt;")
+              - metavariable-regex: {metavariable: $X, regex: '(?s)^(?!.*&(#0*39|#x27|apos);)'}
+      - label: QUOT
+        patterns:
+          - pattern-either:
+              - pattern: $X.replace("<", "&lt;")
+              - pattern: $X.replaceAll("<", "&lt;")
+          - metavariable-regex: {metavariable: $X, regex: '(?s)^(?!.*&(#0*34|#x22|quot);)'}
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $X.$REPLACE("$QUOTE", ...)
+          - metavariable-regex: {metavariable: $REPLACE, regex: '^replace(All)?$'}
+          - metavariable-regex: {metavariable: $QUOTE, regex: '^(\\"|'')$'}
+    pattern-sinks:
+      - requires: APOS
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $TEXT + $VALUE
+                  - metavariable-regex: {metavariable: $TEXT, regex: '(?s).*=\s*''"$'}
+              - patterns:
+                  - pattern: $SB.append("$TEXT").append($VALUE)
+                  - metavariable-regex: {metavariable: $TEXT, regex: '(?s).*=\s*''$'}
+              - patterns:
+                  - pattern: String.format("$TEXT", $VALUE)
+                  - metavariable-regex: {metavariable: $TEXT, regex: '(?s).*=\s*\x27%s\x27'}
+          - focus-metavariable: $VALUE
+      - requires: QUOT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $TEXT + $VALUE
+                  - metavariable-regex: {metavariable: $TEXT, regex: '(?s).*=\s*\\""$'}
+              - patterns:
+                  - pattern: $SB.append("$TEXT").append($VALUE)
+                  - metavariable-regex: {metavariable: $TEXT, regex: '(?s).*=\s*\\"$'}
+              - patterns:
+                  - pattern: String.format("$TEXT", $VALUE)
+                  - metavariable-regex: {metavariable: $TEXT, regex: '(?s).*=\s*\\"%s\\"'}
+          - focus-metavariable: $VALUE
+
+  - id: regex-check-on-part
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A check with a regular expression looks at only a part of the value. find() is satisfied by one allowed
+      character anywhere, so "[a-z0-9]+" lets everything else through, and "." doesn't match a line break, so
+      ".*<.*" with matches() misses a value that has one. Describe the whole allowed value and use matches(),
+      or anchor it with \A and \z; a pattern that must see line breaks needs Pattern.DOTALL.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-185: Incorrect Regular Expression"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: LOW
+      security-severity: "4.7"
+      license: MIT
+      references: ["https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/regex/Matcher.html#find()"]
+    patterns:
+      - pattern-either:
+          # An allowlist of characters, checked with find()
+          - patterns:
+              - pattern-either:
+                  - patterns:
+                      - pattern: $PAT.matcher($X).find()
+                      - pattern-either:
+                          - pattern-inside: |
+                              class $CLASS { ... $TYPE $PAT = Pattern.compile("$RE", ...); ... }
+                          - pattern-inside: |
+                              $TYPE $PAT = Pattern.compile("$RE", ...);
+                              ...
+                  - pattern: Pattern.compile("$RE", ...).matcher($X).find()
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... !$P2.find() ...>) { ... throw $EX; }
+                  - pattern-inside: |
+                      if (<... !$P2.find() ...>) throw $EX;
+                  - pattern-inside: |
+                      if (<... !$P2.find() ...>) { ... return false; }
+                  - pattern-inside: |
+                      if (<... !$P2.find() ...>) return false;
+                  - pattern-inside: |
+                      return $P2.find();
+              - metavariable-regex: {metavariable: $RE, regex: '^\(?\[(?!\^)(?!(a-z|A-Z)+\])(?=[^\]]*(a-z|A-Z|\\\\w))[^\]]+\]([+*]|\{[0-9,]+\})\)?$'}
+              # "has a letter" in a password policy
+              - metavariable-regex: {metavariable: $X, regex: '(?i)^(?!.*(pass|pwd|secret))'}
+          # A blacklist, checked with matches() without DOTALL
+          - patterns:
+              - pattern-either:
+                  - pattern: $X.matches("$RE")
+                  - pattern: Pattern.matches("$RE", $X)
+                  - pattern: Pattern.compile("$RE").matcher($X).matches()
+                  - pattern: Pattern.compile("$RE", Pattern.CASE_INSENSITIVE).matcher($X).matches()
+                  - patterns:
+                      - pattern: $PAT.matcher($X).matches()
+                      - pattern-either:
+                          - pattern-inside: |
+                              class $CLASS { ... $TYPE $PAT = Pattern.compile("$RE"); ... }
+                          - pattern-inside: |
+                              class $CLASS { ... $TYPE $PAT = Pattern.compile("$RE", Pattern.CASE_INSENSITIVE); ... }
+                          - pattern-inside: |
+                              $TYPE $PAT = Pattern.compile("$RE");
+                              ...
+                          - pattern-inside: |
+                              $TYPE $PAT = Pattern.compile("$RE", Pattern.CASE_INSENSITIVE);
+                              ...
+              - pattern-inside:
+                  patterns:
+                    - pattern-either:
+                        - pattern: |
+                            if (<... $C.matches(...) ...>) { ... throw $EX; }
+                        - pattern: |
+                            if (<... $C.matches(...) ...>) throw $EX;
+                        - pattern: |
+                            if (<... $C.matches(...) ...>) { ... return false; }
+                        - pattern: |
+                            if (<... $C.matches(...) ...>) return false;
+                        - pattern: |
+                            if (<... Pattern.matches(...) ...>) { ... throw $EX; }
+                        - pattern: |
+                            if (<... Pattern.matches(...) ...>) throw $EX;
+                        - pattern: |
+                            if (<... Pattern.matches(...) ...>) { ... return false; }
+                        - pattern: |
+                            if (<... Pattern.matches(...) ...>) return false;
+              - pattern-not-inside: "!($Y)"
+              - metavariable-regex: {metavariable: $RE, regex: '^(\(\?i\))?\^?\.[*+]\??.*(\\\\\.\\\\\.|[<>;|&`'']|script|\$\{|\$\\\\\{).*\.[*+]\$?$'}
+
+  - id: url-check-without-boundary
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A URL or host is accepted by comparing text without the character that ends the host.
+      "https://example.com" is also the start of "https://example.com.evil.net" and
+      "https://example.com@evil.net", "evilexample.com" ends with "example.com", and any URL can contain a
+      trusted name in its path or query. Parse the value with java.net.URI and compare getHost() with the
+      allowed hosts using equals(); for subdomains use endsWith(".example.com"), with the dot.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-346: Origin Validation Error"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "5.9"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    patterns:
+      # Files without such a text are left out at once: the patterns below look at every if or declaration.
+      - pattern-inside:
+          patterns:
+            - pattern-regex: '(?s)\A.*("(https?|wss?)://[^/"]+"|[A-Za-z0-9]\.(com|org|net|io|dev|app|cn|de|fr|uk|eu|local|internal|corp|gov|edu)/?"|\.matches\("|getServerName|"(?i:host)").*\z'
+      - pattern-either:
+          # An origin without a slash after it, a name anywhere in the URL, or a regular expression that starts with "anything"
+          - patterns:
+              - pattern-either:
+                  - patterns:
+                      - pattern: $U.startsWith("$ORIGIN")
+                      - metavariable-regex: {metavariable: $ORIGIN, regex: '^(https?|wss?)://([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+|localhost)(:[0-9]+)?$'}
+                  - patterns:
+                      - pattern-either:
+                          - pattern: $U.contains("$DOMAIN")
+                          - pattern: $U.indexOf("$DOMAIN")
+                      - metavariable-regex: {metavariable: $U, regex: '(?i).*(host|domain|origin|authority|referr?er|url|uri|link|redirect|target)[^.]*$'}
+                      - metavariable-regex: {metavariable: $DOMAIN, regex: '^((https?:)?//)?\.?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|org|net|io|dev|app|cn|de|fr|uk|eu|local|internal|corp|gov|edu)/?$'}
+                  - patterns:
+                      - pattern: $U.matches("$FORM")
+                      - metavariable-regex: {metavariable: $FORM, regex: '^\^?\(?https?\??\)?:(//|\\\\/\\\\/)\(?\.[*+]\??\)?(\\\\?\.)?[A-Za-z0-9-]+\\\\?\.'}
+              - pattern-either:
+                  # The value is refused unless this check passes
+                  - patterns:
+                      - pattern-either:
+                          - pattern-inside: |
+                              if ($COND) { ... throw $EX; }
+                          - pattern-inside: |
+                              if ($COND) throw $EX;
+                          - pattern-inside: |
+                              if ($COND) { ... return false; }
+                          - pattern-inside: |
+                              if ($COND) return false;
+                          - pattern-inside: |
+                              if ($COND) { ... return null; }
+                          - pattern-inside: |
+                              if ($COND) return null;
+                          - pattern-inside: |
+                              if ($COND) { ... return; }
+                          - pattern-inside: |
+                              if ($COND) return;
+                          - pattern-inside: |
+                              if ($COND) { ... return "..."; }
+                          - pattern-inside: |
+                              if ($COND) return "...";
+                      - metavariable-regex: {metavariable: $COND, regex: '(?s).*(!\s*[\w.()]+\.(startsWith|contains|matches)\(|\.indexOf\([^()]*\)\s*(<\s*0|==\s*-1|<=\s*-1))'}
+                  - pattern-inside: boolean $OK = $CHECK;
+                  - patterns:
+                      - pattern-inside: return $OK;
+                      - pattern-inside: |
+                          $RET $METHOD(...) { ... }
+                      - metavariable-regex: {metavariable: $METHOD, regex: '(?i).*(allow|valid|trust|safe|internal|check|verif|permit|accept|same|legal|white)'}
+                  # The origin is echoed for CORS
+                  - pattern-inside: |
+                      if (<... $V.$TEST(...) ...>) { ... $RES.$SET("Access-Control-Allow-Origin", ...); ... }
+          # A domain without the dot or @ before it
+          - patterns:
+              - pattern: $U.endsWith("$DOMAIN")
+              - metavariable-regex: {metavariable: $U, regex: '(?i).*(host|domain|origin|authority|referr?er|mail)[^.]*$'}
+              - metavariable-regex: {metavariable: $DOMAIN, regex: '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|org|net|io|dev|app|cn|de|fr|uk|eu|local|internal|corp|gov|edu)$'}
+          # The own host anywhere in the Referer or Origin header
+          - patterns:
+              - pattern-either:
+                  - pattern: $U.contains($HOST)
+                  - pattern: $U.indexOf($HOST)
+              - metavariable-regex: {metavariable: $U, regex: '(?i).*(referr?er|origin)[^.]*$'}
+              - pattern-either:
+                  - pattern: $U.contains($REQ.getServerName())
+                  - pattern: $U.indexOf($REQ.getServerName())
+                  - pattern: $U.contains($REQ.getHeader("Host"))
+                  - pattern-inside: |
+                      $HOST = $REQ.getServerName();
+                      ...
+                  - patterns:
+                      - pattern-inside: |
+                          $HOST = $REQ.getHeader("$NAME");
+                          ...
+                      - metavariable-regex: {metavariable: $NAME, regex: '(?i)^host$'}
+
+  - id: url-scheme-blacklist
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A URL is refused only when it starts with a known bad scheme ("javascript:", "file:"). Schemes ignore
+      case, a browser also ignores spaces before the scheme and tabs or line breaks inside it, and other
+      schemes do the same harm (data:, vbscript:, jar:file:). Parse the URL with java.net.URI and accept only
+      "http" and "https", compared with equalsIgnoreCase().
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-184: Incomplete List of Disallowed Inputs"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: LOW
+      security-severity: "4.7"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    patterns:
+      # Files without such a text are left out at once: the patterns below look at every if or declaration.
+      - pattern-inside:
+          patterns:
+            - pattern-regex: '(?s)\A.*("(?i:javascript|vbscript|file):).*\z'
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      if ($COND) { ... throw $EX; }
+                  - pattern: |
+                      if ($COND) throw $EX;
+              - metavariable-regex: {metavariable: $COND, regex: '(?is).*\.(startsWith|contains|indexOf)\(\s*"(javascript|vbscript|file):(//)?"'}
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      if ($COND) { ... return false; }
+                  - pattern: |
+                      if ($COND) return false;
+                  - pattern: |
+                      if ($COND) { ... return null; }
+                  - pattern: |
+                      if ($COND) return null;
+                  - pattern: |
+                      if ($COND) { ... return "..."; }
+                  - pattern: |
+                      if ($COND) return "...";
+              - metavariable-regex: {metavariable: $COND, regex: '(?is).*\.(startsWith|contains|indexOf)\(\s*"(javascript|vbscript):(//)?"'}
+      # Not negated, and not a crawler that skips links that lead nowhere
+      - metavariable-regex: {metavariable: $COND, regex: '(?is)^(?!.*(!\s*\w|"(mailto:|tel:|#)))'}
+      # An allowlist as well
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    $RET $METHOD(...) { ... $W.$TEST("$GOOD"); ... }
+                - pattern: |
+                    $RET $METHOD(...) { ... "$GOOD".$TEST(...); ... }
+                - pattern: |
+                    $RET $METHOD(...) { ... if (<... $W.$TEST("$GOOD") ...>) { ... } ... }
+                - pattern: |
+                    $RET $METHOD(...) { ... if (<... "$GOOD".$TEST(...) ...>) { ... } ... }
+            - metavariable-regex: {metavariable: $GOOD, regex: '^(https?(:.*)?|/)$'}
+
+  - id: ssrf-address-blacklist
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Internal addresses are refused with a list that leaves some out. As text, "localhost" and "127.0.0.1"
+      are also "127.1", "0.0.0.0", "[::1]" and any name that resolves to them; as InetAddress,
+      isLoopbackAddress() and isSiteLocalAddress() don't cover 169.254.169.254, the cloud metadata service
+      (isLinkLocalAddress()). Allow known hosts. If any public host must work, resolve the name once, refuse
+      loopback, any-local, link-local, site-local and unique local IPv6 (fc00::/7), and connect to that
+      address.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "5.9"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    patterns:
+      # Files without such a text are left out at once: the patterns below look at every if or declaration.
+      - pattern-inside:
+          patterns:
+            - pattern-regex: '(?s)\A.*("(https?://)?localhost"|"127\.|"10\."|"192\.168|"169\.254|is(Loopback|SiteLocal)Address).*\z'
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      if ($COND) { ... throw $EX; }
+                  - pattern: |
+                      if ($COND) throw $EX;
+                  - patterns:
+                      - pattern-either:
+                          - pattern: |
+                              if ($COND) { ... return false; }
+                          - pattern: |
+                              if ($COND) return false;
+                      - pattern-inside: |
+                          $RET $CHECK(...) { ... }
+                      - metavariable-regex: {metavariable: $CHECK, regex: '(?i).*(allow|valid|safe|check|permit|trust|verif|accept)'}
+              # A host or address compared with a fixed one, and not negated
+              - metavariable-regex: {metavariable: $COND, regex: '(?is)^(?!.*(!\s*[\w"]|remote|client|server|bind|listen|request)).*(\w*(host|ip|addr|address|url|uri|domain|target)(name)?(\(\))?(\.toLowerCase\([^()]*\))?\.(equals|equalsIgnoreCase|startsWith|contains)\(\s*"(https?://)?(localhost|127\.(0\.0\.1)?|10\.|192\.168\.?|169\.254[0-9.]*)"|"(localhost|127\.0\.0\.1)"\.equals(IgnoreCase)?\(\s*[\w.]*(host|ip|addr|address|url|uri|domain|target)(name)?(\(\))?\s*\))'}
+              # The resolved address is checked as well
+              - pattern-not-inside: |
+                  $RET $METHOD(...) { ... $A.isLoopbackAddress(); ... }
+              - pattern-not-inside: |
+                  $RET $METHOD(...) { ... if (<... $A.isLoopbackAddress() ...>) { ... } ... }
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      if ($COND) { ... throw $EX; }
+                  - pattern: |
+                      if ($COND) throw $EX;
+                  - pattern: |
+                      if ($COND) { ... return false; }
+                  - pattern: |
+                      if ($COND) return false;
+              - metavariable-regex: {metavariable: $COND, regex: '(?s)^(?!.*(!\s*\w|isLinkLocalAddress)).*\.is(Loopback|SiteLocal)Address\(\)'}
+              - pattern-either:
+                  - pattern-inside: |
+                      $RET $METHOD(...) { ... InetAddress.getByName($NAME); ... }
+                  - pattern-inside: |
+                      $RET $METHOD(...) { ... InetAddress.getAllByName($NAME); ... }
+                  - pattern-inside: |
+                      $RET $METHOD(..., InetAddress $A, ...) { ... }
+              - pattern-not-inside: |
+                  $RET $METHOD(...) { ... $B.isLinkLocalAddress(); ... }
+              - pattern-not-inside: |
+                  $RET $METHOD(...) { ... if (<... $B.isLinkLocalAddress() ...>) { ... } ... }
+
+  - id: xxe-partial-protection
+    languages: [java]
+    severity: WARNING
+    message: >-
+      An XML parser gets only a part of the settings that stop external entities. Without
+      external-parameter-entities=false a document still loads an external DTD that sends files out;
+      setExpandEntityReferences(false) and IS_REPLACING_ENTITY_REFERENCES don't stop loading at all; and a
+      TransformerFactory or SchemaFactory needs ACCESS_EXTERNAL_DTD="" next to the stylesheet or schema
+      property. Set the feature http://apache.org/xml/features/disallow-doctype-decl to true, or for the
+      others both properties to "".
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A05:2021 - Security Misconfiguration"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.5"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $F.setFeature("$NAME", false)
+              - metavariable-regex: {metavariable: $NAME, regex: '^http://xml\.org/sax/features/external-general-entities$'}
+              - pattern-not-inside:
+                  patterns:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $F.$SET($KEY, ...); ... }
+                    - metavariable-regex: {metavariable: $KEY, regex: '(?i).*(disallow.doctype|SUPPORT_DTD|supportDTD|ACCESS_EXTERNAL_DTD|accessExternalDTD|SECURE_PROCESSING|secure-processing|external-parameter|parameter_entit)'}
+          - patterns:
+              - pattern: $F.setFeature("$NAME", false)
+              - metavariable-regex: {metavariable: $NAME, regex: '^http://xml\.org/sax/features/external-parameter-entities$'}
+              - pattern-not-inside:
+                  patterns:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $F.$SET($KEY, ...); ... }
+                    - metavariable-regex: {metavariable: $KEY, regex: '(?i).*(disallow.doctype|SUPPORT_DTD|supportDTD|ACCESS_EXTERNAL_DTD|accessExternalDTD|SECURE_PROCESSING|secure-processing|external-general|general_entit)'}
+          - patterns:
+              - pattern: $F.setExpandEntityReferences(false)
+              - pattern-not-inside:
+                  patterns:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $F.$SET($KEY, ...); ... }
+                    - metavariable-regex: {metavariable: $KEY, regex: '(?i).*(disallow.doctype|SUPPORT_DTD|supportDTD|ACCESS_EXTERNAL_DTD|accessExternalDTD|SECURE_PROCESSING|secure-processing|external-|_entit)'}
+          - patterns:
+              - pattern: $F.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, $NO)
+              - metavariable-regex: {metavariable: $NO, regex: '(?i)^(Boolean\.)?false$'}
+              - pattern-not-inside:
+                  patterns:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $F.$SET($KEY, ...); ... }
+                    - metavariable-regex: {metavariable: $KEY, regex: '(?i).*(disallow.doctype|SUPPORT_DTD|supportDTD|ACCESS_EXTERNAL_DTD|accessExternalDTD|SECURE_PROCESSING|secure-processing|SUPPORTING_EXTERNAL|isSupportingExternal)'}
+          - patterns:
+              - pattern-either:
+                  - pattern: $F.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, ...)
+                  - pattern: $F.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, ...)
+                  - pattern: $F.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, ...)
+              - pattern-not-inside:
+                  patterns:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $F.$SET($KEY, ...); ... }
+                    - metavariable-regex: {metavariable: $KEY, regex: '(?i).*(disallow.doctype|SUPPORT_DTD|supportDTD|ACCESS_EXTERNAL_DTD|accessExternalDTD|SECURE_PROCESSING|secure-processing)'}
+
+  - id: deserialization-blacklist
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Deserialization is limited by a list of forbidden classes, or by an allowlist that doesn't end in "!*"
+      and so refuses nothing. New gadget chains use other classes, and one is enough to run code. Name the
+      classes that may be read and refuse the rest:
+      ObjectInputFilter.Config.createFilter("com.example.Dto;java.base/*;!*"), or a resolveClass() that throws
+      unless the name is on the list. Better, don't deserialize data others can change.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: ObjectInputFilter.Config.createFilter("$FILTER")
+              # At least one class pattern (limits have a "="), and nothing that refuses the rest
+              - metavariable-regex: {metavariable: $FILTER, regex: '^(?!.*!\*)(.*;)?\s*!?[\w.$/]+\*{0,2}\s*(;.*)?$'}
+          - patterns:
+              - pattern-inside: |
+                  $RET resolveClass(...) { ... }
+              - pattern-inside: |
+                  $RET $METHOD(...) { ... super.resolveClass(...); ... }
+              - pattern-either:
+                  - pattern: |
+                      if (<... $LIST.contains($NAME) ...>) { ... throw $EX; }
+                  - pattern: |
+                      if (<... $LIST.contains($NAME) ...>) throw $EX;
+                  - pattern: |
+                      if (<... $NAME.startsWith($BAD) ...>) { ... throw $EX; }
+                  - pattern: |
+                      if (<... $NAME.startsWith($BAD) ...>) throw $EX;
+                  - pattern: |
+                      if (<... $NAME.equals($BAD) ...>) { ... throw $EX; }
+                  - pattern: |
+                      if (<... $NAME.equals($BAD) ...>) throw $EX;
+                  - pattern: |
+                      if (<... $NAME.contains($BAD) ...>) { ... throw $EX; }
+                  - pattern: |
+                      if (<... $NAME.contains($BAD) ...>) throw $EX;
+                  - pattern: |
+                      if (<... $NAME.matches($BAD) ...>) { ... throw $EX; }
+                  - pattern: |
+                      if (<... $NAME.matches($BAD) ...>) throw $EX;
+                  - pattern: |
+                      if (<... $RE.matcher($NAME).$M() ...>) { ... throw $EX; }
+                  - pattern: |
+                      if (<... $RE.matcher($NAME).$M() ...>) throw $EX;
+              - pattern-not: |
+                  if (<... !$LIST.contains($NAME) ...>) { ... }
+              - pattern-not: |
+                  if (<... !$NAME.startsWith($BAD) ...>) { ... }
+              - pattern-not: |
+                  if (<... !$NAME.equals($BAD) ...>) { ... }
+              - pattern-not: |
+                  if (<... !$NAME.contains($BAD) ...>) { ... }
+              - pattern-not: |
+                  if (<... !$NAME.matches($BAD) ...>) { ... }
+              - pattern-not: |
+                  if (<... !$RE.matcher($NAME).$M() ...>) { ... }
+
+  - id: expression-blacklist
+    languages: [java]
+    severity: WARNING
+    message: >-
+      An expression or script is run after a search for forbidden words ("Runtime", "java.lang"). Expression
+      languages can build any word from parts ("Run" + "time"), reach classes by reflection and use names the
+      list doesn't have. Don't evaluate text that others can write. If you must, use a context without types
+      and methods, such as Spring's SimpleEvaluationContext.forReadOnlyDataBinding(), or a language that has
+      no access to Java classes.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_in_Java_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $ENGINE.eval($X, ...)
+          - pattern: |
+              $PARSER.parseExpression($X, ...)
+          - pattern: |
+              $PARSER.parseRaw($X)
+          - pattern: |
+              (GroovyShell $SHELL).evaluate($X, ...)
+          - pattern: |
+              (GroovyShell $SHELL).parse($X, ...)
+          - pattern: |
+              Ognl.getValue($X, ...)
+          - pattern: |
+              Ognl.parseExpression($X)
+          - pattern: |
+              MVEL.eval($X, ...)
+          - pattern: |
+              MVEL.compileExpression($X, ...)
+          - pattern: |
+              JexlEngine.createExpression($X)
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $X.contains("$WORD") ...>) { ... throw $EX; }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("$WORD") ...>) throw $EX;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("$WORD") ...>) { ... return $OUT; }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.contains("$WORD") ...>) return $OUT;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("$WORD") ...>) { ... throw $EX; }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("$WORD") ...>) throw $EX;
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("$WORD") ...>) { ... return $OUT; }
+                      ...
+                  - pattern-inside: |
+                      if (<... $X.matches("$WORD") ...>) return $OUT;
+                      ...
+              - metavariable-regex: {metavariable: $WORD, regex: '(?i).*(runtime|java|class|exec|process|system|reflect|import|new\b|T\s*\()'}
+          - pattern-either:
+              - pattern-inside: |
+                  for ($T $WORD : $LIST) { ... if (<... $X.contains($WORD) ...>) { ... throw $EX; } ... }
+                  ...
+              - pattern-inside: |
+                  for ($T $WORD : $LIST) { ... if (<... $X.contains($WORD) ...>) throw $EX; ... }
+                  ...
+
+  - id: auth-check-on-raw-uri
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A filter or interceptor lets a request skip the login or permission check because its raw URI contains,
+      starts with or ends with some text. getRequestURI() is what the client sent, neither decoded nor
+      normalized: "/admin/users;.js", "/public/../admin" or "/login/..;/admin" match the exception and still
+      reach the protected page. Decide on getServletPath() plus getPathInfo(), which the server has decoded
+      and normalized, compare with equals() or a RequestMatcher, and protect every path by default.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-288: Authentication Bypass Using an Alternate Path or Channel"]
+      owasp: ["A07:2021 - Identification and Authentication Failures"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "6.8"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.getRequestURI()
+      - pattern: $REQ.getRequestURL()
+    pattern-sanitizers:
+      # Cleaned: decoded, normalized, without path parameters
+      - patterns:
+          - pattern: $X.$CLEAN(...)
+          - metavariable-regex: {metavariable: $CLEAN, regex: '(?i)^(\w*normali[sz]e\w*|cleanPath|getPathWithinApplication|removeSemicolonContent)$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $URI.contains(...)
+              - pattern: $URI.endsWith(...)
+              - pattern: $URI.startsWith(...)
+              - pattern: $URI.indexOf(...)
+              - pattern: $URI.matches(...)
+          - focus-metavariable: $URI
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $U.$TEST(...) ...>) { ... $CHAIN.doFilter(...); ... return; }
+                      - pattern-inside: |
+                          if (<... $U.$TEST(...) ...>) { $CHAIN.doFilter(...); } else { ... }
+                      - patterns:
+                          - pattern-either:
+                              - pattern-inside: |
+                                  if (<... $U.$TEST(...) ...>) { ... return true; }
+                              - pattern-inside: |
+                                  if (<... $U.$TEST(...) ...>) return true;
+                          - pattern-inside: |
+                              $RET $METHOD(...) { ... }
+                          - metavariable-regex: {metavariable: $METHOD, regex: '^(preHandle|shouldNotFilter|isAccessAllowed)$'}
+                  - pattern-not-inside: |
+                      if (<... !$U.$TEST(...) ...>) { ... }
+                  # It is an access check: the class says so, or the method refuses requests
+                  - pattern-either:
+                      - patterns:
+                          - pattern-inside: |
+                              class $CLASS { ... }
+                          - metavariable-regex: {metavariable: $CLASS, regex: '(?i)^(?!.*log(?!in|on|out)).*(auth|login|session|token|jwt|permission|security|access|admin|sso)'}
+                      - pattern-inside: |
+                          $RET $METHOD(...) { ... $RES.sendRedirect(...); ... }
+                      - pattern-inside: |
+                          $RET $METHOD(...) { ... $RES.sendError(...); ... }
+                      - pattern-inside: |
+                          $RET $METHOD(...) { ... $RES.setStatus($CODE); ... }
+              - patterns:
+                  - pattern-inside: |
+                      $RET shouldNotFilter(...) { ... return <... $U.$TEST(...) ...>; }
+                  - pattern-inside: |
+                      class $CLASS { ... }
+                  - metavariable-regex: {metavariable: $CLASS, regex: '(?i)^(?!.*log(?!in|on|out)).*(auth|login|session|token|jwt|permission|security|access|admin|sso)'}
+
+  - id: upload-extension-check
+    languages: [java]
+    severity: WARNING
+    message: >-
+      The type of an uploaded file is decided on a part of its name that isn't the last extension: a name that
+      contains ".png" can be "x.png.jsp", and split("\.")[1] of "x.png.jsp" is "png". Or only known bad
+      endings are refused, which misses ".JSP" and ".jspx". Take the text after the last dot
+      (FilenameUtils.getExtension()), compare it with a list of allowed extensions, and store the file under a
+      name you generate, outside the web root.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type"]
+      owasp: ["A04:2021 - Insecure Design"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "5.9"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"]
+    mode: taint
+    pattern-sources:
+      - pattern: $FILE.getOriginalFilename()
+      - pattern: $PART.getSubmittedFileName()
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $X.$EXT(...)
+          - metavariable-regex: {metavariable: $EXT, regex: '(?i)^(get\w*Extension|extName|getSuffix|size|length)$'}
+      - pattern: $X.substring($X.lastIndexOf(...), ...)
+      - pattern: $X.substring($X.lastIndexOf(...) + 1, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $NAME.contains("$EXT")
+          - metavariable-regex: {metavariable: $EXT, regex: '^\.[A-Za-z0-9]{2,5}$'}
+          - focus-metavariable: $NAME
+      - patterns:
+          - pattern: $NAME.split("$DOT")[1]
+          - metavariable-regex: {metavariable: $DOT, regex: '^(\\\\\.|\[\.\])$'}
+          - focus-metavariable: $NAME
+      # An extension looked for with find() and no end anchor
+      - patterns:
+          - pattern: $PAT.matcher($NAME).find()
+          - pattern-either:
+              - pattern-inside: |
+                  class $CLASS { ... $TYPE $PAT = Pattern.compile("$RE", ...); ... }
+              - pattern-inside: |
+                  $TYPE $PAT = Pattern.compile("$RE", ...);
+                  ...
+          - metavariable-regex: {metavariable: $RE, regex: '^(?!.*\\\\[^.s])[^$]*(\\\\\.|\[\.\])\(?(\?:)?[A-Za-z0-9|]{2,40}\)?$'}
+          - focus-metavariable: $NAME
+      - patterns:
+          - pattern: $NAME.endsWith("$BAD")
+          - metavariable-regex: {metavariable: $BAD, regex: '(?i)^\.(jspx?|php\d?|exe|sh|html?|svg|war|jar|bat)$'}
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $N.endsWith(...) ...>) { ... throw $EX; }
+              - pattern-inside: |
+                  if (<... $N.endsWith(...) ...>) throw $EX;
+              - pattern-inside: |
+                  if (<... $N.endsWith(...) ...>) { ... return $OUT; }
+              - pattern-inside: |
+                  if (<... $N.endsWith(...) ...>) return $OUT;
+              - pattern-inside: |
+                  if (<... $N.endsWith(...) ...>) { ... return; }
+              - pattern-inside: |
+                  if (<... $N.endsWith(...) ...>) return;
+          - pattern-not-inside: "!$N.endsWith(...)"
+          - pattern-not-inside: "!($N)"
+          - focus-metavariable: $NAME
+
+  - id: quote-escape-without-backslash
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Quotes in a value are escaped with a backslash, but backslashes in the value are not. For the input \'
+      the result is \\', an escaped backslash and a free quote, so the value ends the string and adds its own
+      code. Use what the target offers: bind parameters for SQL, an argument list without a shell for
+      commands, a JSON library or OWASP Encode.forJavaScript() for scripts. If you must escape by hand,
+      replace the backslash first.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-116: Improper Encoding or Escaping of Output"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "6.0"
+      license: MIT
+      references: ["https://cwe.mitre.org/data/definitions/116.html"]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $X.replace("$QUOTE", "$ESC")
+              - pattern: $X.replaceAll("$QUOTE", "$ESC")
+              - pattern: StringUtils.replace($X, "$QUOTE", "$ESC")
+          - metavariable-regex: {metavariable: $QUOTE, regex: '^(\\"|'')$'}
+          - metavariable-regex: {metavariable: $ESC, regex: '^(\\\\)+(\\"|'')$'}
+          # The backslash was replaced before
+          - metavariable-regex: {metavariable: $X, regex: '(?s)^(?!.*"(\\\\)+", *")'}
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $Z.$REPLACE("$SLASH", ...); ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... StringUtils.$REPLACE($Z, "$SLASH", ...); ... }
+                - metavariable-regex: {metavariable: $SLASH, regex: '^(\\\\)+$'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $ST.executeQuery($S, ...)
+              - pattern: $ST.executeUpdate($S, ...)
+              - pattern: (Statement $ST).execute($S, ...)
+              - pattern: $CONN.prepareStatement($S, ...)
+              - pattern: $EM.createQuery($S, ...)
+              - pattern: $EM.createNativeQuery($S, ...)
+              - pattern: (JdbcTemplate $JDBC).$RUN($S, ...)
+              - pattern: (ScriptEngine $JS).eval($S, ...)
+              - pattern: $VIEW.evaluateJavascript($S, ...)
+              - pattern: Runtime.getRuntime().exec($S, ...)
+              - pattern: new ProcessBuilder(..., $S, ...)
+          - focus-metavariable: $S
+      # A script in a page
+      - patterns:
+          - pattern: $TEXT + $S
+          - metavariable-regex: {metavariable: $TEXT, regex: '(?is).*(<script[^<]*|\bon\w+=[^>]*|\b(var|let|const) \w+ ?= ?)(\\"|'')"$'}
+          - focus-metavariable: $S
+
+  - id: redirect-check-allows-other-host
+    languages: [java]
+    severity: WARNING
+    message: >-
+      A redirect target is accepted because it starts with "/", as a path on this site would. "//evil.example"
+      and "/\evil.example" start with "/" too, and a browser goes to that host. Refuse a second "/" or "\"
+      after the first, or parse the target with java.net.URI and require that it has neither scheme nor host.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2021 - Broken Access Control"]
+      confidence: HIGH
+      impact: MEDIUM
+      likelihood: MEDIUM
+      security-severity: "5.9"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    patterns:
+      - pattern: $U.startsWith("/")
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (<... $U.startsWith("/") ...>) { ... $RES.sendRedirect($U); ... }
+                  - pattern-inside: |
+                      if (<... $U.startsWith("/") ...>) { ... return "redirect:" + $U; ... }
+                  - pattern-inside: |
+                      if (<... $U.startsWith("/") ...>) { ... return new RedirectView($U, ...); ... }
+                  - pattern-inside: |
+                      if (<... $U.startsWith("/") ...>) { ... $RES.setHeader("Location", $U); ... }
+                  - pattern-inside: |
+                      if (<... !$U.startsWith("/") ...>) { ... }
+                      ...
+                      $RES.sendRedirect($U);
+                  - pattern-inside: |
+                      if (<... !$U.startsWith("/") ...>) { ... }
+                      ...
+                      return "redirect:" + $U;
+                  - pattern-inside: |
+                      if (<... !$U.startsWith("/") ...>) { ... }
+                      ...
+                      return new RedirectView($U, ...);
+                  - pattern-inside: |
+                      if (<... !$U.startsWith("/") ...>) { ... }
+                      ...
+                      $RES.setHeader("Location", $U);
+          - patterns:
+              - pattern-inside: return $OK;
+              - pattern-inside: |
+                  $RET $METHOD(...) { ... }
+              - metavariable-regex: {metavariable: $METHOD, regex: '(?i).*(redirect|returnurl|safeurl|localurl|relativeurl)'}
+      # The second character is looked at, or the host
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $V.startsWith("//"); ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... if (<... $V.startsWith("//") ...>) { ... } ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $V.contains("//"); ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... if (<... $V.contains("//") ...>) { ... } ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $V.charAt(1); ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... if (<... $V.charAt(1) ...>) { ... } ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $V.getHost(); ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... if (<... $V.getHost() ...>) { ... } ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $V.isAbsolute(); ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... if (<... $V.isAbsolute() ...>) { ... } ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... if (<... $V.matches(...) ...>) { ... } ... }
+      - pattern-not-inside: |
+          $RET $METHOD(...) { ... $V.matches(...); ... }
+      - pattern-not-inside: "!$U.startsWith(...) && $REST"
+
+  - id: injection-token-blacklist
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Input is cleaned or refused with a list of characters or words that are dangerous in a shell, SQL or
+      HTML (";", "&&", "select", "<script"). Lists like this are incomplete (a line break or $(...) also
+      starts a command, /**/ separates SQL words) and they break valid input. Pass the value so that it can't
+      become code: bind parameters for SQL, an argument list without a shell for commands, escaping for the
+      output's context in HTML.
+    metadata:
+      category: security
+      subcategory: [audit]
+      cwe: ["CWE-184: Incomplete List of Disallowed Inputs"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+      impact: HIGH
+      likelihood: LOW
+      security-severity: "5.9"
+      license: MIT
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"]
+    patterns:
+      # Files without such a text are left out at once: the patterns below look at every if or declaration.
+      - pattern-inside:
+          patterns:
+            - pattern-regex: '(?s)\A.*("\s*(&&|`|\$\(|(?i:drop|union|insert|truncate|exec|</?script|javascript:|onerror))).*\z'
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $X.contains($WORD)
+                  - pattern: $X.indexOf($WORD)
+                  - pattern: $X.replace($WORD, ...)
+              - pattern-inside: |
+                  for ($T $WORD : $LIST) { ... }
+          - pattern: $X.contains($LIST[$I])
+          - pattern: $X.indexOf($LIST[$I])
+          - pattern: $X.replace($LIST[$I], ...)
+          - pattern: $LIST.stream().anyMatch($X::contains)
+          - patterns:
+              - pattern: $X.contains($WORD)
+              - pattern-inside: $LIST.stream().anyMatch($WORD -> ...)
+      - pattern-either:
+          - pattern-inside: |
+              class $CLASS { ... $TYPE $LIST = $INIT; ... }
+          - pattern-inside: |
+              $TYPE $LIST = $INIT;
+              ...
+      # Reported at the replace() inside
+      - pattern-not-inside: |
+          if ($X.contains($WORD)) { ... $X.replace($WORD, ...); ... }
+      # Enough of one kind to be sure: ";" and "|" alone are separators, "select" alone is an HTML element.
+      - metavariable-regex: {metavariable: $INIT, regex: '(?is)^(?=.*"\s*;\s*").*"\s*(&&|`|\$\()\s*"|^(?=.*"\s*select\s*").*"\s*(drop|union|insert|truncate|exec)\s*"|.*"(</?script|javascript:|onerror)'}

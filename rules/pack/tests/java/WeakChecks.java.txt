@@ -1,0 +1,592 @@
+package example;
+
+class XssFilter {
+  private static final Pattern SCRIPT = Pattern.compile("<script>(.*?)</script>", Pattern.CASE_INSENSITIVE);
+
+  // ruleid: html-tag-blacklist
+  String strip(String value) {
+    value = value.replaceAll("(?i)<script.*?>.*?</script>", "");
+    value = value.replaceAll("onerror", "");
+    return value;
+  }
+
+  // ruleid: html-tag-blacklist
+  String stripCompiled(String value) {
+    return SCRIPT.matcher(value).replaceAll("");
+  }
+
+  // ruleid: html-tag-blacklist
+  String stripLocal(String value) {
+    Pattern p = Pattern.compile("javascript:", Pattern.CASE_INSENSITIVE);
+    value = p.matcher(value).replaceAll("");
+    p = Pattern.compile("onload(.*?)=");
+    return p.matcher(value).replaceAll("");
+  }
+
+  // ok: html-tag-blacklist
+  String json(String value) {
+    return value.replace("</script", "<\\/script");
+  }
+
+  // ok: html-tag-blacklist
+  String summary(String html) {
+    return html.replaceAll("<script[^>]*>.*?</script>", "").replaceAll("<[^>]+>", "");
+  }
+
+  // ok: html-tag-blacklist
+  String escape(String value) {
+    return HtmlUtils.htmlEscape(value).replaceAll("\\s+", " ");
+  }
+
+  String quotes(String name, StringBuilder sb) {
+    // ruleid: html-escape-misses-quote
+    sb.append("<a title='" + StringEscapeUtils.escapeHtml4(name) + "'>");
+    String safe = StringEscapeUtils.escapeHtml4(name);
+    // ruleid: html-escape-misses-quote
+    sb.append("<input value='").append(safe).append("'>");
+    // ok: html-escape-misses-quote
+    sb.append("<input value=\"" + safe + "\">");
+    // ok: html-escape-misses-quote
+    sb.append("<input value='" + HtmlUtils.htmlEscape(name) + "'>");
+    // ok: html-escape-misses-quote
+    sb.append("<p>" + safe + "</p>");
+    String tags = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    // ruleid: html-escape-misses-quote
+    sb.append("<input value=\"" + tags + "\">");
+    // ok: html-escape-misses-quote
+    sb.append("<p>" + tags + "</p>");
+    String all = name.replace("<", "&lt;").replace("\"", "&quot;");
+    // ok: html-escape-misses-quote
+    sb.append("<input value=\"" + all + "\">");
+    String all2 = name.replace("\"", "&quot;").replace("<", "&lt;");
+    // ok: html-escape-misses-quote
+    return "<input value=\"" + all2 + "\">";
+  }
+
+  private static final Pattern NAME = Pattern.compile("[a-zA-Z0-9_-]+");
+  private static final Pattern NAME_ALL = Pattern.compile("^[a-zA-Z0-9_-]+$");
+  private static final Pattern BAD = Pattern.compile("[^a-zA-Z0-9_-]");
+
+  void names(String name, String password) {
+    // ruleid: regex-check-on-part
+    if (!NAME.matcher(name).find()) {
+      throw new IllegalArgumentException();
+    }
+    // ok: regex-check-on-part
+    if (!NAME.matcher(name).matches()) {
+      throw new IllegalArgumentException();
+    }
+    // ok: regex-check-on-part
+    if (!NAME_ALL.matcher(name).find()) {
+      throw new IllegalArgumentException();
+    }
+    // ok: regex-check-on-part
+    if (BAD.matcher(name).find()) {
+      throw new IllegalArgumentException();
+    }
+    // ok: regex-check-on-part
+    if (!Pattern.compile("[a-zA-Z]+").matcher(password).find()) {
+      throw new IllegalArgumentException();
+    }
+  }
+
+  boolean isValidName(String name) {
+    // ruleid: regex-check-on-part
+    return Pattern.compile("[\\w.-]+").matcher(name).find();
+  }
+
+  boolean hasLetter(String name) {
+    // ok: regex-check-on-part
+    return Pattern.compile("[a-zA-Z]+").matcher(name).find();
+  }
+
+  boolean words(String text) {
+    // ok: regex-check-on-part
+    if (text.matches(".*[a-z].*")) {
+      return false;
+    }
+    // ruleid: regex-check-on-part
+    if (text.matches(".*[<>].*")) {
+      return false;
+    }
+    // ok: regex-check-on-part
+    if (text.matches("(?s).*[<>].*")) {
+      return false;
+    }
+    // ruleid: regex-check-on-part
+    if (Pattern.matches(".*\\.\\..*", text)) throw new IllegalArgumentException();
+    // ok: regex-check-on-part
+    return Pattern.compile(".*;.*", Pattern.DOTALL).matcher(text).matches();
+  }
+}
+
+class Urls {
+  void go(String url, HttpServletResponse res) throws Exception {
+    // ruleid: url-check-without-boundary
+    if (!url.startsWith("https://example.com")) {
+      throw new IllegalArgumentException();
+    }
+    // ok: url-check-without-boundary
+    if (!url.startsWith("https://example.com/")) {
+      throw new IllegalArgumentException();
+    }
+    // ruleid: url-check-without-boundary
+    if (!url.contains("example.com")) return;
+    String host = new URI(url).getHost();
+    // ruleid: url-check-without-boundary
+    if (host.endsWith("example.com")) res.sendRedirect(url);
+    // ok: url-check-without-boundary
+    if (host.endsWith(".example.com") || host.equals("example.com")) res.sendRedirect(url);
+    // ruleid: url-check-without-boundary
+    if (!url.matches("https?://.*\\.example\\.com/.*")) return;
+    // ok: url-check-without-boundary
+    if (!url.matches("https://[a-z]+\\.example\\.com/.*")) return;
+    // ok: url-check-without-boundary
+    if (url.contains("youtube.com")) embed(url);
+  }
+
+  boolean isAllowedOrigin(String origin) {
+    // ruleid: url-check-without-boundary
+    return origin.startsWith("http://localhost") || origin.equals("https://example.com");
+  }
+
+  boolean isValidArchive(String fileName) {
+    // ok: url-check-without-boundary
+    return fileName.matches(".*\\.tar\\.gz");
+  }
+
+  boolean isInternal(User user) {
+    // ruleid: url-check-without-boundary
+    return user.getEmail().endsWith("example.com");
+  }
+
+  boolean isInternal2(User user) {
+    // ok: url-check-without-boundary
+    return user.getEmail().endsWith("@example.com");
+  }
+
+  boolean csrf(HttpServletRequest req) {
+    String referer = req.getHeader("Referer");
+    String host = req.getServerName();
+    // ruleid: url-check-without-boundary
+    if (referer != null && !referer.contains(host)) {
+      return false;
+    }
+    // ok: url-check-without-boundary
+    return host.equals(URI.create(referer).getHost());
+  }
+
+  String link(String url) {
+    // ruleid: url-scheme-blacklist
+    if (url.startsWith("javascript:")) {
+      return "";
+    }
+    return "<a href=\"" + url + "\">";
+  }
+
+  void fetch(String url) {
+    // ruleid: url-scheme-blacklist
+    if (url.toLowerCase().startsWith("file:")) throw new IllegalArgumentException();
+  }
+
+  String link2(String url) {
+    // ok: url-scheme-blacklist
+    if (!url.startsWith("http://") && !url.startsWith("https://") || url.contains("javascript:")) {
+      return "";
+    }
+    return url;
+  }
+
+  String crawl(String href) {
+    // ok: url-scheme-blacklist
+    if (href.startsWith("#") || href.startsWith("javascript:")) {
+      return null;
+    }
+    return href;
+  }
+
+  String remote(String url) {
+    // ok: url-scheme-blacklist
+    if (url.startsWith("file:")) {
+      return null;
+    }
+    return url;
+  }
+
+  String local(String url) {
+    // ok: url-scheme-blacklist
+    if (url.startsWith("file:")) {
+      return url.substring(5);
+    }
+    return url;
+  }
+
+  void ssrf(String url) throws Exception {
+    String host = new URI(url).getHost();
+    // ruleid: ssrf-address-blacklist
+    if ("localhost".equals(host) || host.startsWith("127.")) {
+      throw new IllegalArgumentException();
+    }
+  }
+
+  void ssrf2(String host) throws Exception {
+    InetAddress a = InetAddress.getByName(host);
+    // ruleid: ssrf-address-blacklist
+    if (a.isLoopbackAddress() || a.isSiteLocalAddress()) {
+      throw new IllegalArgumentException();
+    }
+  }
+
+  void ssrf3(String host) throws Exception {
+    InetAddress a = InetAddress.getByName(host);
+    // ok: ssrf-address-blacklist
+    if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress()) {
+      throw new IllegalArgumentException();
+    }
+  }
+
+  String ownIp(NetworkInterface nic) {
+    for (InetAddress a : Collections.list(nic.getInetAddresses())) {
+      // ok: ssrf-address-blacklist
+      if (!a.isLoopbackAddress() && a.isSiteLocalAddress()) {
+        return a.getHostAddress();
+      }
+    }
+    return null;
+  }
+
+  boolean needsTls(String host) {
+    // ok: ssrf-address-blacklist
+    if (host.equals("localhost")) {
+      return false;
+    }
+    return true;
+  }
+
+  boolean isAllowedHost(String host) {
+    // ruleid: ssrf-address-blacklist
+    if (host.equals("localhost") || host.equals("127.0.0.1")) {
+      return false;
+    }
+    return true;
+  }
+
+  boolean dev(String host) {
+    // ok: ssrf-address-blacklist
+    return host.equals("localhost");
+  }
+}
+
+class Xml {
+  void general() throws Exception {
+    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+    // ruleid: xxe-partial-protection
+    f.setFeature("http://xml.org/sax/features/external-general-entities", false);
+    f.newDocumentBuilder();
+  }
+
+  void both() throws Exception {
+    SAXParserFactory f = SAXParserFactory.newInstance();
+    // ok: xxe-partial-protection
+    f.setFeature("http://xml.org/sax/features/external-general-entities", false);
+    // ok: xxe-partial-protection
+    f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+  }
+
+  void expand() throws Exception {
+    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+    // ruleid: xxe-partial-protection
+    f.setExpandEntityReferences(false);
+  }
+
+  void doctype() throws Exception {
+    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+    f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+    // ok: xxe-partial-protection
+    f.setExpandEntityReferences(false);
+  }
+
+  void sheet() throws Exception {
+    TransformerFactory f = TransformerFactory.newInstance();
+    // ruleid: xxe-partial-protection
+    f.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+  }
+
+  void sheet2() throws Exception {
+    TransformerFactory f = TransformerFactory.newInstance();
+    f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+    // ok: xxe-partial-protection
+    f.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+  }
+
+  void stream() throws Exception {
+    XMLInputFactory f = XMLInputFactory.newInstance();
+    // ruleid: xxe-partial-protection
+    f.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
+  }
+
+  void stream2() throws Exception {
+    XMLInputFactory f = XMLInputFactory.newInstance();
+    f.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+    // ok: xxe-partial-protection
+    f.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
+  }
+}
+
+class Filters {
+  void f(ObjectInputStream in) {
+    // ruleid: deserialization-blacklist
+    in.setObjectInputFilter(ObjectInputFilter.Config.createFilter("!org.apache.commons.collections.**;!bsh.*"));
+    // ruleid: deserialization-blacklist
+    in.setObjectInputFilter(ObjectInputFilter.Config.createFilter("com.example.*;java.base/*"));
+    // ok: deserialization-blacklist
+    in.setObjectInputFilter(ObjectInputFilter.Config.createFilter("com.example.*;java.base/*;!*"));
+    // ok: deserialization-blacklist
+    in.setObjectInputFilter(ObjectInputFilter.Config.createFilter("maxdepth=5;maxbytes=100000"));
+  }
+}
+
+class Blacklisting extends ObjectInputStream {
+  protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+    // ruleid: deserialization-blacklist
+    if (FORBIDDEN.contains(desc.getName())) {
+      throw new InvalidClassException("forbidden");
+    }
+    return super.resolveClass(desc);
+  }
+}
+
+class Blacklisting2 extends ObjectInputStream {
+  protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+    for (String bad : FORBIDDEN) {
+      // ruleid: deserialization-blacklist
+      if (desc.getName().startsWith(bad)) throw new InvalidClassException("forbidden");
+    }
+    return super.resolveClass(desc);
+  }
+}
+
+class Allowing extends ObjectInputStream {
+  protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+    // ok: deserialization-blacklist
+    if (!ALLOWED.contains(desc.getName())) {
+      throw new InvalidClassException("not allowed");
+    }
+    return super.resolveClass(desc);
+  }
+}
+
+class Expressions {
+  Object run(String expr) {
+    if (expr.contains("java.lang") || expr.contains("getClass")) {
+      throw new IllegalArgumentException();
+    }
+    // ruleid: expression-blacklist
+    return new SpelExpressionParser().parseExpression(expr).getValue();
+  }
+
+  Object runList(ScriptEngine engine, String script) throws Exception {
+    for (String word : FORBIDDEN) {
+      if (script.contains(word)) {
+        throw new IllegalArgumentException();
+      }
+    }
+    // ruleid: expression-blacklist
+    return engine.eval(script);
+  }
+
+  Object runKnown(String expr) {
+    if (expr.contains("#{")) {
+      throw new IllegalArgumentException();
+    }
+    // ok: expression-blacklist
+    return new SpelExpressionParser().parseExpression(expr).getValue();
+  }
+}
+
+class LoginFilter implements Filter {
+  public void doFilter(ServletRequest q, ServletResponse s, FilterChain chain) throws Exception {
+    HttpServletRequest req = (HttpServletRequest) q;
+    String uri = req.getRequestURI();
+    // ruleid: auth-check-on-raw-uri
+    if (uri.endsWith(".js") || uri.equals("/login")) {
+      chain.doFilter(q, s);
+      return;
+    }
+    // ok: auth-check-on-raw-uri
+    if (uri.equals("/logout")) {
+      chain.doFilter(q, s);
+      return;
+    }
+    // ok: auth-check-on-raw-uri
+    if (req.getServletPath().startsWith("/public/")) {
+      chain.doFilter(q, s);
+      return;
+    }
+    // ok: auth-check-on-raw-uri
+    if (uri.startsWith("/admin")) {
+      requireAdmin(req);
+    }
+    ((HttpServletResponse) s).sendRedirect("/login");
+  }
+}
+
+class TokenFilter extends OncePerRequestFilter {
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    // ruleid: auth-check-on-raw-uri
+    return request.getRequestURI().startsWith("/public/");
+  }
+}
+
+class LogFilter extends OncePerRequestFilter {
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    // ok: auth-check-on-raw-uri
+    return request.getRequestURI().startsWith("/static/");
+  }
+}
+
+class AccessLogFilter extends OncePerRequestFilter {
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    // ok: auth-check-on-raw-uri
+    return request.getRequestURI().startsWith("/static/");
+  }
+}
+
+class TokenInterceptor implements HandlerInterceptor {
+  public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+    // ruleid: auth-check-on-raw-uri
+    if (request.getRequestURI().contains("/login")) {
+      return true;
+    }
+    return verify(request);
+  }
+}
+
+class Uploads {
+  void save(MultipartFile file) {
+    String name = file.getOriginalFilename();
+    // ruleid: upload-extension-check
+    if (!name.contains(".png")) throw new IllegalArgumentException();
+    // ruleid: upload-extension-check
+    if (!ALLOWED.contains(name.split("\\.")[1])) throw new IllegalArgumentException();
+    // ruleid: upload-extension-check
+    if (name.endsWith(".jsp")) throw new IllegalArgumentException();
+    // ok: upload-extension-check
+    if (!name.endsWith(".html")) throw new IllegalArgumentException();
+    // ok: upload-extension-check
+    if (!ALLOWED.contains(name.substring(name.lastIndexOf(".") + 1))) throw new IllegalArgumentException();
+    // ok: upload-extension-check
+    if (!name.contains(".")) throw new IllegalArgumentException();
+  }
+}
+
+class Quotes {
+  void sql(Statement st, String name) throws Exception {
+    String quoted = name.replace("'", "\\'");
+    // ruleid: quote-escape-without-backslash
+    st.executeQuery("SELECT * FROM users WHERE name = '" + quoted + "'");
+  }
+
+  void sql2(Statement st, String name) throws Exception {
+    String quoted = name.replace("\\", "\\\\").replace("'", "\\'");
+    // ok: quote-escape-without-backslash
+    st.executeQuery("SELECT * FROM users WHERE name = '" + quoted + "'");
+  }
+
+  String script(String name) {
+    // ruleid: quote-escape-without-backslash
+    return "<script>var name = \"" + name.replace("\"", "\\\"") + "\";</script>";
+  }
+
+  String csv(String name) {
+    // ok: quote-escape-without-backslash
+    return "\"" + name.replace("\"", "\\\"") + "\"";
+  }
+
+  void shell(String name) throws Exception {
+    // ruleid: quote-escape-without-backslash
+    new ProcessBuilder("sh", "-c", "grep '" + name.replaceAll("'", "\\\\'") + "' /var/log/app.log").start();
+  }
+}
+
+class UploadsFind {
+  private static final Pattern IMAGE = Pattern.compile("^.+\\.(png|jpeg)");
+  private static final Pattern IMAGE_END = Pattern.compile("^.+\\.(png|jpeg)$");
+
+  void save(MultipartFile file) {
+    // ruleid: upload-extension-check
+    if (!IMAGE.matcher(file.getOriginalFilename()).find()) throw new IllegalArgumentException();
+    // ok: upload-extension-check
+    if (!IMAGE_END.matcher(file.getOriginalFilename()).find()) throw new IllegalArgumentException();
+  }
+}
+
+class Redirects {
+  void go(String next, HttpServletResponse res) throws Exception {
+    // ruleid: redirect-check-allows-other-host
+    if (next != null && next.startsWith("/")) {
+      res.sendRedirect(next);
+    }
+  }
+
+  String go2(String next) {
+    // ruleid: redirect-check-allows-other-host
+    if (!next.startsWith("/")) {
+      next = "/";
+    }
+    return "redirect:" + next;
+  }
+
+  void go3(String next, HttpServletResponse res) throws Exception {
+    // ok: redirect-check-allows-other-host
+    if (next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\")) {
+      res.sendRedirect(next);
+    }
+  }
+
+  void go4(String next, HttpServletResponse res) throws Exception {
+    // ok: redirect-check-allows-other-host
+    if (!next.startsWith("/")) {
+      next = "/" + next;
+    }
+    res.sendRedirect(req.getContextPath() + next);
+  }
+}
+
+class Tokens {
+  private static final List<String> DENY = List.of(";", "&&", "|");
+  private static final String[] WORDS = {"select", "insert", "drop"};
+  private static final List<String> UNITS = List.of("kg", "lb");
+  private static final List<String> SEPARATORS = List.of(",", ";", "|");
+  private static final List<String> ELEMENTS = List.of("input", "select", "textarea");
+
+  String clean(String title) {
+    for (String token : DENY) {
+      // ruleid: injection-token-blacklist
+      title = title.replace(token, " ");
+    }
+    for (String unit : UNITS) {
+      // ok: injection-token-blacklist
+      title = title.replace(unit, "");
+    }
+    for (String separator : SEPARATORS) {
+      // ok: injection-token-blacklist
+      title = title.replace(separator, "\n");
+    }
+    for (String element : ELEMENTS) {
+      // ok: injection-token-blacklist
+      if (title.contains(element)) count++;
+    }
+    return title;
+  }
+
+  boolean sql(String value) {
+    for (int i = 0; i < WORDS.length; i++) {
+      // ruleid: injection-token-blacklist
+      if (value.indexOf(WORDS[i]) > -1) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
