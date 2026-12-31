@@ -20,9 +20,11 @@ rules:
     # cleaned like uploads, os.Root with O_EXCL|O_NOFOLLOW, every size and count
     # capped; fuzzed both ways) and layerscan (an image's layers, unpacked only
     # inside the Gitleaks sandbox by warden-layers: regular files through
-    # os.Root, no links or devices, bytes and entries capped; fuzzed).
+    # os.Root, no links or devices, bytes and entries capped; fuzzed) and the
+    # egress proxy of dynamic scans (dast/egress: gzip of a target's answers, in
+    # memory, at most two layers, bytes capped; fuzzed).
     paths:
-      exclude: ["backend/internal/scan/zipcheck/", "backend/internal/scan/imagecheck/", "backend/internal/intel/", "backend/internal/scan/sandbox/sandboxio/", "backend/internal/scan/layerscan/", "*_test.go"]
+      exclude: ["backend/internal/scan/zipcheck/", "backend/internal/scan/imagecheck/", "backend/internal/intel/", "backend/internal/scan/sandbox/sandboxio/", "backend/internal/scan/layerscan/", "backend/internal/dast/egress/decode.go", "*_test.go"]
     metadata:
       cwe: ["CWE-22: Path Traversal", "CWE-409: Improper Handling of Highly Compressed Data"]
       security-severity: "9.1"
@@ -78,6 +80,12 @@ rules:
       - pattern: |
           tls.Config{..., InsecureSkipVerify: true, ...}
       - pattern: $C.InsecureSkipVerify = true
+    # The egress proxy of dynamic scans checks a target's certificate itself, in
+    # VerifyConnection: it has to report what is wrong with it. An invalid one is
+    # refused unless the approved target version accepts it. Its probe for old TLS
+    # versions sends nothing.
+    paths:
+      exclude: ["backend/internal/dast/egress/upstream.go"]
     metadata:
       cwe: ["CWE-295: Improper Certificate Validation"]
 

@@ -25,5 +25,21 @@
   "checkov": {
     "version": "3.3.22",
     "upstream": "docker.io/bridgecrew/checkov:3.3.22@sha256:617c76e3f9b1f7907ebca9abb6b9d746844edcb48e9bd775e4692c69c1c6ac47"
+  },
+  "zap": {
+    "version": "2.17.1",
+    "upstream": "https://github.com/zaproxy/zaproxy/releases/tag/v2.17.1",
+    "sha256": "422ef5424c291a6ed7154894e83df3f4e6fbad511465c0ceaf0fc47b0eb24a58",
+    "build": "scanners/zap/Dockerfile"
+  },
+  "nuclei": {
+    "version": "v3.11.1",
+    "upstream": "docker.io/projectdiscovery/nuclei:v3.11.1@sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb",
+    "templates": {
+      "repo": "https://github.com/projectdiscovery/nuclei-templates",
+      "version": "v10.5.4",
+      "commit": "e7a2f7f0267cc447568b0463bf398a85685e6793",
+      "lists": "scanners/nuclei"
+    }
   }
 }

@@ -9,6 +9,8 @@
 #   s3       SeaweedFS as the object store, plus a one-shot bucket init;
 #            leave it out and set WARDEN_STORAGE__* to external S3 instead
 #   scanner  the worker: runs every scanner with `docker run --runtime=runsc`
+#   dast     a second worker, for dynamic scans only (set WARDEN_DAST__ENABLED=true;
+#            see DYNAMIC SCANS below)
 #   mirror   one-shot sync of the offline scanner data (scripts/sync-mirror.sh)
 #
 # TRUST MODEL. The worker and the mirror job hold the Docker socket, which is
@@ -22,6 +24,14 @@
 # WARDEN_DB_HOST to it and WARDEN_STORAGE__ENDPOINT to https://<s3 domain>).
 # The API never gets the socket. The host running the worker needs runsc registered with its
 # Docker daemon (https://gvisor.dev/docs/user_guide/install/).
+#
+# DYNAMIC SCANS (off by default) send requests, attacks included, to the
+# targets your projects register and approve. Their scanners sit on a network
+# per scan whose only other member is that scan's egress proxy; the proxies
+# reach targets through the Docker network WARDEN_DAST__DOCKER_NETWORK, which
+# the worker creates. Needs Docker 28 or newer (networks whose bridge has no
+# address on the host). Internal targets need WARDEN_DAST__ALLOW_PRIVATE_CIDRS.
+# Firewall this host's outbound traffic as you would any host that may attack.
 #
 # HOST PATHS. The worker passes its scratch and mirror directories to
 # `docker run -v`, which the host's daemon resolves on the host: they must be
@@ -66,6 +76,21 @@ x-app-env: &app-env
   # Internal listener: /metrics (both), /healthz and /readyz (worker). Never
   # published; scrape it from the `internal` network.
   WARDEN_ADMIN__ADDR: 0.0.0.0:9090
+
+# Dynamic scans. The API, the scan worker (it starts scheduled scans) and
+# worker-dast must agree on these.
+x-dast-env: &dast-env
+  WARDEN_DAST__ENABLED: ${WARDEN_DAST__ENABLED:-false}
+  WARDEN_DAST__ALLOW_PRIVATE_CIDRS: ${WARDEN_DAST__ALLOW_PRIVATE_CIDRS:-}
+  WARDEN_DAST__DENY_CIDRS: ${WARDEN_DAST__DENY_CIDRS:-}
+  WARDEN_DAST__RESOLVERS: ${WARDEN_DAST__RESOLVERS:-}
+  WARDEN_DAST__DOCKER_NETWORK: ${WARDEN_DAST__DOCKER_NETWORK:-warden-dast-egress}
+  WARDEN_DAST__SLOTS_PER_NODE: ${WARDEN_DAST__SLOTS_PER_NODE:-1}
+  WARDEN_DAST__MAX_MINUTES: ${WARDEN_DAST__MAX_MINUTES:-240}
+  # The proxy and the scenario runner are in Warden's own image.
+  WARDEN_DAST__IMAGES__EGRESS: ${WARDEN_DAST__IMAGES__EGRESS:-${WARDEN_IMAGE:-}}
+  WARDEN_DAST__IMAGES__ZAP: ${WARDEN_DAST__IMAGES__ZAP:-}
+  WARDEN_DAST__IMAGES__NUCLEI: ${WARDEN_DAST__IMAGES__NUCLEI:-}
 
 x-warden: &warden
   image: ${WARDEN_IMAGE:?set WARDEN_IMAGE (pinned by digest)}
@@ -119,7 +144,7 @@ services:
     <<: *warden
     profiles: [core]
     environment:
-      <<: *app-env
+      <<: [*app-env, *dast-env]
       WARDEN_SERVER__HOST: 0.0.0.0
       WARDEN_SERVER__PORT: "8000"
       WARDEN_WEB__OIDC_CLIENT_ID: ${WARDEN_WEB__OIDC_CLIENT_ID:-warden-web}
@@ -135,12 +160,15 @@ services:
     # discovery and keys, SMTP, registries (the credential test).
     networks: [internal, egress]
 
-  worker:
+  worker: &worker
     <<: *warden
     profiles: [scanner]
     entrypoint: ["/usr/local/bin/warden-worker"]
-    environment:
-      <<: *app-env
+    environment: &worker-env
+      <<: [*app-env, *dast-env]
+      # Dynamic scans take hours: worker-dast runs them, so they never hold a
+      # slot that someone's pull request waits for.
+      WARDEN_WORKER__QUEUES: scan,default
       WARDEN_SCAN__SANDBOX_RUNTIME: runsc
       WARDEN_SCAN__SCRATCH_DIR: ${WARDEN_SCRATCH_DIR:-/srv/warden/scratch}
       WARDEN_SCAN__MIRROR_DIR: ${WARDEN_MIRROR_DIR:-/srv/warden/mirror}
@@ -176,6 +204,17 @@ services:
     # egress: webhooks, Slack, SMTP and image pulls from registries (Warden
     # refuses internal addresses itself). Scanners themselves get --network=none.
     networks: [internal, egress]
+
+  worker-dast:
+    <<: *worker
+    profiles: [dast]
+    environment:
+      <<: *worker-env
+      WARDEN_WORKER__QUEUES: dast
+    # Dynamic scans don't finish on stop: they end within seconds, so that none
+    # goes on with nobody left to stop it. The rest is for a business scenario's
+    # teardown and for storing the outcome.
+    stop_grace_period: 2m
 
   caddy:
     profiles: [core]

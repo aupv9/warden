@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	apperrors "github.com/aupv9/common-go/errors"
 	"github.com/google/uuid"
 
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
@@ -38,7 +39,7 @@ const (
 )
 
 var (
-	tokenScopes = []string{ScopeScanWrite, ScopeIssuesRead}
+	tokenScopes = []string{ScopeScanWrite, ScopeIssuesRead, ScopeDASTRun}
 	tokenB32    = base32.StdEncoding.WithPadding(base32.NoPadding)
 	tokenFormat = regexp.MustCompile(`^wdn_([a-z2-7]{8})_([a-z2-7]{52})$`)
 	// dummyHash is compared against when no token has the prefix, so an unknown
@@ -276,7 +277,7 @@ func (s *Service) CreateToken(ctx context.Context, a *Actor, projectID uuid.UUID
 		fe.add("name", "must be 1-80 characters")
 	}
 	if !validScopes(in.Scopes) {
-		fe.add("scopes", "must be a non-empty list of distinct scopes: scan:write, issues:read")
+		fe.add("scopes", "must be a non-empty list of distinct scopes: scan:write, issues:read, dast:run")
 	}
 	if in.ExpiresInDays < 1 || in.ExpiresInDays > maxTokenDays {
 		fe.add("expires_in_days", "must be between 1 and 365")
@@ -347,4 +348,9 @@ func (s *Service) RevokeToken(ctx context.Context, a *Actor, projectID, tokenID 
 			"project_id": projectID.String(), "name": tok.Name, "prefix": tok.Prefix, "scopes": tok.Scopes,
 		})
 	})
+}
+
+// errTokenScope: the token's scopes let it call the route, but not for this.
+func errTokenScope() error {
+	return apperrors.Forbidden("TOKEN_SCOPE", "this API token can't be used for this request")
 }

@@ -30,7 +30,10 @@ import (
 	"github.com/aupv9/warden/backend/internal/scan/sandbox/sandboxio"
 )
 
-const ns = "warden-sandbox"
+const (
+	ns     = "warden-sandbox"
+	dastNS = "warden-dast"
+)
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
@@ -61,15 +64,22 @@ type cluster struct {
 	// <pod>/out and returns the scanner's and io-out's statuses.
 	scanner func(podDir string) []corev1.ContainerStatus
 	// send replaces io-out's `send` (a compromised Pod).
-	send   func(stdout io.Writer) error
+	send func(stdout io.Writer) error
+	// egress plays warden-egress, run in a proxy's Pod.
+	egress func(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error
+	// probe answers warden-sandbox-io probe, run in the canary proxy's Pod.
+	probe func(cmd []string, stdout io.Writer) error
+	// stop answers a command run in the scanner's container.
+	stop   func(pod string, cmd []string) error
 	pods   map[string]string // pod name -> its directory
 	execs  []string
 	podUID map[string]types.UID
+	podNS  map[string]string
 }
 
 func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 	t.Helper()
-	c := &cluster{t: t, cs: fake.NewClientset(objs...), pods: map[string]string{}, podUID: map[string]types.UID{}}
+	c := &cluster{t: t, cs: fake.NewClientset(objs...), pods: map[string]string{}, podUID: map[string]types.UID{}, podNS: map[string]string{}}
 	c.onCreate = func(p *corev1.Pod) {
 		p.Status = corev1.PodStatus{Phase: corev1.PodPending,
 			InitContainerStatuses: []corev1.ContainerStatus{running(containerIn)},
@@ -90,6 +100,7 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 		}
 		c.pods[p.Name] = dir
 		c.podUID[p.Name] = p.UID
+		c.podNS[p.Name] = a.GetNamespace()
 		c.mu.Unlock()
 		return false, nil, nil
 	})
@@ -100,7 +111,7 @@ func newCluster(t *testing.T, objs ...runtime.Object) *cluster {
 		if pre == nil || pre.UID == nil {
 			return false, nil, nil
 		}
-		obj, err := c.cs.Tracker().Get(a.GetResource(), ns, d.GetName())
+		obj, err := c.cs.Tracker().Get(a.GetResource(), a.GetNamespace(), d.GetName())
 		if err == nil && obj.(*corev1.Pod).UID != *pre.UID {
 			return true, nil, apierrors.NewConflict(a.GetResource().GroupResource(), d.GetName(), errors.New("UID precondition failed"))
 		}
@@ -121,6 +132,9 @@ func must(t testing.TB, err error) {
 // setStatus replaces the named containers' statuses (and the phase).
 func (c *cluster) setStatus(name string, phase corev1.PodPhase, reason string, init, main []corev1.ContainerStatus) {
 	ctx := context.Background()
+	c.mu.Lock()
+	ns := c.podNS[name]
+	c.mu.Unlock()
 	p, err := c.cs.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
 	must(c.t, err)
 	p.Status.Phase, p.Status.Reason = phase, reason
@@ -138,10 +152,21 @@ func (c *cluster) setStatus(name string, phase corev1.PodPhase, reason string, i
 func (c *cluster) Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	c.mu.Lock()
 	dir := c.pods[pod]
-	c.execs = append(c.execs, container+" "+strings.Join(cmd[1:2], " "))
-	send := c.send
+	c.execs = append(c.execs, container+" "+strings.Join(cmd[min(1, len(cmd)-1):min(2, len(cmd))], " "))
+	send, podNS := c.send, c.podNS[pod]
 	c.mu.Unlock()
-	if namespace != ns || dir == "" || cmd[0] != ioBinary {
+	if container == containerEgress && namespace == dastNS && podNS == dastNS {
+		switch {
+		case len(cmd) == 1 && cmd[0] == sandbox.EgressBinary && c.egress != nil:
+			return c.egress(ctx, stdin, stdout, stderr)
+		case cmd[0] == ioBinary && cmd[1] == "probe" && c.probe != nil:
+			return c.probe(cmd, stdout)
+		}
+	}
+	if container == containerScanner && namespace == podNS && c.stop != nil {
+		return c.stop(pod, cmd)
+	}
+	if namespace != podNS || dir == "" || cmd[0] != ioBinary {
 		return fmt.Errorf("exec into %s/%s: %v", namespace, pod, cmd)
 	}
 	args := make([]string, len(cmd)-1)

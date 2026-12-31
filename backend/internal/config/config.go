@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"regexp"
 	"slices"
@@ -22,6 +23,7 @@ import (
 
 	cgconfig "github.com/aupv9/common-go/config"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/registry"
 	"github.com/aupv9/warden/backend/internal/secretbox"
 	"github.com/aupv9/warden/backend/internal/webhook"
@@ -64,6 +66,108 @@ type Settings struct {
 	Admin    AdminSection    `koanf:"admin"`
 	Notify   NotifySection   `koanf:"notify"`
 	Registry RegistrySection `koanf:"registry"`
+	DAST     DASTSection     `koanf:"dast"`
+	Worker   WorkerSection   `koanf:"worker"`
+}
+
+// DASTSection configures dynamic scans (internal/dast). They are off unless an
+// operator turns them on: they make Warden send attacks to other machines.
+type DASTSection struct {
+	Enabled bool `koanf:"enabled"`
+	// AllowPrivateCIDRs are the internal networks targets may be in. Loopback,
+	// link-local and cloud metadata addresses can't be allowed.
+	AllowPrivateCIDRs List `koanf:"allow_private_cidrs"`
+	// DenyCIDRs are never reached: Warden's own database, object store,
+	// identity provider and API. The worker adds what it resolves of its own
+	// settings.
+	DenyCIDRs List `koanf:"deny_cidrs"`
+	// Resolvers (ip:port) the egress proxy asks; empty: the worker's own.
+	Resolvers    List `koanf:"resolvers"`
+	SlotsPerNode int  `koanf:"slots_per_node" validate:"min=1"`
+	// Ceilings on every target's limits.
+	MaxRPS         int `koanf:"max_rps" validate:"min=1,max=1000"`
+	MaxConnections int `koanf:"max_connections" validate:"min=1,max=200"`
+	MaxRequests    int `koanf:"max_requests" validate:"min=1"`
+	MaxMinutes     int `koanf:"max_minutes" validate:"min=1,max=1440"`
+	// RateLimitPerHour: dynamic scans one user may start.
+	RateLimitPerHour int `koanf:"rate_limit_per_hour" validate:"min=1"`
+	// Images: egress (the warden image: warden-egress and warden-scenario),
+	// zap and nuclei; pinned like scan.images.
+	Images map[string]string `koanf:"images"`
+	// DockerNetwork is the bridge network the proxy reaches targets through
+	// (docker backend). Scanners are never on it.
+	DockerNetwork string `koanf:"docker_network" validate:"required"`
+	// KubeNamespace holds the proxies and DAST scanners (kubernetes backend);
+	// the sandbox namespace stays without any network.
+	KubeNamespace string `koanf:"kube_namespace" validate:"required"`
+}
+
+// DASTImages are the keys of dast.images.
+var DASTImages = []string{"egress", "zap", "nuclei"}
+
+// WorkerSection splits work between worker processes. Every worker still knows
+// every job kind: River's leader discards stuck jobs of a kind it doesn't know.
+type WorkerSection struct {
+	// Queues this worker takes jobs from: scan, dast, default. dast counts
+	// only with dast.enabled.
+	Queues List `koanf:"queues"`
+}
+
+var workerQueues = []string{"scan", "dast", "default"}
+
+// DASTAddresses parses the address settings of dynamic scans.
+func (c *Config) DASTAddresses() (dast.AddressPolicy, error) {
+	allow, err := dast.ParseAllowPrivate(c.DAST.AllowPrivateCIDRs)
+	if err != nil {
+		return dast.AddressPolicy{}, fmt.Errorf("dast.allow_private_cidrs: %w", err)
+	}
+	p := dast.AddressPolicy{AllowPrivate: allow}
+	for _, s := range c.DAST.DenyCIDRs {
+		d, err := netip.ParsePrefix(s)
+		if err != nil || d != d.Masked() || d.Addr().Is4In6() {
+			return dast.AddressPolicy{}, fmt.Errorf("dast.deny_cidrs: %q must be a CIDR range such as 10.0.0.5/32", s)
+		}
+		p.Deny = append(p.Deny, d)
+	}
+	return p, nil
+}
+
+func (c *Config) DASTCaps() dast.Caps {
+	return dast.Caps{RPS: c.DAST.MaxRPS, Connections: c.DAST.MaxConnections, Requests: c.DAST.MaxRequests, Minutes: c.DAST.MaxMinutes}
+}
+
+// checkDAST validates the dast and worker sections.
+func (c *Config) checkDAST() error {
+	if len(c.Worker.Queues) == 0 {
+		return errors.New("config: worker.queues must name at least one queue")
+	}
+	for _, q := range c.Worker.Queues {
+		if !slices.Contains(workerQueues, q) {
+			return fmt.Errorf("config: worker.queues: unknown queue %q (want scan, dast or default)", q)
+		}
+	}
+	if _, err := c.DASTAddresses(); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	for _, r := range c.DAST.Resolvers {
+		if _, err := netip.ParseAddrPort(r); err != nil {
+			return fmt.Errorf("config: dast.resolvers: %q must be ip:port", r)
+		}
+	}
+	for k, ref := range c.DAST.Images {
+		if !slices.Contains(DASTImages, k) {
+			return fmt.Errorf("config: dast.images: unknown image %q", k)
+		}
+		// Only once they are used: the compose file sets egress to WARDEN_IMAGE,
+		// which an installation without dynamic scans may name by tag.
+		if c.DAST.Enabled && ref != "" && !digestPinned.MatchString(ref) {
+			return fmt.Errorf("config: dast.images.%s must be pinned by digest (name@sha256:… or sha256:…)", k)
+		}
+	}
+	if c.DAST.Enabled && c.Scan.SandboxBackend == "kubernetes" && c.DAST.KubeNamespace == c.Scan.Kube.Namespace {
+		return errors.New("config: dast.kube_namespace must differ from scan.kube.namespace, which has no network")
+	}
+	return nil
 }
 
 // RegistrySection configures image pulls (POST …/scans/pull).
@@ -306,8 +410,13 @@ func settingsDefaults() *Settings {
 			PullPlatform:        "linux/amd64",
 		},
 		Webhook: WebhookSection{FailureLimit: 10},
-		Web:     WebSection{OIDCClientID: "warden-web", OIDCScope: "openid profile email"},
-		Notify:  NotifySection{ReadRetention: 90 * 24 * time.Hour, UnreadRetention: 365 * 24 * time.Hour},
+		DAST: DASTSection{
+			SlotsPerNode: 1, MaxRPS: 50, MaxConnections: 20, MaxRequests: 200_000, MaxMinutes: 240, RateLimitPerHour: 10,
+			Images: map[string]string{}, DockerNetwork: "warden-dast-egress", KubeNamespace: "warden-dast",
+		},
+		Worker: WorkerSection{Queues: List(workerQueues)},
+		Web:    WebSection{OIDCClientID: "warden-web", OIDCScope: "openid profile email"},
+		Notify: NotifySection{ReadRetention: 90 * 24 * time.Hour, UnreadRetention: 365 * 24 * time.Hour},
 	}
 }
 
@@ -373,6 +482,9 @@ func Load() (*Config, error) {
 	}
 	if _, err := registry.ParsePlatform(c.Scan.PullPlatform); err != nil {
 		return nil, fmt.Errorf("config: scan.pull_platform: %w", err)
+	}
+	if err := c.checkDAST(); err != nil {
+		return nil, err
 	}
 	if err := c.checkProdSecrets(); err != nil {
 		return nil, err

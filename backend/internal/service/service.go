@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -46,8 +47,14 @@ type Config struct {
 	// Registries: secrets.key, registry.allow_hosts and the credential test
 	// (registries.go).
 	Registries RegistryConfig
+	// DAST: dynamic scans (dast.go).
+	DAST DASTConfig
 	// ParseRule parses org scan rules; nil is rules.Parse (tests replace it).
 	ParseRule RuleParser
+	// ParseScenario and DraftScenarios are package dast/scenario's Parse and
+	// Drafts when nil (tests replace them).
+	ParseScenario  ScenarioParser
+	DraftScenarios ScenarioDrafter
 }
 
 type Service struct {
@@ -57,6 +64,12 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 	metrics *ttlCache
+	// scenarios: what lists show of scenarios' bodies (dast_scenarios.go).
+	scenarios scenarioCache
+	// specSlots bounds the API descriptions read at once (dast_targets.go).
+	// specOrgs has a slot for each org (uuid.UUID to chan struct{}).
+	specSlots chan struct{}
+	specOrgs  sync.Map
 }
 
 func New(db DB, objects ObjectStore, cfg Config, log *slog.Logger) *Service {
@@ -66,7 +79,8 @@ func New(db DB, objects ObjectStore, cfg Config, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, objects: objects, cfg: cfg, log: log, now: time.Now, metrics: &ttlCache{}}
+	return &Service{db: db, objects: objects, cfg: cfg, log: log, now: time.Now, metrics: &ttlCache{},
+		specSlots: make(chan struct{}, maxSpecParses)}
 }
 
 // SetClock replaces the clock (tests).

@@ -25,6 +25,7 @@ type Facts struct {
 	Scan      *ScanFacts
 	Issue     *IssueFacts
 	Exception *ExceptionFacts
+	Approval  *ApprovalFacts
 	Actor     string // display name; "" for Warden itself
 }
 
@@ -60,6 +61,47 @@ type ExceptionFacts struct {
 	ID       uuid.UUID
 	Type     string
 	Decision string // approve or reject; "" while pending
+}
+
+// ApprovalFacts is about a dynamic scan target's approval: never its reason, the
+// decider's note or the target's address.
+type ApprovalFacts struct {
+	ID          uuid.UUID
+	Target      string // the target's key
+	Environment string
+	Version     int
+	Decision    string // approve, reject or revoke; "" while pending
+}
+
+// approvalFacts returns pgx.ErrNoRows for an approval that isn't in this org.
+func approvalFacts(ctx context.Context, db DB, id uuid.UUID, decision string) (ApprovalFacts, ProjectFacts, error) {
+	var (
+		a  = ApprovalFacts{ID: id}
+		pr ProjectFacts
+	)
+	if decision == "approve" || decision == "reject" || decision == "revoke" {
+		a.Decision = decision
+	}
+	err := db.QueryRow(ctx, `SELECT t.key, t.environment, v.version, p.id, p.key, p.name FROM dast_approval a
+		JOIN dast_target t ON t.id = a.target_id JOIN dast_target_version v ON v.id = a.version_id
+		JOIN project p ON p.id = t.project_id WHERE a.id = $1`, id).Scan(&a.Target, &a.Environment, &a.Version, &pr.ID, &pr.Key, &pr.Name)
+	return a, pr, err
+}
+
+// ApprovalsPath is the app path of an org's dynamic scan approvals.
+func ApprovalsPath(org uuid.UUID) string { return "/orgs/" + org.String() + "/dynamic-scans" }
+
+// Decided is a decision as a sentence says it.
+func Decided(decision string) string {
+	switch decision {
+	case "approve":
+		return "approved"
+	case "reject":
+		return "rejected"
+	case "revoke":
+		return "revoked"
+	}
+	return "decided"
 }
 
 // ErrMalformed: the outbox payload lacks what its type needs.
@@ -135,6 +177,15 @@ func LoadFacts(ctx context.Context, db DB, org uuid.UUID, eventID int64, typ str
 			}
 			f.Exception = &e
 		}
+	case DASTApprovalRequested, DASTApprovalDecided:
+		if p.ApprovalID == nil {
+			return Facts{}, false, ErrMalformed
+		}
+		a, pr, err := approvalFacts(ctx, db, *p.ApprovalID, p.Decision)
+		if err != nil {
+			return Facts{}, false, noRows(err)
+		}
+		f.Approval, f.Project = &a, &pr
 	default:
 		return Facts{}, false, ErrMalformed
 	}

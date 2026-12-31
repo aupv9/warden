@@ -29,6 +29,7 @@ import { can } from "../lib/permissions";
 import { showToast } from "../lib/toast";
 import { usePageTitle } from "../lib/usePageTitle";
 import { MAX_RISK_DAYS } from "./IssueDetail";
+import { visibleText } from "../lib/visibleText";
 
 const TABS: { id: ExceptionTab; label: string }[] = [
   { id: "pending", label: "Pending" },
@@ -111,7 +112,7 @@ export function ExceptionsPage() {
                             {tab === "pending" ? `waiting ${age(e.created_at)}` : `decided ${relativeTime(e.decided_at)}`}
                           </span>
                         </span>
-                        <span className="q-title">{e.issue.title}</span>
+                        <span className="q-title">{visibleText(e.issue.title)}</span>
                         <span className="q-meta">
                           <span>Requested by {userName(e.requested_by)}</span>
                           {e.expires_at && (

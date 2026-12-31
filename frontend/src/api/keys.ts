@@ -59,6 +59,20 @@ export const qk = {
   // v0.7 wave 2: registry credentials. No key holds a password (registries.test.ts); the server
   // never returns one.
   registries: (orgId: string) => ["org", orgId, "registries"] as const,
+  // v0.9: dynamic scans, all under one prefix. No key holds a credential's secret or a scenario
+  // body (dast.test.ts).
+  dast: (orgId: string) => ["org", orgId, "dast"] as const,
+  dastOrg: (orgId: string) => ["org", orgId, "dast", "org"] as const,
+  dastApprovalLists: (orgId: string) => ["org", orgId, "dast", "approvals"] as const,
+  dastApprovals: (orgId: string, status: string) => ["org", orgId, "dast", "approvals", status] as const,
+  dastTargets: (orgId: string, projectId: string) => ["org", orgId, "dast", "project", projectId, "targets"] as const,
+  dastTargetList: (orgId: string, projectId: string, archived: boolean) => ["org", orgId, "dast", "project", projectId, "targets", "list", { archived }] as const,
+  dastTarget: (orgId: string, projectId: string, targetId: string) => ["org", orgId, "dast", "project", projectId, "targets", targetId] as const,
+  dastPart: (orgId: string, projectId: string, targetId: string, part: string) => ["org", orgId, "dast", "project", projectId, "targets", targetId, part] as const,
+  dastScenario: (orgId: string, projectId: string, targetId: string, id: string) =>
+    ["org", orgId, "dast", "project", projectId, "targets", targetId, "scenarios", id] as const,
+  dastScenarioVersions: (orgId: string, projectId: string, targetId: string, id: string) =>
+    ["org", orgId, "dast", "project", projectId, "targets", targetId, "scenarios", id, "versions"] as const,
   // Notifications belong to the user, not to an org.
   notificationsAll: ["notifications"] as const,
   unreadCount: ["notifications", "unread-count"] as const,

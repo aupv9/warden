@@ -56,9 +56,11 @@ func (h handlers) routes(v1 *gin.RouterGroup) {
 	h.v04Routes(o)      // component inventory, project targets (v04.go)
 	h.webhookRoutes(o)  // webhooks and Slack (webhooks.go)
 	h.scanRuleRoutes(o) // the org's own scan rules (scanrules.go)
+	h.dastScenarioRoutes(o)
 	h.v05Routes(o)      // org targets, ecosystems, audit-log check, issue export (v05.go)
 	h.registryRoutes(o) // registry credentials, pulled image scans (registries.go)
 	h.importRoutes(o)   // imports of another tool's SARIF (imports.go)
+	h.dastRoutes(o)     // dynamic scans (dast.go)
 }
 
 // reply renders a service result: data with status (200/201), or the error.

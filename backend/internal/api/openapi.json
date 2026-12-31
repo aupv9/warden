@@ -94,9 +94,13 @@
           "opengrep",
           "trivy",
           "checkov",
-          "external"
+          "external",
+          "zap",
+          "nuclei",
+          "scenario",
+          "tls"
         ],
-        "description": "Warden's scanners, and external for issues and scans imported from another tool (POST \u2026/scans/import); external is never accepted where a scan's tools are chosen."
+        "description": "Warden's scanners, and external for issues and scans imported from another tool (POST \u2026/scans/import); external is never accepted where a scan's tools are chosen. zap, nuclei, scenario and tls belong to dynamic scans (kind dast); a scan's profile decides them."
       },
       "SeverityCounts": {
         "type": "object",
@@ -661,7 +665,7 @@
           },
           "target": {
             "type": "string",
-            "description": "Image repository for image scans (no tag); (history) for history scans; '(import) <tool>[ <category>]' for import scans; empty for source scans."
+            "description": "Image repository for image scans (no tag); (history) for history scans; '(import) <tool>[ <category>]' for import scans; empty for source scans. '(dast) <key>' for dynamic scans."
           },
           "image_ref": {
             "type": [
@@ -748,6 +752,17 @@
               }
             ],
             "description": "Set on import scans (kind import), whose target is '(import) <tool>[ <category>]' and tools ['external']."
+          },
+          "dast": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastScanInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dynamic scans only."
           }
         },
         "required": [
@@ -772,7 +787,8 @@
           "history",
           "org_rules",
           "pulled",
-          "import"
+          "import",
+          "dast"
         ],
         "additionalProperties": false
       },
@@ -908,7 +924,7 @@
           },
           "target": {
             "type": "string",
-            "description": "Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code."
+            "description": "Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code. '(dast) <key>' for dynamic findings."
           },
           "kev": {
             "type": "boolean",
@@ -950,6 +966,19 @@
               }
             ],
             "description": "The tool an imported issue (tool external) came from; null otherwise."
+          },
+          "http_method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Dynamic findings only, with http_path."
+          },
+          "http_path": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -974,7 +1003,9 @@
           "kev",
           "epss",
           "license_category",
-          "external_tool"
+          "external_tool",
+          "http_method",
+          "http_path"
         ],
         "additionalProperties": false
       },
@@ -1161,7 +1192,7 @@
           },
           "target": {
             "type": "string",
-            "description": "Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code."
+            "description": "Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code. '(dast) <key>' for dynamic findings."
           },
           "kev": {
             "type": "boolean",
@@ -1328,6 +1359,40 @@
               }
             ],
             "description": "The tool an imported issue (tool external) came from; null otherwise."
+          },
+          "http_method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Dynamic findings only, with http_path."
+          },
+          "http_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "http": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HttpLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatedIssue"
+            },
+            "maxItems": 10
+          },
+          "can_retest": {
+            "type": "boolean",
+            "description": "POST \u2026/retest would be accepted (role, and a verified target)."
           }
         },
         "required": [
@@ -1372,7 +1437,12 @@
           "commit",
           "org_rule",
           "image_layer",
-          "external_tool"
+          "external_tool",
+          "http_method",
+          "http_path",
+          "http",
+          "related",
+          "can_retest"
         ],
         "additionalProperties": false
       },
@@ -1662,7 +1732,9 @@
               "sla.due_soon",
               "sla.overdue",
               "component.malicious",
-              "webhook.disabled"
+              "webhook.disabled",
+              "dast_approval.requested",
+              "dast_approval.decided"
             ]
           },
           "title": {
@@ -1721,7 +1793,9 @@
               "sla.due_soon",
               "sla.overdue",
               "component.malicious",
-              "webhook.disabled"
+              "webhook.disabled",
+              "dast_approval.requested",
+              "dast_approval.decided"
             ]
           },
           "email": {
@@ -1988,7 +2062,14 @@
               "INTERNAL",
               "WEBHOOK_LIMIT",
               "SECRETS_KEY_MISSING",
-              "RULE_INVALID"
+              "RULE_INVALID",
+              "DAST_DISABLED",
+              "DAST_PAUSED",
+              "DAST_NOT_VERIFIED",
+              "DAST_NOT_APPROVED",
+              "DAST_OUTSIDE_WINDOW",
+              "DAST_SCAN_RUNNING",
+              "SCENARIO_INVALID"
             ]
           },
           "message": {
@@ -1996,7 +2077,7 @@
           },
           "metadata": {
             "type": "object",
-            "description": "VALIDATION_FAILED: {fields: {field: message}}. RATE_LIMITED: {retry_after: seconds}. RULE_INVALID: {problems: [RuleProblem]}.",
+            "description": "VALIDATION_FAILED: {fields: {field: message}}. RATE_LIMITED: {retry_after: seconds}. RULE_INVALID: {problems: [RuleProblem]}. SCENARIO_INVALID: {problems: [RuleProblem]}.",
             "properties": {
               "fields": {
                 "type": "object",
@@ -2397,9 +2478,10 @@
         "type": "string",
         "enum": [
           "scan:write",
-          "issues:read"
+          "issues:read",
+          "dast:run"
         ],
-        "description": "scan:write: create, start, cancel and read scans and read the gate in the token's project. issues:read: list and read issues in the token's project."
+        "description": "scan:write: create, start, cancel and read scans and read the gate in the token's project. issues:read: list and read issues in the token's project. dast:run: list the project's dynamic scan targets, scan them, read and cancel those scans and their gate; it can't change a target, its scope or its credentials."
       },
       "ApiToken": {
         "type": "object",
@@ -2577,6 +2659,21 @@
               "format": "uuid"
             },
             "description": "Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "truncated",
+              "auth",
+              "coverage",
+              "inconclusive",
+              "tools",
+              null
+            ],
+            "description": "Dynamic scans: why the scan can't pass whatever it found; it didn't look at everything it should have. tools: the scan is partial because a tool failed or not all it found could be kept."
           }
         },
         "required": [
@@ -2589,7 +2686,8 @@
           "blocking",
           "fail_on_kev",
           "kev",
-          "blocking_new"
+          "blocking_new",
+          "problem"
         ],
         "additionalProperties": false,
         "description": "counts: active issues (open, assigned, in_progress, reopened) seen in this scan. false_positive and risk_accepted issues never block."
@@ -2789,7 +2887,8 @@
           "source",
           "image",
           "history",
-          "import"
+          "import",
+          "dast"
         ]
       },
       "SbomDownload": {
@@ -3249,7 +3348,9 @@
           "issue.reopened",
           "exception.requested",
           "exception.decided",
-          "component.malicious"
+          "component.malicious",
+          "dast_approval.requested",
+          "dast_approval.decided"
         ]
       },
       "Webhook": {
@@ -3540,6 +3641,8 @@
               "exception.requested",
               "exception.decided",
               "component.malicious",
+              "dast_approval.requested",
+              "dast_approval.decided",
               "webhook.test"
             ]
           },
@@ -3637,6 +3740,8 @@
               "exception.requested",
               "exception.decided",
               "component.malicious",
+              "dast_approval.requested",
+              "dast_approval.decided",
               "webhook.test"
             ]
           },
@@ -3872,6 +3977,60 @@
               }
             ],
             "description": "Who caused the event; null for Warden itself. Never an email address."
+          },
+          "dast_approval": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The target's key."
+                  },
+                  "environment": {
+                    "$ref": "#/components/schemas/DastEnvironment"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "The target version the approval is for."
+                  },
+                  "decision": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "approve",
+                      "reject",
+                      "revoke",
+                      null
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Absolute link to the web UI (smtp.public_base_url)."
+                  }
+                },
+                "required": [
+                  "id",
+                  "target",
+                  "environment",
+                  "version",
+                  "decision",
+                  "url"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approval a dynamic scan target's active profiles need. Never its reason, the note or the target's address."
           }
         },
         "required": [
@@ -3883,7 +4042,8 @@
           "scan",
           "issue",
           "exception",
-          "actor"
+          "actor",
+          "dast_approval"
         ],
         "additionalProperties": false,
         "description": "The body of a generic webhook. It carries what a notification email may show and no more: never snippets, descriptions, file contents, comments, emails or secrets. Fields may be added; receivers should ignore unknown ones. webhook.test has org only."
@@ -4695,6 +4855,2236 @@
           "results",
           "dropped",
           "screened"
+        ],
+        "additionalProperties": false
+      },
+      "DastProfile": {
+        "type": "string",
+        "enum": [
+          "passive",
+          "api",
+          "full",
+          "scenario"
+        ],
+        "description": "passive: crawl and read (GET, HEAD, OPTIONS). api: active rules on the described API. full: crawl and active rules. scenario: the approved business scenarios. All but passive need an approval; production never runs scenario."
+      },
+      "DastEnvironment": {
+        "type": "string",
+        "enum": [
+          "production",
+          "staging",
+          "ephemeral"
+        ]
+      },
+      "DastAuthCheck": {
+        "type": "object",
+        "description": "How to tell an actor is signed in: GET path answers status, with body_contains in the body if not empty.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 299
+          },
+          "body_contains": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "path",
+          "status",
+          "body_contains"
+        ],
+        "additionalProperties": false
+      },
+      "DastTargetConfig": {
+        "type": "object",
+        "description": "What a scan may do. Every change makes a new version, which voids the approval. The server's ceilings are in GET /orgs/{org_id}/dast.",
+        "properties": {
+          "include_paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "exclude_paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+            },
+            "maxItems": 100,
+            "description": "Never requested, by a sign-in either: 422 while a credential's path, csrf_path or token_path is under one of them."
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "GET",
+                "HEAD",
+                "OPTIONS",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "What active profiles may send; passive scans only read."
+          },
+          "seed_paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+            },
+            "maxItems": 100
+          },
+          "max_rps": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_connections": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_requests": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_minutes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "min_endpoints": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "A scan that saw fewer endpoints answer doesn't pass the gate; one that saw none (and ran no scenario) never does."
+          },
+          "allow_invalid_tls": {
+            "type": "boolean"
+          },
+          "auth_check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastAuthCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "include_paths",
+          "exclude_paths",
+          "methods",
+          "seed_paths",
+          "max_rps",
+          "max_connections",
+          "max_requests",
+          "max_minutes",
+          "min_endpoints",
+          "allow_invalid_tls",
+          "auth_check"
+        ],
+        "additionalProperties": false
+      },
+      "DastVerification": {
+        "type": "object",
+        "description": "Proof that the org controls the host. Checked again before every scan.",
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "dns",
+              "http",
+              null
+            ]
+          },
+          "verified_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "not_found",
+              "mismatch",
+              "unreachable",
+              "blocked",
+              null
+            ]
+          },
+          "token": {
+            "type": "string"
+          },
+          "dns_name": {
+            "type": "string",
+            "description": "Create a TXT record here\u2026"
+          },
+          "dns_value": {
+            "type": "string",
+            "description": "\u2026with this value,"
+          },
+          "http_url": {
+            "type": "string",
+            "description": "or serve the token as the whole body of this URL."
+          }
+        },
+        "required": [
+          "verified",
+          "method",
+          "verified_at",
+          "checked_at",
+          "error",
+          "token",
+          "dns_name",
+          "dns_value",
+          "http_url"
+        ],
+        "additionalProperties": false
+      },
+      "DastApprovalState": {
+        "type": "string",
+        "enum": [
+          "none",
+          "pending",
+          "approved",
+          "expired"
+        ],
+        "description": "Of the target's current version."
+      },
+      "DastApiSpec": {
+        "type": "object",
+        "description": "The API description Warden rendered from the one uploaded.",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "openapi",
+              "graphql"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Of the rendered description. Two with the same title and number of operations can differ."
+          }
+        },
+        "required": [
+          "format",
+          "title",
+          "operations",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "DastTarget": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/DastEnvironment"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "config": {
+            "$ref": "#/components/schemas/DastTargetConfig"
+          },
+          "api_spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastApiSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verification": {
+            "$ref": "#/components/schemas/DastVerification"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/DastApprovalState"
+          },
+          "approval_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_scan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastLastScan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_issues": {
+            "type": "integer"
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the target's credentials."
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "key",
+          "name",
+          "base_url",
+          "environment",
+          "version",
+          "config",
+          "api_spec",
+          "verification",
+          "approval",
+          "approval_expires_at",
+          "last_scan",
+          "open_issues",
+          "actors",
+          "archived",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "DastLastScan": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/DastProfile"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "profile",
+          "created_at",
+          "finished_at"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDastTargetRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "http(s)://host[:port]; fixed once created."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/DastEnvironment"
+          },
+          "config": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DastTargetConfig"
+              }
+            ],
+            "description": "Defaults when left out."
+          },
+          "api_spec": {
+            "type": "string",
+            "maxLength": 921600,
+            "description": "OpenAPI 2/3 (JSON or YAML) or a GraphQL SDL schema. External references are refused."
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "base_url",
+          "environment"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateDastTargetRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "environment": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DastEnvironment"
+              }
+            ],
+            "description": "Changing it makes a new version."
+          },
+          "config": {
+            "$ref": "#/components/schemas/DastTargetConfig"
+          },
+          "api_spec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 921600,
+            "description": "null removes it."
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version being changed (409 VERSION_CONFLICT if it isn't current); required with config, environment or api_spec."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "DastTargetVersion": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/DastEnvironment"
+          },
+          "config": {
+            "$ref": "#/components/schemas/DastTargetConfig"
+          },
+          "api_spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastApiSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DastActor"
+            },
+            "description": "The target's credentials when the version was made."
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "version",
+          "environment",
+          "config",
+          "api_spec",
+          "actors",
+          "created_by",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "DastWindow": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "minItems": 1,
+            "maxItems": 7,
+            "uniqueItems": true,
+            "description": "ISO weekdays, 1 Monday; the day the window starts."
+          },
+          "start": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "description": "Before start: the next day."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA name."
+          }
+        },
+        "required": [
+          "days",
+          "start",
+          "end",
+          "timezone"
+        ],
+        "additionalProperties": false
+      },
+      "DastActor": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DastCredentialKind"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The actor crawls and active scans use."
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "For information only: the user name (basic, or a login with exactly one {username} field) or client id, when that is plainly a name and doesn't look like a key; null otherwise. Whose account the secret opens, only the target knows. Also null for a caller who has neither manage_dast_targets nor approve_dast in the project."
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DastActorLogin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a login sends; null for the other kinds. Also null for a caller who has neither manage_dast_targets nor approve_dast in the project."
+          },
+          "secret_set_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the secret this version signs in with was set. Later than in the version approved last: a new secret, perhaps of another account."
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "is_default",
+          "identity",
+          "login",
+          "secret_set_at"
+        ],
+        "additionalProperties": false,
+        "description": "Whom a target version's scans can sign in as."
+      },
+      "DastActorLogin": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string",
+                  "enum": [
+                    "username",
+                    "password",
+                    "totp",
+                    "csrf",
+                    "fixed"
+                  ],
+                  "description": "fixed: always the same value, which isn't shown here. It can name an account too."
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "path",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "DastApproval": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "project_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "base_url": {
+                "type": "string"
+              },
+              "environment": {
+                "$ref": "#/components/schemas/DastEnvironment"
+              }
+            },
+            "required": [
+              "id",
+              "project_id",
+              "key",
+              "name",
+              "base_url",
+              "environment"
+            ],
+            "additionalProperties": false
+          },
+          "version": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Whether version is still the target's current one."
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DastActor"
+            },
+            "description": "The actors of that version: whom the approved scans can sign in as."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked",
+              "expired"
+            ]
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "decided_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "can_decide": {
+            "type": "boolean",
+            "description": "approve_dast, and not the requester."
+          }
+        },
+        "required": [
+          "id",
+          "target",
+          "version",
+          "current",
+          "actors",
+          "reason",
+          "window",
+          "status",
+          "requested_by",
+          "decided_by",
+          "note",
+          "expires_at",
+          "decided_at",
+          "created_at",
+          "can_decide"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDastApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version you read. 409 VERSION_CONFLICT when the target has another one by now: an approval covers only what its requester has seen."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 2000
+          },
+          "window": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastWindow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for production."
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "version",
+          "reason",
+          "expires_in_days"
+        ],
+        "additionalProperties": false
+      },
+      "DastDecisionRequest": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "revoke"
+            ],
+            "description": "approve and reject a pending request; revoke an approved one."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Required to reject or revoke."
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "DastCredentialKind": {
+        "type": "string",
+        "enum": [
+          "header",
+          "bearer",
+          "basic",
+          "cookie",
+          "oauth2_client_credentials",
+          "login"
+        ]
+      },
+      "DastLogin": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "form",
+              "json"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "description": "Values may be {username}, {password} or {totp}. Names are at most 128 bytes each and 512 together (csrf_field included), and none may override the request's method or URL, such as _method."
+          },
+          "csrf_path": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+          },
+          "csrf_field": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "token_pointer": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "JSON pointer of a bearer token in the answer; leave out when the session is a cookie."
+          }
+        },
+        "required": [
+          "path",
+          "format",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "DastCredentialConfig": {
+        "type": "object",
+        "description": "By kind: header needs header_name, cookie cookie_name, oauth2_client_credentials token_path, login login. Nothing here is secret.",
+        "properties": {
+          "header_name": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Not Host, Cookie, Proxy-*, X-Warden-*, one that frames the message, or one that overrides the method or URL, such as X-HTTP-Method-Override."
+          },
+          "cookie_name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "token_path": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments."
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "login": {
+            "$ref": "#/components/schemas/DastLogin"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "DastCredentialSecret": {
+        "type": "object",
+        "description": "Write-only: stored encrypted, given only to the scan's egress proxy, never to a scanner and never returned, but for a user name or client id that is plainly a name (identity).",
+        "properties": {
+          "value": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "client_id": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "client_secret": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "totp_secret": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Base32."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "DastCredential": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The actor crawls and active scans use."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DastCredentialKind"
+          },
+          "config": {
+            "$ref": "#/components/schemas/DastCredentialConfig"
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 512,
+            "description": "For information only: the user name (basic, or a login with exactly one {username} field) or client id, when that is plainly a name and doesn't look like a key; null otherwise. Whose account the secret opens, only the target knows."
+          },
+          "secret_set_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "auth_failed",
+              "auth_lost",
+              "unreachable",
+              "blocked",
+              null
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "is_default",
+          "kind",
+          "config",
+          "identity",
+          "secret_set_at",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "last_used_at",
+          "last_error"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDastCredentialRequest": {
+        "type": "object",
+        "properties": {
+          "actor": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DastCredentialKind"
+          },
+          "config": {
+            "$ref": "#/components/schemas/DastCredentialConfig"
+          },
+          "secret": {
+            "$ref": "#/components/schemas/DastCredentialSecret"
+          }
+        },
+        "required": [
+          "actor",
+          "kind",
+          "secret"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateDastCredentialRequest": {
+        "type": "object",
+        "properties": {
+          "is_default": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DastCredentialKind"
+          },
+          "config": {
+            "$ref": "#/components/schemas/DastCredentialConfig"
+          },
+          "secret": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DastCredentialSecret"
+              }
+            ],
+            "description": "Replaces the whole secret; required when kind or config changes. Every new secret voids the approval."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "DastEndpoint": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "last_status": {
+            "type": "integer",
+            "description": "0: no answer."
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "described": {
+            "type": "boolean",
+            "description": "In the API description."
+          },
+          "last_scan_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "last_status",
+          "requests",
+          "described",
+          "last_scan_id",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "additionalProperties": false
+      },
+      "DastCoverage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DastEndpoint"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "described_total": {
+            "type": "integer",
+            "description": "Operations in the API description (0 without one)."
+          },
+          "described_seen": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "total",
+          "described_total",
+          "described_seen"
+        ],
+        "additionalProperties": false
+      },
+      "DastSchedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/DastProfile"
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "minItems": 1,
+            "maxItems": 7,
+            "uniqueItems": true
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "next_run_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_scan_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last run didn't start (an error code). SCHEDULE_CREATOR_NOT_ALLOWED: created_by may no longer run scans here."
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "profile",
+          "weekdays",
+          "time",
+          "timezone",
+          "enabled",
+          "next_run_at",
+          "last_run_at",
+          "last_scan_id",
+          "last_error",
+          "created_by",
+          "created_at"
+        ],
+        "additionalProperties": false,
+        "description": "A schedule runs as created_by, who is whoever last wrote it, and only while they hold run_dast in the project."
+      },
+      "DastScheduleRequest": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/DastProfile"
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "minItems": 1,
+            "maxItems": 7,
+            "uniqueItems": true
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "profile",
+          "weekdays",
+          "time",
+          "timezone",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDastScanRequest": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/DastProfile"
+          },
+          "scenario_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "Only these (profile scenario); default all enabled and approved."
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "additionalProperties": false
+      },
+      "DastScenarioSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+          },
+          "rule_id": {
+            "type": "string",
+            "description": "biz.<key>"
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "boolean",
+            "description": "The current version is approved; only approved versions run."
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Methods it sends."
+          },
+          "last_result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "passed",
+              "violated",
+              "inconclusive",
+              null
+            ]
+          },
+          "last_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "target_id",
+          "key",
+          "rule_id",
+          "title",
+          "severity",
+          "enabled",
+          "version",
+          "approved",
+          "actors",
+          "methods",
+          "last_result",
+          "last_run_at",
+          "created_by",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "DastScenario": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+          },
+          "rule_id": {
+            "type": "string",
+            "description": "biz.<key>"
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "boolean",
+            "description": "The current version is approved; only approved versions run."
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Methods it sends."
+          },
+          "last_result": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "passed",
+              "violated",
+              "inconclusive",
+              null
+            ]
+          },
+          "last_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "body": {
+            "type": "string",
+            "description": "YAML as Warden rendered it from the parsed scenario."
+          },
+          "version_created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "approved_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "can_approve": {
+            "type": "boolean",
+            "description": "approve_dast, and didn't write this version."
+          }
+        },
+        "required": [
+          "id",
+          "target_id",
+          "key",
+          "rule_id",
+          "title",
+          "severity",
+          "enabled",
+          "version",
+          "approved",
+          "actors",
+          "methods",
+          "last_result",
+          "last_run_at",
+          "created_by",
+          "updated_at",
+          "body",
+          "version_created_by",
+          "approved_by",
+          "approved_at",
+          "can_approve"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDastScenarioRequest": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateDastScenarioRequest": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "Same key as before; makes a new, unapproved version."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "DastScenarioVersion": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "version",
+          "body",
+          "sha256",
+          "created_by",
+          "created_at",
+          "approved_by",
+          "approved_at"
+        ],
+        "additionalProperties": false
+      },
+      "DastScenarioValidation": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Severity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleProblem"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "key",
+          "title",
+          "severity",
+          "actors",
+          "methods",
+          "body",
+          "problems"
+        ],
+        "additionalProperties": false
+      },
+      "DastScenarioDraftsRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bola",
+              "bfla"
+            ],
+            "description": "bola: each object of one actor read as another. bfla: each operation as an actor who shouldn't have it."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Actor who may."
+          },
+          "other": {
+            "type": "string",
+            "description": "Actor who may not."
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100,
+            "description": "From the API description; default all that fit."
+          }
+        },
+        "required": [
+          "kind",
+          "owner",
+          "other"
+        ],
+        "additionalProperties": false
+      },
+      "DastScenarioDrafts": {
+        "type": "object",
+        "description": "Drafts to review and save; nothing is stored.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "body"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method",
+                "path",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items",
+          "skipped"
+        ],
+        "additionalProperties": false
+      },
+      "DastOrg": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "dast.enabled on the server."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "The org's kill switch: running dynamic scans stop within seconds and none start."
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "max_rps": {
+                "type": "integer"
+              },
+              "max_connections": {
+                "type": "integer"
+              },
+              "max_requests": {
+                "type": "integer"
+              },
+              "max_minutes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "max_rps",
+              "max_connections",
+              "max_requests",
+              "max_minutes"
+            ],
+            "additionalProperties": false
+          },
+          "pending_approvals": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "paused",
+          "limits",
+          "pending_approvals"
+        ],
+        "additionalProperties": false
+      },
+      "DastPauseRequest": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "additionalProperties": false
+      },
+      "DastSummary": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Requests the egress proxy refused, by reason: client, origin, scope, address, budget, request."
+          },
+          "endpoints": {
+            "type": "integer"
+          },
+          "min_endpoints": {
+            "type": "integer"
+          },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "none",
+              "ok",
+              "failed",
+              "lost"
+            ]
+          },
+          "truncated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "max_requests",
+              "max_minutes",
+              "window_closed",
+              "target_errors",
+              "auth_lost",
+              null
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scenarios": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "passed",
+                    "violated",
+                    "inconclusive"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "asserts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "result": {
+                        "type": "string",
+                        "enum": [
+                          "passed",
+                          "violated",
+                          "inconclusive"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "result"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "leftover": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Teardown steps that failed: test data left on the target."
+                }
+              },
+              "required": [
+                "key",
+                "version",
+                "result",
+                "reason",
+                "asserts",
+                "leftover"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "requests",
+          "blocked",
+          "endpoints",
+          "min_endpoints",
+          "auth",
+          "truncated",
+          "warnings",
+          "scenarios"
+        ],
+        "additionalProperties": false
+      },
+      "DastScanInfo": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_key": {
+            "type": "string"
+          },
+          "target_name": {
+            "type": "string"
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/DastProfile"
+          },
+          "retest_issue_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DastSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the scan finished."
+          }
+        },
+        "required": [
+          "target_id",
+          "target_key",
+          "target_name",
+          "base_url",
+          "version",
+          "profile",
+          "retest_issue_id",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "HttpEvidence": {
+        "type": "object",
+        "description": "The only traffic kept: allow-listed headers and at most 2 KB of matched text, screened for secrets. All of it comes from the target: show it as text.",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "request_line": {
+            "type": "string"
+          },
+          "request_headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "attack": {
+            "type": "string"
+          },
+          "match": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "response_headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "string"
+                },
+                "request": {
+                  "type": "string"
+                },
+                "expected": {
+                  "type": "string"
+                },
+                "actual": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "actor",
+                "request",
+                "expected",
+                "actual",
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "url",
+          "request_line",
+          "request_headers",
+          "attack",
+          "match",
+          "status",
+          "response_headers",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "HttpLocation": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Endpoint, e.g. /users/{id}."
+          },
+          "param": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pages a site-wide finding was seen on."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "low never fails the gate."
+          },
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HttpEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "param",
+          "url_count",
+          "confidence",
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "RelatedIssue": {
+        "type": "object",
+        "description": "A suggestion: a static finding of the same weakness (cwe), in code that names the same route (cwe_route).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/Tool"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IssueStatus"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "cwe",
+              "cwe_route"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "tool",
+          "severity",
+          "status",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "ApproveDastScenarioRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Must be the current one: what the approver read."
+          }
+        },
+        "required": [
+          "version"
         ],
         "additionalProperties": false
       }
@@ -7823,10 +10213,11 @@
                 "code",
                 "image",
                 "history",
-                "import"
+                "import",
+                "dast"
               ]
             },
-            "description": "Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external)."
+            "description": "Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external), or dynamic scans."
           },
           {
             "name": "target",
@@ -7856,7 +10247,17 @@
               "type": "string",
               "maxLength": 200
             },
-            "description": "Title, rule_id or file_path substring, or an issue key such as WEB-41."
+            "description": "Title, rule_id, file_path or http_path substring, or an issue key such as WEB-41."
+          },
+          {
+            "name": "dast_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+            },
+            "description": "Issues of the dynamic scan target with this key (implies source=dast)."
           },
           {
             "name": "sort",
@@ -12247,7 +14648,7 @@
         ],
         "operationId": "exportIssuesCSV",
         "summary": "The issue list as CSV (same filters and visibility)",
-        "description": "Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at. An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.",
+        "description": "Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, http_method, http_path (the last two for issues of dynamic scans). An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.",
         "parameters": [
           {
             "name": "project_id",
@@ -12363,10 +14764,11 @@
                 "code",
                 "image",
                 "history",
-                "import"
+                "import",
+                "dast"
               ]
             },
-            "description": "Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external)."
+            "description": "Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external), or dynamic scans."
           },
           {
             "name": "target",
@@ -12396,7 +14798,27 @@
               "type": "string",
               "maxLength": 200
             },
-            "description": "Title, rule_id or file_path substring, or an issue key such as WEB-41."
+            "description": "Title, rule_id, file_path or http_path substring, or an issue key such as WEB-41."
+          },
+          {
+            "name": "dast_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+            },
+            "description": "Issues of the dynamic scan target with this key (implies source=dast)."
+          },
+          {
+            "name": "dast_target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+            },
+            "description": "Issues of the dynamic scan target with this key (implies source=dast)."
           },
           {
             "name": "sort",
@@ -14262,6 +16684,3897 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ImportScanRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/dast": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "getDast",
+        "summary": "Dynamic scanning in this org",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastOrg"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/dast/pause": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        }
+      ],
+      "put": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "setDastPaused",
+        "summary": "The org's kill switch (approve_dast or org admin)",
+        "description": "Audited as dast.paused or dast.resumed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DastPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastOrg"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/dast/approvals": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastApprovals",
+        "summary": "Approval requests of the projects the caller can see",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "revoked",
+                "expired"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque, from next_cursor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastApproval"
+                          }
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "next_cursor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/dast/approvals/{approval_id}/decision": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "approval_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "decideDastApproval",
+        "summary": "Approve, reject or revoke (approve_dast; revoke also manage_dast_targets)",
+        "description": "The requester can't approve their own request.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DastDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastApproval"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request isn't in a state that allows it, or its version is no longer current.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastTargets",
+        "summary": "The project's targets (view_results)",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastTarget"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "createDastTarget",
+        "summary": "Add a target (manage_dast_targets)",
+        "description": "At most 100 per project. Nothing is sent to it before it is verified.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDastTargetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastTarget"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key is taken.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The server is reading other API descriptions (Retry-After says when to retry).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "getDastTarget",
+        "summary": "A target (view_results)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastTarget"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "updateDastTarget",
+        "summary": "Change a target (manage_dast_targets)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDastTargetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastTarget"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The server is reading other API descriptions (Retry-After says when to retry).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/verify": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "verifyDastTarget",
+        "summary": "Check that the org controls the host (manage_dast_targets)",
+        "description": "Looks up the TXT record, then the file. The outcome is in verification. 20 per target per hour.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastTarget"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (Retry-After says when to retry).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/versions": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastTargetVersions",
+        "summary": "Its versions, newest first (view_results)",
+        "description": "A page holds at most 50, whatever limit says.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque, from next_cursor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastTargetVersion"
+                          }
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "next_cursor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/approvals": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastTargetApprovals",
+        "summary": "Its approvals, newest first (view_results)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastApproval"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "requestDastApproval",
+        "summary": "Ask to let active profiles run on the current version (manage_dast_targets)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDastApprovalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastApproval"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT (version isn't the current one), a request is pending already, or the target isn't verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/credentials": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastCredentials",
+        "summary": "Its credentials, without secrets (manage_dast_targets)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastCredential"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "createDastCredential",
+        "summary": "Add a credential (manage_dast_targets)",
+        "description": "At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDastCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastCredential"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The actor is taken, or SECRETS_KEY_MISSING.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/credentials/{credential_id}": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "credential_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "patch": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "updateDastCredential",
+        "summary": "Change a credential (manage_dast_targets)",
+        "description": "Every change makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop. That includes every new secret, also a new password for the same user name: only the target knows whose it is.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDastCredentialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastCredential"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SECRETS_KEY_MISSING.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "deleteDastCredential",
+        "summary": "Delete a credential (manage_dast_targets)",
+        "description": "Deleting one makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop.",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/credentials/{credential_id}/test": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "credential_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "testDastCredential",
+        "summary": "Try to sign in (manage_dast_targets)",
+        "description": "Queued: the egress proxy signs in and runs the target's auth check, nothing else. last_used_at or last_error change when it is done. 10 per credential per hour.",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastCredential"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DAST_DISABLED, DAST_PAUSED, DAST_NOT_VERIFIED, DAST_NOT_APPROVED, DAST_OUTSIDE_WINDOW, DAST_SCAN_RUNNING or PROJECT_ARCHIVED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (Retry-After says when to retry).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/endpoints": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastEndpoints",
+        "summary": "Coverage: endpoints scans reached (view_results)",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque, from next_cursor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastCoverage"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/schedules": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastSchedules",
+        "summary": "Its schedules (view_results)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastSchedule"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "createDastSchedule",
+        "summary": "Add a schedule (manage_dast_targets and run_dast)",
+        "description": "At most 10 per target. It runs as whoever wrote it last, and only while they may run scans in the project. A run that can't start is skipped, with last_error.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DastScheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastSchedule"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/schedules/{schedule_id}": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "schedule_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "put": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "updateDastSchedule",
+        "summary": "Replace a schedule (manage_dast_targets and run_dast)",
+        "description": "It runs as whoever wrote it last, and only while they may run scans in the project.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DastScheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastSchedule"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "deleteDastSchedule",
+        "summary": "Delete a schedule (manage_dast_targets)",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scans": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "createDastScan",
+        "summary": "Scan a target (run_dast)",
+        "description": "API tokens with dast:run may call it. One scan per target at a time; never retried automatically.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDastScanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Scan"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DAST_DISABLED, DAST_PAUSED, DAST_NOT_VERIFIED, DAST_NOT_APPROVED, DAST_OUTSIDE_WINDOW, DAST_SCAN_RUNNING or PROJECT_ARCHIVED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (Retry-After says when to retry).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastScenarios",
+        "summary": "Its business scenarios (view_results)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastScenarioSummary"
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "createDastScenario",
+        "summary": "Add a scenario (manage_dast_scenarios)",
+        "description": "At most 200 per target. Its paths must be in the scope of the target's current settings and its methods among those they allow. 422 SCENARIO_INVALID lists the problems.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDastScenarioRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastScenario"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The key is taken.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/validate": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "validateDastScenario",
+        "summary": "Check a scenario without storing it (manage_dast_scenarios)",
+        "description": "Its paths must be in the scope of the target's current settings and its methods among those they allow.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDastScenarioRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastScenarioValidation"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/drafts": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "draftDastScenarios",
+        "summary": "Drafts from the API description and two actors (manage_dast_scenarios)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DastScenarioDraftsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastScenarioDrafts"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/{scenario_id}": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "scenario_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "getDastScenario",
+        "summary": "A scenario (view_results)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastScenario"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "updateDastScenario",
+        "summary": "Change a scenario (manage_dast_scenarios)",
+        "description": "Its paths must be in the scope of the target's current settings and its methods among those they allow. 422 SCENARIO_INVALID lists the problems.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDastScenarioRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastScenario"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "deleteDastScenario",
+        "summary": "Delete a scenario; its issues stay (manage_dast_scenarios)",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/{scenario_id}/versions": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "scenario_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "listDastScenarioVersions",
+        "summary": "Its versions, newest first (view_results)",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque, from next_cursor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/DastScenarioVersion"
+                          }
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "next_cursor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/{scenario_id}/approve": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "project_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "target_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "scenario_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "approveDastScenario",
+        "summary": "Approve the current version (approve_dast; not its author)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveDastScenarioRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DastScenario"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/issues/{issue_id}/retest": {
+      "parameters": [
+        {
+          "name": "org_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Non-members get 404."
+        },
+        {
+          "name": "issue_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "dast"
+        ],
+        "operationId": "retestIssue",
+        "summary": "Scan again for one dynamic issue (run_dast)",
+        "description": "Runs only that rule on that endpoint, with the profile it needs. The issue is fixed only if the endpoint answered normally and the rule ran to the end.",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Scan"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DAST_DISABLED, DAST_PAUSED, DAST_NOT_VERIFIED, DAST_NOT_APPROVED, DAST_OUTSIDE_WINDOW, DAST_SCAN_RUNNING or PROJECT_ARCHIVED.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (Retry-After says when to retry).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
               }
             }
           }

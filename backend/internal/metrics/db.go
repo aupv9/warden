@@ -13,6 +13,8 @@ import (
 var (
 	queueDepthDesc = prometheus.NewDesc("warden_scan_queue_depth",
 		"Scan jobs waiting or running (River queue \"scan\": available, scheduled, running).", nil, nil)
+	dastQueueDepthDesc = prometheus.NewDesc("warden_dast_queue_depth",
+		"Dynamic scan jobs waiting or running (River queue \"dast\": available, scheduled, running).", nil, nil)
 	feedAgeDesc = prometheus.NewDesc("warden_intel_feed_age_seconds",
 		"Seconds since each vulnerability-intel feed was last loaded (for trivy_db, which is read in place, since its own build date).",
 		[]string{"source"}, nil)
@@ -39,6 +41,7 @@ type DBGauges struct {
 	mu      sync.Mutex
 	fetched time.Time
 	queue   *float64
+	dast    *float64
 	feeds   map[string]time.Time
 }
 
@@ -49,6 +52,7 @@ func NewDBGauges(db DB, log *slog.Logger) *DBGauges {
 
 func (g *DBGauges) Describe(ch chan<- *prometheus.Desc) {
 	ch <- queueDepthDesc
+	ch <- dastQueueDepthDesc
 	ch <- feedAgeDesc
 }
 
@@ -63,6 +67,9 @@ func (g *DBGauges) Collect(ch chan<- prometheus.Metric) {
 	if g.queue != nil {
 		ch <- prometheus.MustNewConstMetric(queueDepthDesc, prometheus.GaugeValue, *g.queue)
 	}
+	if g.dast != nil {
+		ch <- prometheus.MustNewConstMetric(dastQueueDepthDesc, prometheus.GaugeValue, *g.dast)
+	}
 	for name, at := range g.feeds {
 		ch <- prometheus.MustNewConstMetric(feedAgeDesc, prometheus.GaugeValue, max(now.Sub(at).Seconds(), 0), name)
 	}
@@ -71,15 +78,15 @@ func (g *DBGauges) Collect(ch chan<- prometheus.Metric) {
 func (g *DBGauges) refresh() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var n int64
 	// Served by River's (state, queue, …) index.
-	if err := g.DB.QueryRow(ctx, `SELECT count(*) FROM river_job
-		WHERE queue = 'scan' AND state IN ('available', 'scheduled', 'running')`).Scan(&n); err != nil {
+	var scans, dasts int64
+	if err := g.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE queue = 'scan'), count(*) FILTER (WHERE queue = 'dast') FROM river_job
+		WHERE queue IN ('scan', 'dast') AND state IN ('available', 'scheduled', 'running')`).Scan(&scans, &dasts); err != nil {
 		g.Log.Warn("metrics: scan queue depth unavailable", "err", err)
-		g.queue = nil
+		g.queue, g.dast = nil, nil
 	} else {
-		v := float64(n)
-		g.queue = &v
+		q, d := float64(scans), float64(dasts)
+		g.queue, g.dast = &q, &d
 	}
 	feeds, err := g.feedTimes(ctx)
 	if err != nil {

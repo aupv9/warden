@@ -121,7 +121,9 @@ func TestBuildIssueList(t *testing.T) {
 		{service.IssueQuery{Source: "import", Tool: service.ToolExternal, ExternalTool: "codeql"},
 			[]string{"i.tool = $", "i.external_tool = $", "i.license_category, i.external_tool"}},
 		{service.IssueQuery{Source: "image"},
-			[]string{"i.target <> '' AND i.target <> $", "AND i.tool <> $"}},
+			[]string{"i.target <> '' AND i.target <> $", "AND i.tool <> $", "AND NOT starts_with(i.target, $"}},
+		{service.IssueQuery{Source: service.KindDast, DastTarget: "shop", Text: "/users/{id}"},
+			[]string{"AND starts_with(i.target, $", "AND i.target = $", "OR i.http_path ILIKE $", "i.http_method, i.http_path"}},
 	} {
 		c.q.Vis, c.q.Now, c.q.Limit = base.Vis, now, 10
 		sql, a := buildIssueList(c.q)
@@ -173,8 +175,9 @@ func TestBuildTargetsAndProjectComponents(t *testing.T) {
 		"":                  "FROM t JOIN vp ON vp.id = t.project_id\n",
 		service.KindSource:  "WHERE t.target = ''",
 		service.KindHistory: "WHERE t.target = $",
-		service.KindImage:   "WHERE t.target <> '' AND t.target <> $2 AND NOT starts_with(t.target, $3)",
+		service.KindImage:   "WHERE t.target <> '' AND t.target <> $2 AND NOT starts_with(t.target, $3) AND NOT starts_with(t.target, $4)",
 		service.KindImport:  "WHERE starts_with(t.target, $2)",
+		service.KindDast:    "WHERE starts_with(t.target, $2)",
 	} {
 		a = nil
 		sql := buildTargets(&a, `SELECT p.id, p.key, p.name FROM project p WHERE `+visible(&a, vis), kind, 10)

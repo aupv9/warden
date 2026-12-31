@@ -16,7 +16,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 # No defaults for TARGETOS/TARGETARCH: a default wins over the value BuildKit
 # sets for each --platform, and an arm64 image would get amd64 binaries.
 ARG TARGETOS TARGETARCH
@@ -32,12 +32,12 @@ COPY --from=web /web/dist ./internal/webui/dist
 RUN go test -tags webui -count=1 ./internal/webui/
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webui -o /out/ \
       -ldflags="-s -w -X github.com/aupv9/common-go/health.Version=${VERSION} -X github.com/aupv9/common-go/health.Commit=${COMMIT} -X github.com/aupv9/common-go/health.BuildTime=${BUILD_TIME}" \
-      ./cmd/warden-api ./cmd/warden-worker ./cmd/warden-migrate ./cmd/warden-admin ./cmd/warden-sandbox-io
+      ./cmd/warden-api ./cmd/warden-worker ./cmd/warden-migrate ./cmd/warden-admin ./cmd/warden-sandbox-io ./cmd/warden-egress ./cmd/warden-scenario
 
 # The docker CLI (client only, statically linked) for warden-worker, which runs
 # each scanner with `docker run --runtime=runsc` against the host's daemon.
 # Docker 29.9.1, published 2026-10-14; SHA-256 of the upstream tarballs.
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5 AS dockercli
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS dockercli
 ARG TARGETARCH
 ARG DOCKER_VERSION=29.9.1
 ARG DOCKER_SHA256_AMD64=c158ecc55adb3afb01bbd3539ed3b997d20c26dbdc418080506cc1bf5243ff57
@@ -54,7 +54,7 @@ RUN set -eu; \
     tar -xzf /tmp/docker.tgz -C /tmp docker/docker; \
     mkdir -p /out && install -m 0555 /tmp/docker/docker /out/docker
 
-# No shell, no package manager: four static binaries, the docker CLI and the CA bundle.
+# No shell, no package manager: static binaries, the docker CLI and the CA bundle.
 # warden-sandbox-io is not run here: with scan.sandbox_backend=kubernetes this
 # image is also scan.kube.io_image, whose containers in each scanner Pod move
 # the input in and the reports out over the exec API.

@@ -422,3 +422,14 @@ export function RegistryIcon({ size = 15 }: P) {
     </Svg>
   );
 }
+
+/** v0.9: dynamic scans: a target. */
+export function DynamicIcon({ size = 15 }: P) {
+  return (
+    <Svg size={size}>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </Svg>
+  );
+}

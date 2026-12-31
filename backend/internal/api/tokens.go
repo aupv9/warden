@@ -31,9 +31,9 @@ var tokenRoutes = map[string][]string{
 	// Another tool's SARIF (warden import): an upload like any other.
 	"POST " + Prefix + "/orgs/:org_id/projects/:project_id/scans/import": {service.ScopeScanWrite},
 	"POST " + Prefix + "/orgs/:org_id/scans/:scan_id/start":              {service.ScopeScanWrite},
-	"POST " + Prefix + "/orgs/:org_id/scans/:scan_id/cancel":             {service.ScopeScanWrite},
-	"GET " + Prefix + "/orgs/:org_id/scans/:scan_id":                     {service.ScopeScanWrite},
-	"GET " + Prefix + "/orgs/:org_id/scans/:scan_id/gate":                {service.ScopeScanWrite},
+	"POST " + Prefix + "/orgs/:org_id/scans/:scan_id/cancel":             {service.ScopeScanWrite, service.ScopeDASTRun},
+	"GET " + Prefix + "/orgs/:org_id/scans/:scan_id":                     {service.ScopeScanWrite, service.ScopeDASTRun},
+	"GET " + Prefix + "/orgs/:org_id/scans/:scan_id/gate":                {service.ScopeScanWrite, service.ScopeDASTRun},
 	// The CLI fetches the SBOM after its scan; a reporting job may too.
 	"GET " + Prefix + "/orgs/:org_id/scans/:scan_id/sbom": {service.ScopeScanWrite, service.ScopeIssuesRead},
 	"GET " + Prefix + "/orgs/:org_id/issues":              {service.ScopeIssuesRead},
@@ -42,6 +42,11 @@ var tokenRoutes = map[string][]string{
 	// spans projects, so no token may call it.
 	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/components": {service.ScopeIssuesRead},
 	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/targets":    {service.ScopeIssuesRead},
+	// Dynamic scans of the project's existing targets. The scan routes above
+	// serve both kinds; the service holds each scope to its own (scanAccess).
+	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/dast/targets":                   {service.ScopeDASTRun},
+	"GET " + Prefix + "/orgs/:org_id/projects/:project_id/dast/targets/:target_id":        {service.ScopeDASTRun},
+	"POST " + Prefix + "/orgs/:org_id/projects/:project_id/dast/targets/:target_id/scans": {service.ScopeDASTRun},
 }
 
 func errTokenScope() error {

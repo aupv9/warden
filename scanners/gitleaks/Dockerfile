@@ -1,6 +1,6 @@
 # warden-redact and warden-layers are static Go binaries: the image is upstream
 # Gitleaks (Alpine) plus Warden's files, with no interpreter.
-FROM golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5 AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./

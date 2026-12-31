@@ -159,6 +159,62 @@ export function scanErrorMessages(code: string, limits: Limits = DEFAULT_LIMITS)
         short: "upload never finished",
         full: "The upload didn't finish within an hour, so Warden cancelled the scan. Nothing was scanned and no issues changed. Upload the file again.",
       };
+    // v0.9: dynamic scans.
+    case "DAST_DISABLED":
+      return {
+        short: "dynamic scans are off",
+        full: "Dynamic scanning is turned off on this server. Ask your operator.",
+      };
+    case "DAST_PAUSED":
+      return {
+        short: "dynamic scans paused",
+        full: "Someone paused dynamic scans for this org, so the scan stopped. Nothing it found was lost, and it fixed no issue.",
+      };
+    case "DAST_NOT_VERIFIED":
+      return {
+        short: "target not verified",
+        full: "Warden couldn't confirm that your org controls this host. Check the DNS record or the file on the target's page; it is looked up again before every scan.",
+      };
+    case "DAST_NOT_APPROVED":
+      return {
+        short: "version not approved",
+        full: "The target's current version has no valid approval for this profile (it changed, expired or was revoked). Request a new one on the target's page.",
+      };
+    case "DAST_OUTSIDE_WINDOW":
+      return {
+        short: "outside the approved window",
+        full: "The approval allows scans only in its window. Start the scan again when it is open.",
+      };
+    case "DAST_AUTH_FAILED":
+      return {
+        short: "sign-in failed",
+        full: "Warden couldn't sign in to the target, so nothing was scanned. Test the credentials on the target's page.",
+      };
+    case "DAST_TARGET_UNREACHABLE":
+      return {
+        short: "target didn't answer",
+        full: "The target didn't answer. Check that it is up and that this server can reach it.",
+      };
+    case "DAST_TARGET_BLOCKED":
+      return {
+        short: "target address blocked",
+        full: "The host resolves to a private or internal address this server doesn't scan. Your operator can allow it (WARDEN_DAST__ALLOW_PRIVATE_CIDRS).",
+      };
+    case "DAST_TARGET_TLS":
+      return {
+        short: "invalid TLS certificate",
+        full: "The target's certificate doesn't verify. Fix it or, for a test system, accept an invalid certificate under Scope & limits.",
+      };
+    case "DAST_EGRESS_FAILED":
+      return {
+        short: "egress proxy failed",
+        full: "The scan's egress proxy couldn't start or stopped, so the scan was ended. Try again; if it keeps happening, tell your operator.",
+      };
+    case "INTERRUPTED":
+      return {
+        short: "interrupted",
+        full: "The worker stopped during the scan. A dynamic scan is never repeated by itself, because it may have changed data. Start it again if you want.",
+      };
     default:
       return { short: "failed", full: `The scan failed (${code}). Tell your operator; the worker log has the details.` };
   }

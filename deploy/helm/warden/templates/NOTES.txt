@@ -19,6 +19,16 @@ PREREQUISITES (the chart doesn't install them)
     {{- if .Values.sandbox.podSecurityConfirmed }}
     (sandbox.podSecurityConfirmed=true: the chart may not have been able to check it){{ end }}.
 {{- end }}
+{{- if .Values.dast.enabled }}
+  - Dynamic scans (DAST) are on: their Pods run in namespace {{ .Values.dast.namespace }}, from the
+    {{ include "warden.fullname" . }}-worker-dast Deployment. Its egress proxies reach public addresses{{ with .Values.dast.allowPrivateCIDRs }} and {{ join ", " . }}{{ end }}.
+    Set dast.denyCIDRs to Warden's own database, object store and identity provider, and to Pod,
+    Service or node ranges that aren't private addresses. The mirror claim "{{ include "warden.sandboxMirrorClaim" . }}"
+    is needed there too.
+{{- if not .Values.dast.createNamespace }}
+    The namespace is yours: keep its label pod-security.kubernetes.io/enforce=restricted.
+{{- end }}
+{{- end }}
   - Shared storage for the mirror, mounted in two namespaces: claim "{{ include "warden.mirrorClaim" . }}"
     (ReadWriteMany) in {{ .Release.Namespace }} and claim "{{ include "warden.sandboxMirrorClaim" . }}"
     (read-only) in {{ .Values.sandbox.namespace }}, both on the same files{{ if eq .Values.mirror.storage.type "existingClaims" }}: create them yourself (mirror.storage.type=existingClaims){{ end }}.

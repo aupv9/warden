@@ -73,6 +73,23 @@ must_fail "kubeAPI egress as peers (pre-0.7)" "replaced by networkPolicy.egress.
   --set 'networkPolicy.egress.kubeAPI.to[0].ipBlock.cidr=0.0.0.0/0'
 # An existing sandbox namespace whose Pod Security label can't be read here.
 must_fail "unchecked sandbox namespace" "sandbox.podSecurityConfirmed=true" "${R[@]}" --set sandbox.createNamespace=false
+# Dynamic scans.
+D=("${R[@]}" -f "$V/dast.yaml")
+must_fail "dast without scanner images" "dast.images.zap is required" "${R[@]}" --set dast.enabled=true
+must_fail "dast image by tag" "dast/images/zap" "${D[@]}" --set dast.images.zap=docker.io/zaproxy/zap-stable:2.17.0
+must_fail "dast in the sandbox namespace" "dast.namespace must differ" "${D[@]}" --set dast.namespace=warden-sandbox
+must_fail "dast in the release namespace" "dast.namespace must differ" "${D[@]}" --set dast.namespace="$NS"
+must_fail "dast to metadata" "cloud metadata" "${D[@]}" --set 'dast.allowPrivateCIDRs={169.254.169.254/32}'
+must_fail "dast to a range holding metadata" "cloud metadata" "${D[@]}" --set 'dast.allowPrivateCIDRs={100.64.0.0/10}'
+must_fail "dast to everything" "cloud metadata" "${D[@]}" --set 'dast.allowPrivateCIDRs={0.0.0.0/0}'
+must_fail "dast to IPv6 metadata" "cloud metadata" "${D[@]}" --set 'dast.allowPrivateCIDRs={fd00::/8}'
+must_fail "dast to a host name" "dast/allowPrivateCIDRs" "${D[@]}" --set 'dast.allowPrivateCIDRs={intranet.example.com}'
+must_fail "dast resolver by name" "dast/resolvers" "${D[@]}" --set 'dast.resolvers={dns.example.com:53}'
+must_fail "dast without API server addresses" "kubeAPI.cidrs is required" "${D[@]}" --set networkPolicy.enabled=false --set networkPolicy.egress.kubeAPI.cidrs=null
+must_fail "dast worker without time to clean up" "dast/worker/terminationGracePeriodSeconds" "${D[@]}" --set dast.worker.terminationGracePeriodSeconds=60
+must_fail "unchecked dast namespace" "dast.podSecurityConfirmed=true" "${D[@]}" --set dast.createNamespace=false
+must_fail "dast setting in extraEnv" "can't be set" "${R[@]}" --set-string extraEnv.WARDEN_DAST__ENABLED=true
+must_fail "dast ranges in extraEnv" "set by the chart" "${D[@]}" --set extraEnv.WARDEN_DAST__ALLOW_PRIVATE_CIDRS=0.0.0.0/0
 
 echo "==> renders that must pass (helm lint --strict, helm template)"
 # must_pass NAME helm-args...
@@ -87,7 +104,12 @@ must_pass prod-example -f "$CHART/values-prod-example.yaml"
 must_pass variants "${R[@]}" -f "$V/variants.yaml"
 must_pass ingress-secret "${R[@]}" --set ingress.enabled=true --set ingress.tls.secretName=warden-tls \
   --set mirror.cronjob.enabled=false --set networkPolicy.enabled=false --set networkPolicy.egress.kubeAPI.cidrs=null
+must_pass dast "${D[@]}"
+must_pass dast-own-namespace "${D[@]}" -f "$V/variants.yaml" --set dast.createNamespace=false --set dast.podSecurityConfirmed=true \
+  --set networkPolicy.enabled=false
 rm -f "$out/lint.log"
+# Off by default, and then nothing of it is there.
+if grep -qi dast "$out/required.yaml"; then fail "dast.enabled=false, but the render mentions it"; fi
 
 echo "==> kubeconform"
 for k in $K8S_VERSIONS; do
@@ -100,13 +122,14 @@ echo "==> security properties"
 
 echo "==> the security check catches a weakened render"
 mkdir "$out/mutants"
-# mutant NAME YQ_EXPRESSION: the required render, changed by one expression,
-# must fail check-security.sh.
+# mutant NAME YQ_EXPRESSION: the render $base, changed by one expression, must
+# fail check-security.sh.
+base=required
 mutant() {
   local name="$1" expr="$2" f="$out/mutants/$1.yaml"
-  yq "$expr" "$out/required.yaml" >"$f"
+  yq "$expr" "$out/$base.yaml" >"$f"
   # Compared as data: yq also reformats what it doesn't change.
-  [ "$(yq -o=json -I=0 "$f")" = "$(yq -o=json -I=0 "$out/required.yaml")" ] && fail "mutant $name: the expression changed nothing"
+  [ "$(yq -o=json -I=0 "$f")" = "$(yq -o=json -I=0 "$out/$base.yaml")" ] && fail "mutant $name: the expression changed nothing"
   if "$HERE/check-security.sh" "$f" >/dev/null 2>&1; then
     fail "mutant $name: check-security.sh accepted it"
   fi
@@ -150,4 +173,33 @@ mutant public-service "(select(.kind == \"Service\" and .metadata.name == \"t-wa
 { cat "$out/required.yaml"; printf -- '---\napiVersion: v1\nkind: Secret\nmetadata: {name: leaked}\nstringData: {k: v}\n'; } >"$out/mutants/secret.yaml"
 "$HERE/check-security.sh" "$out/mutants/secret.yaml" >/dev/null 2>&1 && fail "mutant secret: check-security.sh accepted it"
 echo "    ok  secret"
+base=dast
+WD='select(.kind == "Deployment" and .metadata.labels."app.kubernetes.io/component" == "worker-dast")'
+np() { echo "select(.kind == \"NetworkPolicy\" and .metadata.name == \"t-warden-$1\")"; }
+# The targets' rule of a policy: the only one whose port has no number.
+targets() { echo "$(np "$1") | .spec.egress[] | select(.ports[0].port == null)"; }
+mutant dast-writable-rootfs "($WD | .spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem) = false"
+mutant dast-worker-shared "(($W | .spec.template.spec.containers[0].env[] | select(.name == \"WARDEN_WORKER__QUEUES\")).value) = \"scan,dast,default\""
+mutant dast-role-secrets "(select(.kind == \"Role\" and .metadata.namespace == \"warden-dast\") | .rules) += [{\"apiGroups\": [\"\"], \"resources\": [\"secrets\"], \"verbs\": [\"get\"]}]"
+mutant dast-role-policies "(select(.kind == \"Role\" and .metadata.namespace == \"warden-dast\") | .rules) += [{\"apiGroups\": [\"networking.k8s.io\"], \"resources\": [\"networkpolicies\"], \"verbs\": [\"create\"]}]"
+mutant dast-binds-upload-worker "(select(.kind == \"RoleBinding\" and .metadata.namespace == \"warden-dast\") | .subjects[0].name) = \"t-warden-worker\""
+mutant dast-psa "(select(.kind == \"Namespace\" and .metadata.name == \"warden-dast\") | .metadata.labels.\"pod-security.kubernetes.io/enforce\") = \"baseline\""
+mutant dast-no-deny-all "del($(np dast-deny-all))"
+mutant dast-no-quota "del(select(.kind == \"ResourceQuota\" and .metadata.namespace == \"warden-dast\"))"
+mutant dast-scanner-dns "($(np dast-scanner) | .spec.egress) += [{\"ports\": [{\"port\": 53, \"protocol\": \"UDP\"}]}]"
+mutant dast-scanner-port "del($(np dast-scanner) | .spec.egress[0].ports)"
+mutant dast-scanner-any-pod "($(np dast-scanner) | .spec.egress[0].to[0].podSelector) = {}"
+mutant dast-scanner-selector "($(np dast-scanner) | .spec.podSelector) = {}"
+mutant dast-scanner-ingress "($(np dast-scanner) | .spec.ingress) = [{}]"
+mutant dast-proxy-ingress "($(np dast-egress) | .spec.ingress[0].from) = [{\"namespaceSelector\": {}}]"
+mutant dast-proxy-open "del($(targets dast-egress) | .to)"
+mutant dast-proxy-private "($(targets dast-egress) | .to[0].ipBlock.except) -= [\"10.0.0.0/8\"]"
+mutant dast-proxy-metadata "($(targets dast-egress) | .to[0].ipBlock.except) -= [\"169.254.0.0/16\"]"
+mutant dast-proxy-api-server "($(targets dast-egress) | .to[] | select(.ipBlock.cidr == \"172.18.0.0/24\") | .ipBlock.except) = []"
+mutant dast-proxy-denied "($(targets dast-egress) | .to[] | select(.ipBlock.cidr == \"10.20.0.0/16\") | .ipBlock.except) = []"
+mutant dast-proxy-denied-ipv6 "($(targets dast-egress) | .to[] | select(.ipBlock.cidr == \"fd12:3456::/32\") | .ipBlock.except) = [\"fd12:3456:8::/48\"]"
+mutant dast-proxy-extra-net "($(targets dast-egress) | .to) += [{\"ipBlock\": {\"cidr\": \"10.99.0.0/16\"}}]"
+mutant dast-proxy-fully-denied "($(targets dast-egress) | .to) += [{\"ipBlock\": {\"cidr\": \"10.30.0.0/24\"}}]"
+mutant dast-worker-targets "($(targets worker-dast) | .to[0].ipBlock.except) -= [\"192.168.0.0/16\"]"
+mutant dast-api-targets "($(targets api) | .to[0].ipBlock.except) -= [\"192.168.0.0/16\"]"
 echo "all chart checks passed"

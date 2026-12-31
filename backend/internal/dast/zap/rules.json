@@ -1,0 +1,595 @@
+{
+ "version": "2.17.1",
+ "source": "Every scan rule of the add-ons ascanrules 84, pscanrules 79 and retire 0.69.0 from the ZAP 2.17.1 release tarball (scanners/images.lock.json). A rule is either on (active, passive) or off with the reason. Severities are Warden's, by the rubric; a rule without one keeps ZAP's risk, which depends on what it found. site_wide: the rule is about the server's configuration and ZAP samples a few pages for it. refs: alerts of one rule that are different problems. private_match: the matched text is itself private.",
+ "rubric": {
+  "critical": "Runs code or commands on the server, or reads and changes the database.",
+  "high": "Reads files or secrets, runs script in another user's browser, or exposes personal data.",
+  "medium": "Helps an attack that needs another weakness or a user's action, or a missing defence with a direct effect.",
+  "low": "Discloses a detail of the system, or a missing defence in depth.",
+  "info": "Good to know; no weakness by itself."
+ },
+ "active": {
+  "0": {
+   "name": "Directory Browsing",
+   "severity": "medium"
+  },
+  "6": {
+   "name": "Path Traversal",
+   "severity": "high",
+   "refs": {
+    "5": {
+     "name": "Possible Path Traversal (the page's own file name was accepted)",
+     "severity": "low"
+    }
+   }
+  },
+  "10045": {
+   "name": "Source Code Disclosure - /WEB-INF Folder",
+   "severity": "high"
+  },
+  "10048": {
+   "name": "Remote Code Execution - Shell Shock",
+   "severity": "critical"
+  },
+  "20017": {
+   "name": "Source Code Disclosure - CVE-2012-1823",
+   "severity": "high",
+   "cve": [
+    "CVE-2012-1823"
+   ]
+  },
+  "20018": {
+   "name": "Remote Code Execution - CVE-2012-1823",
+   "severity": "critical",
+   "cve": [
+    "CVE-2012-1823"
+   ]
+  },
+  "20019": {
+   "name": "External Redirect",
+   "severity": "medium"
+  },
+  "40003": {
+   "name": "CRLF Injection",
+   "severity": "medium"
+  },
+  "40008": {
+   "name": "Parameter Tampering",
+   "severity": "low"
+  },
+  "40009": {
+   "name": "Server Side Include",
+   "severity": "high"
+  },
+  "40012": {
+   "name": "Cross Site Scripting (Reflected)",
+   "severity": "high"
+  },
+  "40014": {
+   "name": "Cross Site Scripting (Persistent)",
+   "severity": "high"
+  },
+  "40016": {
+   "name": "Cross Site Scripting (Persistent) - Prime",
+   "severity": "info"
+  },
+  "40017": {
+   "name": "Cross Site Scripting (Persistent) - Spider",
+   "severity": "info"
+  },
+  "40018": {
+   "name": "SQL Injection",
+   "severity": "critical"
+  },
+  "40028": {
+   "name": "ELMAH Information Leak",
+   "severity": "medium"
+  },
+  "40029": {
+   "name": "Trace.axd Information Leak",
+   "severity": "medium"
+  },
+  "40032": {
+   "name": ".htaccess Information Leak",
+   "severity": "medium"
+  },
+  "40034": {
+   "name": ".env Information Leak",
+   "severity": "high"
+  },
+  "40035": {
+   "name": "Hidden File Found",
+   "severity": "medium"
+  },
+  "40042": {
+   "name": "Spring Actuator Information Leak",
+   "severity": "medium"
+  },
+  "40045": {
+   "name": "Spring4Shell",
+   "severity": "critical",
+   "cve": [
+    "CVE-2022-22965"
+   ]
+  },
+  "40048": {
+   "name": "Remote Code Execution (React2Shell)",
+   "severity": "critical"
+  },
+  "90017": {
+   "name": "XSLT Injection",
+   "severity": "high"
+  },
+  "90019": {
+   "name": "Server Side Code Injection",
+   "severity": "critical"
+  },
+  "90020": {
+   "name": "Remote OS Command Injection",
+   "severity": "critical"
+  },
+  "90021": {
+   "name": "XPath Injection",
+   "severity": "high"
+  },
+  "90023": {
+   "name": "XML External Entity Attack",
+   "severity": "high"
+  },
+  "90024": {
+   "name": "Generic Padding Oracle",
+   "severity": "high"
+  },
+  "90035": {
+   "name": "Server Side Template Injection",
+   "severity": "critical"
+  }
+ },
+ "passive": {
+  "2": {
+   "name": "Private IP Disclosure",
+   "severity": "low"
+  },
+  "3": {
+   "name": "Session ID in URL Rewrite",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "10003": {
+   "name": "Vulnerable JS Library"
+  },
+  "10009": {
+   "name": "In Page Banner Information Leak",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10010": {
+   "name": "Cookie No HttpOnly Flag",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10011": {
+   "name": "Cookie Without Secure Flag",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10017": {
+   "name": "Cross-Domain JavaScript Source File Inclusion",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10019": {
+   "name": "Content-Type Header Missing",
+   "severity": "info",
+   "site_wide": true
+  },
+  "10020": {
+   "name": "Anti-clickjacking Header",
+   "severity": "medium",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "Missing Anti-clickjacking Header",
+     "severity": "medium"
+    },
+    "2": {
+     "name": "Multiple X-Frame-Options Header Entries",
+     "severity": "medium"
+    },
+    "3": {
+     "name": "X-Frame-Options Defined via META (Non-compliant with Spec)",
+     "severity": "medium"
+    },
+    "4": {
+     "name": "X-Frame-Options Setting Malformed",
+     "severity": "medium"
+    }
+   }
+  },
+  "10021": {
+   "name": "X-Content-Type-Options Header Missing",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10023": {
+   "name": "Information Disclosure - Debug Error Messages",
+   "severity": "low"
+  },
+  "10024": {
+   "name": "Information Disclosure - Sensitive Information in URL",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10025": {
+   "name": "Information Disclosure - Sensitive Information in HTTP Referrer Header",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10028": {
+   "name": "Off-site Redirect",
+   "severity": "medium"
+  },
+  "10029": {
+   "name": "Cookie Poisoning",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10032": {
+   "name": "Viewstate",
+   "severity": "medium",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "Potential IP Addresses Found in the Viewstate",
+     "severity": "low"
+    },
+    "2": {
+     "name": "Emails Found in the Viewstate",
+     "severity": "low"
+    },
+    "3": {
+     "name": "Old Asp.Net Version in Use",
+     "severity": "low"
+    },
+    "4": {
+     "name": "Viewstate without MAC Signature (Unsure)",
+     "severity": "high"
+    },
+    "5": {
+     "name": "Viewstate without MAC Signature (Sure)",
+     "severity": "high"
+    },
+    "6": {
+     "name": "Split Viewstate in Use",
+     "severity": "info"
+    }
+   }
+  },
+  "10033": {
+   "name": "Directory Browsing",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "10034": {
+   "name": "Heartbleed OpenSSL Vulnerability (Indicative)",
+   "severity": "high",
+   "cve": [
+    "CVE-2014-0160"
+   ]
+  },
+  "10035": {
+   "name": "Strict-Transport-Security Header",
+   "severity": "low",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "Strict-Transport-Security Header Not Set",
+     "severity": "low"
+    },
+    "2": {
+     "name": "Strict-Transport-Security Disabled",
+     "severity": "low"
+    },
+    "3": {
+     "name": "Strict-Transport-Security Multiple Header Entries (Non-compliant with Spec)",
+     "severity": "low"
+    },
+    "4": {
+     "name": "Strict-Transport-Security Header on Plain HTTP Response",
+     "severity": "info"
+    },
+    "5": {
+     "name": "Strict-Transport-Security Missing Max-Age (Non-compliant with Spec)",
+     "severity": "low"
+    },
+    "6": {
+     "name": "Strict-Transport-Security Defined via META (Non-compliant with Spec)",
+     "severity": "low"
+    },
+    "7": {
+     "name": "Strict-Transport-Security Max-Age Malformed (Non-compliant with Spec)",
+     "severity": "low"
+    },
+    "8": {
+     "name": "Strict-Transport-Security Malformed Content (Non-compliant with Spec)",
+     "severity": "low"
+    }
+   }
+  },
+  "10036": {
+   "name": "HTTP Server Response Header",
+   "severity": "info",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "Server Leaks its Webserver Application via \"Server\" HTTP Response Header Field",
+     "severity": "info"
+    },
+    "2": {
+     "name": "Server Leaks Version Information via \"Server\" HTTP Response Header Field",
+     "severity": "low"
+    }
+   }
+  },
+  "10037": {
+   "name": "Server Leaks Information via \"X-Powered-By\" HTTP Response Header Field(s)",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10038": {
+   "name": "Content Security Policy (CSP) Header Not Set",
+   "severity": "medium",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "Content Security Policy (CSP) Header Not Set",
+     "severity": "medium"
+    },
+    "2": {
+     "name": "Obsolete Content Security Policy (CSP) Header Found",
+     "severity": "info"
+    },
+    "3": {
+     "name": "Content Security Policy (CSP) Report-Only Header Found",
+     "severity": "info"
+    }
+   }
+  },
+  "10039": {
+   "name": "X-Backend-Server Header Information Leak",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10040": {
+   "name": "Secure Pages Include Mixed Content",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "10041": {
+   "name": "HTTP to HTTPS Insecure Transition in Form Post",
+   "severity": "medium"
+  },
+  "10042": {
+   "name": "HTTPS to HTTP Insecure Transition in Form Post",
+   "severity": "medium"
+  },
+  "10044": {
+   "name": "Big Redirect Detected (Potential Sensitive Information Leak)",
+   "severity": "low"
+  },
+  "10052": {
+   "name": "X-ChromeLogger-Data (XCOLD) Header Information Leak",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "10054": {
+   "name": "Cookie without SameSite Attribute",
+   "severity": "low",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "Cookie without SameSite Attribute",
+     "severity": "low"
+    },
+    "2": {
+     "name": "Cookie with SameSite Attribute None",
+     "severity": "low"
+    },
+    "3": {
+     "name": "Cookie with Invalid SameSite Attribute",
+     "severity": "low"
+    }
+   }
+  },
+  "10055": {
+   "name": "CSP",
+   "severity": "medium",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "CSP: X-Content-Security-Policy",
+     "severity": "low"
+    },
+    "2": {
+     "name": "CSP: X-WebKit-CSP",
+     "severity": "low"
+    },
+    "3": {
+     "name": "CSP: Notices",
+     "severity": "low"
+    },
+    "4": {
+     "name": "CSP: Wildcard Directive",
+     "severity": "medium"
+    },
+    "5": {
+     "name": "CSP: script-src unsafe-inline",
+     "severity": "medium"
+    },
+    "6": {
+     "name": "CSP: style-src unsafe-inline",
+     "severity": "low"
+    },
+    "7": {
+     "name": "CSP: script-src unsafe-hashes",
+     "severity": "medium"
+    },
+    "8": {
+     "name": "CSP: style-src unsafe-hashes",
+     "severity": "low"
+    },
+    "9": {
+     "name": "CSP: Malformed Policy (Non-ASCII)",
+     "severity": "medium"
+    },
+    "10": {
+     "name": "CSP: script-src unsafe-eval",
+     "severity": "medium"
+    },
+    "11": {
+     "name": "CSP: Meta Policy Invalid Directive",
+     "severity": "medium"
+    },
+    "13": {
+     "name": "CSP: Failure to Define Directive with No Fallback",
+     "severity": "medium"
+    }
+   }
+  },
+  "10056": {
+   "name": "X-Debug-Token Information Leak",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10061": {
+   "name": "X-AspNet-Version Response Header",
+   "severity": "low",
+   "site_wide": true
+  },
+  "10062": {
+   "name": "PII Disclosure",
+   "severity": "high",
+   "private_match": true
+  },
+  "10097": {
+   "name": "Hash Disclosure",
+   "severity": "low",
+   "private_match": true
+  },
+  "10098": {
+   "name": "Cross-Domain Misconfiguration",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "10105": {
+   "name": "Weak Authentication Method",
+   "severity": "medium",
+   "refs": {
+    "1": {
+     "name": "Weak Authentication Method: credentials in a request",
+     "severity": "medium"
+    },
+    "2": {
+     "name": "Weak Authentication Method: offered by the server",
+     "severity": "medium"
+    }
+   },
+   "private_match": true
+  },
+  "10108": {
+   "name": "Reverse Tabnabbing",
+   "severity": "low"
+  },
+  "10115": {
+   "name": "Script Served From Malicious Domain (polyfill)",
+   "severity": "high"
+  },
+  "10202": {
+   "name": "Absence of Anti-CSRF Tokens",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "20020": {
+   "name": "Server Side Technology Version with Known Vulnerabilities",
+   "site_wide": true,
+   "refs": {
+    "1": {
+     "name": "PHP: known vulnerabilities"
+    },
+    "2": {
+     "name": "PHP: possible known vulnerabilities"
+    },
+    "3": {
+     "name": "Apache httpd: known vulnerabilities"
+    },
+    "4": {
+     "name": "Apache httpd: possible known vulnerabilities"
+    },
+    "5": {
+     "name": "nginx: known vulnerabilities"
+    },
+    "6": {
+     "name": "nginx: possible known vulnerabilities"
+    }
+   }
+  },
+  "90001": {
+   "name": "Insecure JSF ViewState",
+   "severity": "medium"
+  },
+  "90002": {
+   "name": "Java Serialization Object",
+   "severity": "medium",
+   "private_match": true
+  },
+  "90003": {
+   "name": "Sub Resource Integrity Attribute Missing",
+   "severity": "medium",
+   "site_wide": true
+  },
+  "90011": {
+   "name": "Charset Mismatch",
+   "severity": "info",
+   "site_wide": true
+  },
+  "90022": {
+   "name": "Application Error Disclosure",
+   "severity": "medium"
+  },
+  "90033": {
+   "name": "Loosely Scoped Cookie",
+   "severity": "info",
+   "site_wide": true
+  }
+ },
+ "off": {
+  "7": "Remote File Inclusion: makes the target fetch pages from a third party (google.com)",
+  "10015": "Re-examine Cache-control Directives: flags almost every page",
+  "10027": "Information Disclosure - Suspicious Comments: flags words such as \"user\" in any script",
+  "10030": "User Controllable Charset: a guess from echoed input; 40012 tests it",
+  "10031": "User Controllable HTML Element Attribute (Potential XSS): a guess from echoed input; 40012 tests it",
+  "10043": "User Controllable JavaScript Event (XSS): a guess from echoed input; 40012 tests it",
+  "10047": "HTTPS Content Available via HTTP: the other scheme is another origin, which the egress proxy refuses",
+  "10050": "Retrieved from Cache: says nothing about a weakness by itself",
+  "10057": "Username Hash Found: needs the names of the application's users",
+  "10058": "GET for POST: says nothing about a weakness by itself",
+  "10096": "Timestamp Disclosure - Unix: flags any ten-digit number",
+  "10104": "User Agent Fuzzer: a dozen requests per page to report that responses differ",
+  "10106": "HTTP Only Site: the other scheme is another origin, which the egress proxy refuses",
+  "10109": "Modern Web Application: says nothing about a weakness by itself",
+  "10116": "ZAP is Out of Date: about the scanner, not the target",
+  "20015": "Heartbleed: speaks TLS to the server, which here is the egress proxy (see tlscheck)",
+  "30001": "Buffer Overflow: tries to crash the application",
+  "30002": "Format String Error: tries to crash the application",
+  "40019": "SQL Injection - MySQL (Time Based): slow, holds database connections, and the egress proxy's rate limit delays answers, which it would read as a hit",
+  "40020": "SQL Injection - Hypersonic SQL (Time Based): as 40019",
+  "40021": "SQL Injection - Oracle (Time Based): as 40019",
+  "40022": "SQL Injection - PostgreSQL (Time Based): as 40019",
+  "40027": "SQL Injection - MsSQL (Time Based): as 40019",
+  "40043": "Log4Shell: needs an out-of-band server",
+  "40044": "Exponential Entity Expansion (Billion Laughs Attack): denial of service",
+  "90034": "Cloud Metadata Potentially Exposed: sends another Host header, which the egress proxy refuses",
+  "90036": "Server Side Template Injection (Blind): as 40019, and out of band",
+  "90037": "Remote OS Command Injection (Time Based): as 40019"
+ }
+}

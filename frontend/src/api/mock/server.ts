@@ -35,6 +35,7 @@ import type {
   WebhookDelivery,
 } from "../types";
 import * as db from "./fixtures";
+import { canRetest, dastRoutes, finishDastScan } from "./dast";
 import { fakeTest, parseRule } from "./rules";
 import { IMPORT_TARGET_PREFIX, IMPORT_TOOL_RE } from "../../lib/imports";
 
@@ -104,6 +105,7 @@ function issueView(i: Issue): Issue {
     allowed_transitions: t,
     can_assign: true,
     can_request_exception: ACTIVE.includes(i.status) && !i.pending_exception_id,
+    can_retest: canRetest(i),
   };
 }
 
@@ -139,6 +141,10 @@ function advance(s: Scan): Scan {
     s.status = runs.some((r) => r.status !== "succeeded") ? "partial" : "completed";
     s.finished_at = new Date().toISOString();
     s.stats = { new: 2, fixed: 1, reopened: 0, total: 12 };
+    if (s.kind === "dast") {
+      finishDastScan(s);
+      return s;
+    }
     // v0.8: an import read its report. Name the file …invalid…, …toolarge… or …screenfail… to
     // see IMPORT_INVALID, IMPORT_TOO_LARGE (both rejected) or IMPORT_SCREEN_FAILED (failed).
     if (s.kind === "import" && s.import) {
@@ -563,7 +569,7 @@ function projectTargets(p: Project): { items: ProjectTarget[] } {
       const last = db.scans.filter((s) => s.project_id === p.id && s.target === target).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
       return {
         target,
-        kind: (target === "" ? "source" : target === "(history)" ? "history" : target.startsWith(IMPORT_TARGET_PREFIX) ? "import" : "image") as ProjectTarget["kind"],
+        kind: (target === "" ? "source" : target === "(history)" ? "history" : target.startsWith(IMPORT_TARGET_PREFIX) ? "import" : target.startsWith("(dast) ") ? "dast" : "image") as ProjectTarget["kind"],
         last_scan_at: last?.created_at ?? null,
         open_issues: db.issues.filter((i) => i.project_id === p.id && i.target === target && ACTIVE.includes(i.status)).length,
       };
@@ -1591,6 +1597,7 @@ const routes: [string, RegExp, Handler][] = [
         org_rules: kind === "image" ? [] : orgRulesFor(p, tools),
         pulled: false,
         import: null,
+        dast: null,
         tool_runs: tools.map((tool) => ({ tool, tool_version: "mock", status: "queued", findings_count: null, duration_ms: null, error: null })),
       };
       db.scans.unshift(scan);
@@ -1647,6 +1654,7 @@ const routes: [string, RegExp, Handler][] = [
         org_rules: [],
         pulled: false,
         import: { tool: tool as string, category: category as string, format: format as "sarif" | "gitlab-sast", tool_version: null, results: null, dropped: null, screened: null },
+        dast: null,
         tool_runs: [{ tool: "external", tool_version: "", status: "queued", findings_count: null, duration_ms: null, error: null }],
       };
       db.scans.unshift(scan);
@@ -1700,6 +1708,7 @@ const routes: [string, RegExp, Handler][] = [
         org_rules: [],
         pulled: true,
         import: null,
+        dast: null,
         tool_runs: tools.map((tool) => ({ tool, tool_version: "mock", status: "queued", findings_count: null, duration_ms: null, error: null })),
       };
       const outcome = pullOutcome(m[1]!, imageRef);
@@ -1933,14 +1942,17 @@ const routes: [string, RegExp, Handler][] = [
       return result;
     },
   ],
+  // v0.9 (mock/dast.ts)
+  ...dastRoutes({ fail: (...a) => new Fail(...a), page, project: orgProject, role: callerRole, me: meRef, audit, inOrg }),
 ];
 
 const verifyRuns: Record<string, number[]> = {};
 
-function sourceOf(i: Issue): "code" | "image" | "history" | "import" {
+function sourceOf(i: Issue): "code" | "image" | "history" | "import" | "dast" {
   if (i.target === "") return "code";
   if (i.target === "(history)") return "history";
   if (i.tool === "external") return "import";
+  if (i.target.startsWith("(dast) ")) return "dast";
   return "image";
 }
 
@@ -1949,7 +1961,7 @@ function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorte
   const ext = sp.get("external_tool");
   if (ext !== null && !IMPORT_TOOL_RE.test(ext)) throw new Fail(422, "VALIDATION_FAILED", { external_tool: "not an import tool" });
   const source = sp.get("source");
-  if (source !== null && !["code", "image", "history", "import"].includes(source)) throw new Fail(422, "VALIDATION_FAILED", { source: "code, image, history or import" });
+  if (source !== null && !["code", "image", "history", "import", "dast"].includes(source)) throw new Fail(422, "VALIDATION_FAILED", { source: "code, image, history, import or dast" });
   const statuses = sp.getAll("status");
   const want = statuses.length === 0 || statuses.includes("active") ? ACTIVE : (statuses as IssueStatus[]);
   const q = (sp.get("q") ?? "").toLowerCase();
@@ -1968,6 +1980,7 @@ function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorte
       (!sp.get("source") || sourceOf(i) === sp.get("source")) &&
       (!sp.get("external_tool") || i.external_tool === sp.get("external_tool")) &&
       (!sp.get("target") || i.target === sp.get("target")) &&
+      (!sp.get("dast_target") || i.target === `(dast) ${sp.get("dast_target")}`) &&
       (!sp.get("assignee") ||
         (sp.get("assignee") === "me" ? i.assignee?.id === db.me.id : sp.get("assignee") === "none" ? !i.assignee : i.assignee?.id === sp.get("assignee"))) &&
       (!q || [i.title, i.rule_id, i.file_path ?? "", i.key].some((s) => s.toLowerCase().includes(q))),
@@ -2054,7 +2067,7 @@ function kindOf(ruleId: string): "license" | "malicious" | "vulnerability" {
 }
 
 function summary(i: Issue) {
-  const { description: _d, remediation: _r, snippet: _s, end_line: _e, cwe: _c, cve: _v, first_seen_scan: _f, last_seen_scan: _l, occurrences: _o, version: _ver, allowed_transitions: _a, can_assign: _ca, can_request_exception: _cr, pending_exception_id: _p, epss_percentile: _ep, kev_added: _ka, kev_ransomware: _kr, commit: _cm, org_rule: _or, image_layer: _il, ...rest } = i;
+  const { description: _d, remediation: _r, snippet: _s, end_line: _e, cwe: _c, cve: _v, first_seen_scan: _f, last_seen_scan: _l, occurrences: _o, version: _ver, allowed_transitions: _a, can_assign: _ca, can_request_exception: _cr, pending_exception_id: _p, epss_percentile: _ep, kev_added: _ka, kev_ransomware: _kr, commit: _cm, org_rule: _or, image_layer: _il, http: _h, related: _rl, can_retest: _rt, ...rest } = i;
   return rest;
 }
 
@@ -2064,7 +2077,7 @@ function nextForcedError(method: string): string | null {
   return code && /^[A-Z_]+$/.test(code) ? code : null;
 }
 
-const STATUS: Record<string, number> = { RULE_INVALID: 422, WEBHOOK_LIMIT: 409, SECRETS_KEY_MISSING: 409, MFA_NOT_ENABLED: 409, MFA_REQUIRED: 403, TOKEN_SCOPE: 403, PROJECT_ARCHIVED: 409, VERSION_CONFLICT: 409, CONFLICT: 409, FORBIDDEN: 403, NOT_FOUND: 404, RATE_LIMITED: 429, INVALID_TRANSITION: 422, VALIDATION_FAILED: 422, UNAUTHORIZED: 401 };
+const STATUS: Record<string, number> = { SCENARIO_INVALID: 422, DAST_DISABLED: 409, DAST_PAUSED: 409, DAST_NOT_VERIFIED: 409, DAST_NOT_APPROVED: 409, DAST_OUTSIDE_WINDOW: 409, DAST_SCAN_RUNNING: 409, RULE_INVALID: 422, WEBHOOK_LIMIT: 409, SECRETS_KEY_MISSING: 409, MFA_NOT_ENABLED: 409, MFA_REQUIRED: 403, TOKEN_SCOPE: 403, PROJECT_ARCHIVED: 409, VERSION_CONFLICT: 409, CONFLICT: 409, FORBIDDEN: 403, NOT_FOUND: 404, RATE_LIMITED: 429, INVALID_TRANSITION: 422, VALIDATION_FAILED: 422, UNAUTHORIZED: 401 };
 
 export const mockFetch: typeof fetch = async (input, init) => {
   await new Promise((r) => setTimeout(r, LATENCY));

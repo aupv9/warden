@@ -38,7 +38,7 @@ func (s *Service) ScanSBOM(ctx context.Context, a *Actor, scanID uuid.UUID, form
 	}
 	var out SBOMDownload
 	err := s.inOrg(ctx, a, func(r Repo) error {
-		sc, role, err := scanAccess(ctx, r, a, scanID, false)
+		sc, role, err := scanAccessScoped(ctx, r, a, scanID, false, ScopeScanWrite, ScopeIssuesRead)
 		if err != nil {
 			return err
 		}

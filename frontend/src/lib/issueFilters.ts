@@ -1,6 +1,7 @@
 import type { QueryParams } from "../api/client";
-import { ISSUE_STATUSES, SEVERITIES, TOOLS } from "../api/types";
-import type { IssueSort, IssueStatus, ScannerTool, Severity } from "../api/types";
+import { DAST_TOOLS, ISSUE_STATUSES, SEVERITIES, TOOLS } from "../api/types";
+import type { DastTool, IssueSort, IssueStatus, ScannerTool, Severity } from "../api/types";
+import { TOOL_LABELS } from "./format";
 import { importToolLabel, isImportTool } from "./imports";
 import { formatEpss, isImageTarget } from "./intel";
 
@@ -12,8 +13,17 @@ export type StatusFilter = "active" | "all" | IssueStatus;
  *  malicious packages (OSV MAL- advisories). */
 export type IssueKindFilter = "vulnerability" | "license" | "malicious";
 /** v0.3: issues from source scans or from image scans; v0.4 wave 2 adds history scans
- *  (secrets in git history, target `(history)`); v0.8 imports from another tool (tool external). */
-export type IssueSourceFilter = "code" | "image" | "history" | "import";
+ *  (secrets in git history, target `(history)`); v0.8 imports from another tool (tool external);
+ *  v0.9 dynamic scans (target `(dast) <key>`). */
+export type IssueSourceFilter = "code" | "image" | "history" | "import" | "dast";
+/** What Warden itself runs, on code or on a dynamic target. */
+export type FilterTool = ScannerTool | DastTool;
+export const FILTER_TOOLS: FilterTool[] = [...TOOLS, ...DAST_TOOLS];
+/** The contract's DastTarget.key pattern. */
+const DAST_KEY_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+export function isDastKey(v: string): boolean {
+  return DAST_KEY_RE.test(v);
+}
 
 export interface IssueFilters {
   q: string;
@@ -24,7 +34,7 @@ export interface IssueFilters {
   /** "" = anyone; "me"; "none"; or a user id. */
   assignee: string;
   /** A Warden scanner. Imported issues are filtered by `externalTool` instead. */
-  tool: ScannerTool | "";
+  tool: FilterTool | "";
   pastSla: boolean;
   sort: IssueSort;
   /** v0.3 */
@@ -39,6 +49,8 @@ export interface IssueFilters {
   target: string;
   /** v0.8: issues imported from this tool (an ImportTool; "" = any). Implies tool external. */
   externalTool: string;
+  /** v0.9: issues of the dynamic target with this key ("" = any). Implies source dast. */
+  dastTarget: string;
 }
 
 export const DEFAULT_FILTERS: IssueFilters = {
@@ -56,11 +68,12 @@ export const DEFAULT_FILTERS: IssueFilters = {
   source: "",
   target: "",
   externalTool: "",
+  dastTarget: "",
 };
 
 export const SORTS: IssueSort[] = ["due_at", "-severity", "-updated_at", "-epss"];
 export const ISSUE_KINDS: IssueKindFilter[] = ["vulnerability", "malicious", "license"];
-export const ISSUE_SOURCES: IssueSourceFilter[] = ["code", "image", "history", "import"];
+export const ISSUE_SOURCES: IssueSourceFilter[] = ["code", "image", "history", "import", "dast"];
 /** The EPSS presets offered in the UI; the URL may carry any value from 0 to 1. */
 export const EPSS_PRESETS = [0.01, 0.1, 0.5] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +97,7 @@ export function parseIssueFilters(sp: URLSearchParams): IssueFilters {
   const severities = new Set(sp.getAll("severity"));
   const target = sp.get("target") ?? "";
   const externalTool = sp.get("external_tool") ?? "";
+  const dastTarget = sp.get("dast_target") ?? "";
   return {
     q: (sp.get("q") ?? "").trim().slice(0, MAX_Q),
     project: UUID_RE.test(project) ? project : "",
@@ -92,7 +106,7 @@ export function parseIssueFilters(sp: URLSearchParams): IssueFilters {
     // Canonical order, no duplicates, unknown values dropped.
     severity: SEVERITIES.filter((s) => severities.has(s)),
     assignee: assignee === "me" || assignee === "none" || UUID_RE.test(assignee) ? assignee : "",
-    tool: oneOf(sp.get("tool"), TOOLS) ?? "",
+    tool: oneOf(sp.get("tool"), FILTER_TOOLS) ?? "",
     pastSla: sp.get("past_sla") === "true",
     sort: oneOf(sp.get("sort"), SORTS) ?? DEFAULT_FILTERS.sort,
     kind: oneOf(sp.get("kind"), ISSUE_KINDS) ?? "",
@@ -101,6 +115,7 @@ export function parseIssueFilters(sp: URLSearchParams): IssueFilters {
     source: oneOf(sp.get("source"), ISSUE_SOURCES) ?? "",
     target: isImageTarget(target) ? target : "",
     externalTool: isImportTool(externalTool) ? externalTool : "",
+    dastTarget: isDastKey(dastTarget) ? dastTarget : "",
   };
 }
 
@@ -120,6 +135,7 @@ export function issueFiltersToSearch(f: IssueFilters): URLSearchParams {
   if (f.source) sp.set("source", f.source);
   if (f.target) sp.set("target", f.target);
   if (f.externalTool) sp.set("external_tool", f.externalTool);
+  if (f.dastTarget) sp.set("dast_target", f.dastTarget);
   if (f.sort !== DEFAULT_FILTERS.sort) sp.set("sort", f.sort);
   return sp;
 }
@@ -131,7 +147,7 @@ export type IssueFilterQuery = {
   status: IssueStatus[] | undefined;
   severity: Severity[] | undefined;
   assignee: string | undefined;
-  tool: ScannerTool | undefined;
+  tool: FilterTool | undefined;
   past_sla: "true" | undefined;
   kind: IssueKindFilter | undefined;
   kev: "true" | undefined;
@@ -139,6 +155,7 @@ export type IssueFilterQuery = {
   source: IssueSourceFilter | undefined;
   target: string | undefined;
   external_tool: string | undefined;
+  dast_target: string | undefined;
   q: string | undefined;
   sort: IssueSort | undefined;
 };
@@ -164,6 +181,7 @@ export function issueFilterQuery(f: IssueFilters, fixedProject?: string): IssueF
     source: f.source || undefined,
     target: f.target || undefined,
     external_tool: f.externalTool || undefined,
+    dast_target: f.dastTarget || undefined,
     q: f.q || undefined,
     sort: f.sort === DEFAULT_FILTERS.sort ? undefined : f.sort,
   };
@@ -211,6 +229,18 @@ export function imageTargetGroups(
   return groups;
 }
 
+/** What an issue comes from, as filters: each of these narrows the others to nothing, so picking
+ *  one drops those it can't go with. A dynamic tool goes with a dynamic target. */
+export function pickOrigin(f: IssueFilters, pick: Partial<Pick<IssueFilters, "tool" | "externalTool" | "dastTarget" | "target">>): IssueFilters {
+  const next = { ...f, ...pick };
+  const dynamic = (DAST_TOOLS as readonly string[]).includes(next.tool);
+  if (pick.externalTool) return { ...next, tool: "", dastTarget: "", source: next.source === "import" ? next.source : "" };
+  if (pick.dastTarget) return { ...next, tool: dynamic ? next.tool : "", externalTool: "", target: "", source: next.source === "dast" ? next.source : "" };
+  if (pick.tool) return { ...next, externalTool: "", ...(dynamic ? { target: "" } : { dastTarget: "" }) };
+  if (pick.target) return { ...next, dastTarget: "" };
+  return next;
+}
+
 export function toggleSeverity(f: IssueFilters, s: Severity): IssueFilters {
   const has = f.severity.includes(s);
   const next = new Set(has ? f.severity.filter((x) => x !== s) : [...f.severity, s]);
@@ -230,9 +260,8 @@ const STATUS_WORDS: Record<string, string> = {
   risk_accepted: "Risk accepted",
 };
 const SEVERITY_WORDS: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" };
-const TOOL_WORDS: Record<ScannerTool, string> = { gitleaks: "Gitleaks", opengrep: "Opengrep", trivy: "Trivy", checkov: "Checkov" };
 export const KIND_LABELS: Record<IssueKindFilter, string> = { vulnerability: "Vulnerabilities", malicious: "Malicious packages", license: "Licenses" };
-export const SOURCE_LABELS: Record<IssueSourceFilter, string> = { code: "Source code", image: "Container images", history: "Git history", import: "Imported" };
+export const SOURCE_LABELS: Record<IssueSourceFilter, string> = { code: "Source code", image: "Container images", history: "Git history", import: "Imported", dast: "Dynamic scans" };
 
 /** "EPSS ≥ 10%" */
 export function epssMinText(n: number): string {
@@ -247,10 +276,11 @@ export function describeFilters(f: IssueFilters, names: { project?: string; assi
   if (f.kev) words.push("Known exploited");
   if (f.epssMin !== null) words.push(epssMinText(f.epssMin));
   if (f.kind) words.push(KIND_LABELS[f.kind]);
-  if (f.tool) words.push(TOOL_WORDS[f.tool]);
+  if (f.tool) words.push(TOOL_LABELS[f.tool]);
   if (f.source) words.push(SOURCE_LABELS[f.source]);
   if (f.target) words.push(`Image ${f.target}`);
   if (f.externalTool) words.push(`Imported from ${importToolLabel(f.externalTool)}`);
+  if (f.dastTarget) words.push(`Dynamic target ${f.dastTarget}`);
   if (f.assignee) words.push(names.assignee ?? "One assignee");
   if (names.project) words.push(names.project);
   if (f.q) words.push(`“${f.q}”`);

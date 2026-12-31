@@ -127,13 +127,15 @@ type IssueQuery struct {
 	KEV     bool
 	EPSSMin *float64
 	// Source: "", "code" (target ''), "image" (an image's target),
-	// "history" (target (history)) or "import" (tool external); Target: one
-	// image.
-	Source string
-	Target string
+	// "history" (target (history)), "import" (tool external) or "dast" (a
+	// dynamic scan target's); Target: one image; DastTarget: one dynamic scan
+	// target's key.
+	Source     string
+	Target     string
+	DastTarget string
 	// ExternalTool: imported issues of this tool (Tool is then "external").
 	ExternalTool string
-	// Text search (title, rule_id, file_path), or an issue key.
+	// Text search (title, rule_id, file_path, http_path), or an issue key.
 	Text       string
 	KeyProject string
 	KeyNumber  int
@@ -308,6 +310,10 @@ type Repo interface {
 	WebhookRepo       // webhooks.go (v0.4 wave 2)
 	ScanRuleRepo      // scanrules.go (v0.6)
 	RegistryRepo      // registries.go (v0.7 wave 2)
+	DASTRepo          // dast.go
+	DASTScenarioRepo  // dast_scenarios.go
+	DASTScheduleRepo  // dast_schedules.go
+	DASTResultRepo    // dast_results.go
 	// v0.2: notifications, policy and automation, metrics (notifications.go, policy.go, metrics.go).
 	v02Repo
 }

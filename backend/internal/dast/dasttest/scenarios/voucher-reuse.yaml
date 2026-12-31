@@ -1,0 +1,26 @@
+key: voucher-reuse
+title: A voucher can be used only once per order
+severity: high
+cwe: CWE-841
+actors: [alice]
+setup:
+  - id: order
+    as: alice
+    request: {method: POST, path: /api/orders, json: {item: mug, quantity: 1}}
+    require: {status: [201]}
+    capture: {order_id: /id}
+steps:
+  - id: first
+    as: alice
+    request: {method: POST, path: "/api/orders/{order_id}/voucher", json: {code: TEST10}}
+    require: {status: [200]}
+  - id: second
+    as: alice
+    request: {method: POST, path: "/api/orders/{order_id}/voucher", json: {code: TEST10}}
+assert:
+  - id: refused
+    step: second
+    status: [400, 409, 422]
+teardown:
+  - as: alice
+    request: {method: DELETE, path: "/api/orders/{order_id}"}

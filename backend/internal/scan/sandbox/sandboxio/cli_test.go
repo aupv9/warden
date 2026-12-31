@@ -224,3 +224,59 @@ func TestCLIProbe(t *testing.T) {
 		t.Fatalf("nothing reached: exit %d, want %d", code, want)
 	}
 }
+
+// -reach is the one exception to "nothing connects": required, and no excuse
+// for anything else that does.
+func TestCLIReach(t *testing.T) {
+	listen := func() (string, func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		l.Close()
+		done := make(chan struct{})
+		go func() { run(t, ctx, nil, "hold", "-listen", addr); close(done) }()
+		stop := func() { cancel(); <-done }
+		t.Cleanup(stop)
+		for {
+			if c, err := net.Dial("tcp", addr); err == nil {
+				c.Close()
+				return addr, stop
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	proxy, stopProxy := listen()
+	other, stopOther := listen()
+	marker := filepath.Join(t.TempDir(), "ready")
+	must(t, os.WriteFile(marker, nil, 0o444))
+	wait := func(connect string) (int, string) {
+		code, _, msg := run(t, context.Background(), nil, "wait", "-marker", marker, "-poll", "5ms", "-timeout", "500ms", "-within", "10ms",
+			"-reach", proxy, "-connect", connect)
+		return code, msg
+	}
+	if code, msg := wait(other); code != ExitError || !strings.Contains(msg, "still reaches "+other) {
+		t.Fatalf("something else connects: exit %d: %s", code, msg)
+	}
+	stopOther()
+	if code, msg := wait(other); code != ExitOK {
+		t.Fatalf("exit %d: %s", code, msg)
+	}
+	r := ProbeUntilOnly(context.Background(), []string{proxy}, []string{other}, time.Second, 0)
+	if len(r.Missing)+len(r.Reached) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	stopProxy()
+	if code, msg := wait(other); code != ExitError || !strings.Contains(msg, "can't reach "+proxy) {
+		t.Fatalf("no proxy: exit %d: %s", code, msg)
+	}
+	code, out, _ := run(t, context.Background(), nil, "probe", "-reach", proxy, "-connect", other, "-timeout", "500ms")
+	if code != ExitReached || !strings.Contains(out, `"missing":[`+strconv.Quote(proxy)) {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if code, _, _ := run(t, context.Background(), nil, "hold", "-listen", "nonsense"); code != ExitError {
+		t.Fatalf("hold on nothing: exit %d", code)
+	}
+}

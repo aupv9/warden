@@ -46,6 +46,10 @@ spec:
     {{- include "warden.egressRule" $e.oidc | nindent 4 }}
     {{- include "warden.egressRule" $e.smtp | nindent 4 }}
     {{- include "warden.egressRule" $e.registries | nindent 4 }}
+    {{- if .Values.dast.enabled }}
+    # Ownership checks of dynamic scans' targets, on any port.
+    {{- include "warden.dastTargetsRule" . | nindent 4 }}
+    {{- end }}
 ---
 # worker: no HTTP in but the admin port from the metrics scrapers. Out: DNS,
 # database, object store, the Kubernetes API server's addresses only (scanner

@@ -74,6 +74,7 @@ func FuzzDoc(f *testing.F) {
 	f.Add("abcdEFGHabcd", "EFGHabcdEFGH", "abcdEFGH", "abcd", "EFGH", uint16(4))
 	f.Add("ab/cd%ef gh€ij+kl", "x+y z%2Fw/QQQQQQQQQ", "%", "%2", "+", uint16(0x5a7))
 	f.Add("\xffzq"+strings.Repeat("W", 12), `a//b/./c\d`, "%ff", "%FE", "/", uint16(0xb6c))
+	f.Add("****", "hunter2-xxxxxxxx", "%", "*", "", uint16(0))
 	f.Fuzz(func(t *testing.T, secret1, secret2, before, after, commitMsg string, enc uint16) {
 		if len(secret1)+len(secret2)+len(before)+len(after)+len(commitMsg) > 4096 {
 			return

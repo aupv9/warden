@@ -1,0 +1,29 @@
+key: skipped-step
+title: An order can't be shipped before it is paid
+severity: high
+cwe: CWE-841
+actors: [alice]
+setup:
+  - id: order
+    as: alice
+    request: {method: POST, path: /api/orders, json: {item: mug, quantity: 1}}
+    require: {status: [201], json: {path: /status, equals: new}}
+    capture: {order_id: /id}
+steps:
+  - id: ship
+    as: alice
+    request: {method: POST, path: "/api/orders/{order_id}/ship"}
+  - id: after
+    as: alice
+    request: {method: GET, path: "/api/orders/{order_id}"}
+    require: {status: [200]}
+assert:
+  - id: refused
+    step: ship
+    status: [402, 409, 422]
+  - id: not-shipped
+    step: after
+    json: {path: /status, equals: new}
+teardown:
+  - as: alice
+    request: {method: DELETE, path: "/api/orders/{order_id}"}

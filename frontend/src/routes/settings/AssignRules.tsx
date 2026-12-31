@@ -194,7 +194,7 @@ function RulesEditor({ project, saved, members }: { project: Project; saved: Ass
       {drafts.length === 0 ? (
         <EmptyState title="No rules yet">New issues start as Open, without an assignee, until you add a rule.</EmptyState>
       ) : (
-        <ol className="rule-editor" ref={listRef}>
+        <ol className="assign-rules" ref={listRef}>
           {drafts.map((d, i) => {
             const e = errorsFor(i);
             return (

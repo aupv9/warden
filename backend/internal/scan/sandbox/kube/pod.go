@@ -24,10 +24,22 @@ import (
 const (
 	LabelScan = sandbox.LabelScan
 	LabelTool = "warden.tool"
-	// LabelRole is "scanner" or "canary".
-	LabelRole      = "warden.role"
+	// LabelRole says what a Pod is; the DAST namespace's NetworkPolicies
+	// select by it.
+	LabelRole = "warden.role"
+	// LabelCanary marks the DAST canary's Pods, which need the roles of the
+	// Pods they stand for.
+	LabelCanary    = "warden.canary"
 	labelManagedBy = "app.kubernetes.io/managed-by"
 	managedBy      = "warden-worker"
+)
+
+// Values of LabelRole. The chart's NetworkPolicies name the DAST ones.
+const (
+	RoleScanner     = "scanner"
+	RoleCanary      = "canary"
+	RoleDASTScanner = "dast-scanner"
+	RoleDASTEgress  = "dast-egress"
 )
 
 // Container names and the paths warden-sandbox-io works on. The binary's
@@ -37,6 +49,7 @@ const (
 	containerScanner = "scanner"
 	containerOut     = "io-out"
 	containerCanary  = "canary"
+	containerEgress  = "egress"
 
 	ioBinary    = "/usr/local/bin/warden-sandbox-io"
 	inDir       = "/in"
@@ -220,6 +233,12 @@ func podShell(cfg Config, name string, labels map[string]string, deadline time.D
 // HMAC key and the ready marker. Kubernetes can't mount an emptyDir noexec,
 // so /tmp is executable for every tool, not only Opengrep's (TmpExec);
 // gVisor still confines whatever runs there.
+//
+// A dynamic scan's tool (ToolSpec.Network, cfg then being the DAST
+// namespace's) differs in its role label, in having no /data unless it reads
+// one, and in the gate: it starts once it reaches its scan's proxy and none of
+// the targets. Kubernetes has no limit per Pod for ToolSpec.Pids; the
+// kubelet's podPidsLimit applies.
 func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input) (*corev1.Pod, error) {
 	name := sandbox.ContainerName(c.ScanID, spec.Name)
 	if errs := validation.IsDNS1123Label(name); len(errs) > 0 {
@@ -230,6 +249,16 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 	}
 	if len(spec.Command) == 0 {
 		return nil, errors.New("tool has no command")
+	}
+	if err := sandbox.CheckNetwork(spec, c); err != nil {
+		return nil, err
+	}
+	role := RoleScanner
+	if spec.Network {
+		if cfg.DASTNamespace == "" || cfg.Namespace != cfg.DASTNamespace {
+			return nil, fmt.Errorf("%s: this worker has no namespace for tools with a network", spec.Name)
+		}
+		role = RoleDASTScanner
 	}
 	if spec.OrgRules != "" && spec.OrgRules != sandbox.OrgRulesFile(spec.Name) {
 		return nil, fmt.Errorf("%s: unexpected org rules file %q", spec.Name, spec.OrgRules)
@@ -252,8 +281,8 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 	rulesSize := in.rulesBytes + 1<<20
 
 	p := podShell(cfg, name, map[string]string{
-		LabelScan: c.ScanID, LabelTool: spec.Name, LabelRole: "scanner", labelManagedBy: managedBy,
-	}, spec.Timeout)
+		LabelScan: c.ScanID, LabelTool: spec.Name, LabelRole: role, labelManagedBy: managedBy,
+	}, spec.Timeout+spec.StopGrace)
 
 	vols := []corev1.Volume{
 		{Name: "src", VolumeSource: emptyDir(srcSize, false)},
@@ -261,10 +290,12 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 		{Name: "tmp", VolumeSource: emptyDir(tmp, true)},
 		{Name: "ctl", VolumeSource: emptyDir(ctlSize, true)},
 	}
-	if cfg.MirrorPVC != "" {
+	switch {
+	case !spec.HasMirror():
+	case cfg.MirrorPVC != "":
 		vols = append(vols, corev1.Volume{Name: "data", VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: cfg.MirrorPVC, ReadOnly: true}}})
-	} else {
+	default:
 		// Development without a mirror: an empty /data, so the tools that
 		// need their data fail visibly (config refuses this in prod).
 		vols = append(vols, corev1.Volume{Name: "data", VolumeSource: emptyDir(1<<20, false)})
@@ -277,10 +308,13 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 		{Name: "src", MountPath: "/src", ReadOnly: true},
 		{Name: "out", MountPath: "/out"},
 		{Name: "tmp", MountPath: "/tmp"},
-		{Name: "data", MountPath: "/data", ReadOnly: true},
 	}
-	if cfg.MirrorPVC != "" {
-		scanMounts[3].SubPath = spec.Name
+	if spec.HasMirror() {
+		m := corev1.VolumeMount{Name: "data", MountPath: "/data", ReadOnly: true}
+		if cfg.MirrorPVC != "" {
+			m.SubPath = spec.Name
+		}
+		scanMounts = append(scanMounts, m)
 	}
 	if spec.NeedsHMACKey {
 		vols = append(vols, corev1.Volume{Name: "secrets", VolumeSource: emptyDir(secretsSize, true)})
@@ -308,8 +342,11 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 	// sealed and (with IsolationTargets) none of the targets connects from
 	// this Pod: a NetworkPolicy may take effect only after a Pod started.
 	inCmd := []string{ioBinary, "wait", "-marker", readyMarker}
-	if len(cfg.IsolationTargets) > 0 {
+	if len(cfg.IsolationTargets) > 0 || spec.Network {
 		inCmd = append(inCmd, "-within", isolationWithin.String())
+		if spec.Network {
+			inCmd = append(inCmd, "-reach", c.Egress.Addr)
+		}
 		for _, t := range cfg.IsolationTargets {
 			inCmd = append(inCmd, "-connect", t)
 		}
@@ -394,16 +431,23 @@ const (
 // settings, trying TCP connections to targets in rounds until none connects
 // (for at most canaryWithin), and checking it runs on gVisor.
 func canaryPod(cfg Config, name string, targets []string) *corev1.Pod {
-	p := podShell(cfg, name, map[string]string{LabelRole: "canary", labelManagedBy: managedBy}, canaryTimeout)
-	args := []string{"probe", "-timeout", "3s", "-within", canaryWithin.String()}
+	return probePod(cfg, name, map[string]string{LabelRole: RoleCanary, labelManagedBy: managedBy}, probeArgs(targets, canaryWithin))
+}
+
+func probeArgs(targets []string, within time.Duration) []string {
+	args := []string{"probe", "-timeout", "3s", "-within", within.String()}
 	for _, t := range targets {
 		args = append(args, "-connect", t)
 	}
-	args = append(args, "-report", corev1.TerminationMessagePathDefault)
+	return args
+}
+
+func probePod(cfg Config, name string, labels map[string]string, args []string) *corev1.Pod {
+	p := podShell(cfg, name, labels, canaryTimeout)
 	p.Spec.Containers = []corev1.Container{{
 		Name: containerCanary, Image: cfg.IOImage, ImagePullPolicy: corev1.PullIfNotPresent,
 		Command:                  []string{ioBinary},
-		Args:                     args,
+		Args:                     append(args, "-report", corev1.TerminationMessagePathDefault),
 		Resources:                ioResources(ioEphemeral),
 		SecurityContext:          containerSecurity(),
 		TerminationMessagePolicy: corev1.TerminationMessageReadFile,

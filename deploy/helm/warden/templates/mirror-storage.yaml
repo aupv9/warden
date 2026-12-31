@@ -4,6 +4,10 @@
 {{- $sides := list
   (dict "suffix" "mirror" "namespace" .Release.Namespace "claim" (include "warden.mirrorClaim" .) "mode" $st.accessMode "readOnly" false)
   (dict "suffix" "mirror-sandbox" "namespace" .Values.sandbox.namespace "claim" (include "warden.sandboxMirrorClaim" .) "mode" $st.sandboxAccessMode "readOnly" true) }}
+{{- if .Values.dast.enabled }}
+{{- /* Nuclei's templates. The worker mounts one claim name in both namespaces. */}}
+{{- $sides = append $sides (dict "suffix" "mirror-dast" "namespace" .Values.dast.namespace "claim" (include "warden.sandboxMirrorClaim" .) "mode" $st.sandboxAccessMode "readOnly" true) }}
+{{- end }}
 {{- range $s := $sides }}
 ---
 # The mirror's files, statically bound to one claim in {{ $s.namespace }}

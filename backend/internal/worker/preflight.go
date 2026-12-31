@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aupv9/warden/backend/internal/dast/launch"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox/kube"
 	"github.com/aupv9/warden/backend/internal/scan/zipcheck"
@@ -53,6 +54,7 @@ func (e *Env) Preflight(ctx context.Context, docker sandbox.Runner, strict bool)
 	e.cleanup(ctx, func(ctx context.Context, active map[string]bool) {
 		if daemon {
 			e.removeContainers(ctx, docker, active)
+			e.removeScanNetworks(ctx, docker, active)
 		}
 	})
 
@@ -67,6 +69,7 @@ func (e *Env) Preflight(ctx context.Context, docker sandbox.Runner, strict bool)
 				problem(fmt.Errorf("scan.images.%s: image not present and not pulled: %w", tool, err))
 			}
 		}
+		e.preflightDASTDocker(ctx, docker, problem)
 	}
 	return errors.Join(fatal...)
 }
@@ -156,19 +159,22 @@ func (e *Env) preflightKube(ctx context.Context, strict bool) error {
 	if err == nil && len(res.Reached) == 0 {
 		e.Log.Info("sandbox namespace isolated", "namespace", k.Namespace, "tried", res.Tried, "gvisor", res.GVisor)
 	}
+	e.preflightDASTKube(ctx, rc, strict, problem)
 	return errors.Join(fatal...)
 }
 
 // activeScans are the scans that may own a container or scratch directory
 // right now: queued (a worker may be about to start it: RunScan clears the
 // scratch directory before marking it running) or running. Rule tests
-// (ruletest.go) name theirs after the test, so active tests count too.
+// (ruletest.go) name theirs after the test, so active tests count too. So does
+// a cancelled dynamic scan until its worker has settled it.
 func (e *Env) activeScans(ctx context.Context) (map[string]bool, error) {
 	active := map[string]bool{}
 	var mu sync.Mutex
 	err := e.forEachOrg(ctx, "preflight_cleanup", func(org uuid.UUID) error {
 		return e.Tx(ctx, org, func(db DB) error {
 			rows, err := db.Query(ctx, `SELECT id FROM scan WHERE status IN ('queued', 'running')
+					OR status = 'cancelled' AND heartbeat_at > now() - interval '`+launch.HeartbeatStale+`' -- still cleaning up
 				UNION ALL SELECT id FROM scan_rule_test WHERE state IN ('queued', 'running')`)
 			if err != nil {
 				return err

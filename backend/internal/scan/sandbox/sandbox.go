@@ -1,5 +1,6 @@
 // Package sandbox runs one scanner in a throw-away container: gVisor, no
 // network, read-only rootfs, non-root, no capabilities, pids/cpu/memory limits. The argv is built here and nowhere else.
+// Dynamic scans' tools get one route, to their scan's egress proxy (network.go, egress.go).
 package sandbox
 
 import (
@@ -14,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/aupv9/warden/backend/internal/dast"
 )
 
 const (
@@ -42,6 +45,18 @@ type ToolSpec struct {
 	// "" when the tool runs Warden's rules only. Set by WithOrgRules and
 	// RuleTestTool, never from the upload.
 	OrgRules string
+	// Network: a dynamic scan's tool, run on the network of RunConfig.Egress
+	// (see network.go). Never set for a tool that reads an upload.
+	Network bool
+	// Pids overrides the process limit (default 256).
+	Pids int
+	// StopGrace is for a tool that has something to undo when it is stopped
+	// (the scenario runner's test data on the target): once RunConfig.Stop
+	// closes, or Timeout has passed, it gets SIGTERM and this long to end and
+	// write its report. Every other tool is just removed. Kubernetes can't
+	// signal a container, so Command[0] with the one argument "stop" must send
+	// SIGTERM to the container's process 1.
+	StopGrace time.Duration
 }
 
 // ArtifactSpec is one extra report: its file name under /out and the largest
@@ -327,6 +342,17 @@ func (s ToolSpec) tmpfsSize() string {
 	return s.TmpfsSize
 }
 
+func (s ToolSpec) pids() int {
+	if s.Pids <= 0 {
+		return 256
+	}
+	return s.Pids
+}
+
+// HasMirror: the tool reads offline data at /data. Of the dynamic scans' tools
+// only Nuclei does (its templates).
+func (s ToolSpec) HasMirror() bool { return !s.Network || s.Name == dast.ToolNuclei }
+
 func (s ToolSpec) sarifName() string {
 	if s.SarifName == "" {
 		return "result.sarif"
@@ -391,11 +417,27 @@ type RunConfig struct {
 	Image     string // must be pinned by digest
 	Runtime   string // runsc in CI/prod
 	MirrorDir string
+	// Egress is the scan's proxy; required by, and only used for, tools with
+	// ToolSpec.Network.
+	Egress EgressRef
+	// Stop, once closed, ends a tool with ToolSpec.StopGrace in good order; the
+	// others don't look at it. Ending the context still removes any tool at once.
+	Stop <-chan struct{}
 }
 
 func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 	if !immutableImage.MatchString(c.Image) {
 		return nil, errors.New("scanner image must be pinned by digest")
+	}
+	if err := CheckNetwork(spec, c); err != nil {
+		return nil, err
+	}
+	network := []string{"--network=none"}
+	if spec.Network {
+		if c.Egress.Network != ScanNetwork(c.ScanID) {
+			return nil, fmt.Errorf("%s: %q is not the scan's network", spec.Name, c.Egress.Network)
+		}
+		network = []string{"--network=" + c.Egress.Network, "--dns=" + noDNS}
 	}
 	tmpExec := "noexec"
 	if spec.TmpExec {
@@ -406,21 +448,25 @@ func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 		"--name", ContainerName(c.ScanID, spec.Name),
 		"--label", LabelScan + "=" + c.ScanID,
 		"--runtime=" + c.Runtime,
-		"--network=none",
+	}
+	argv = append(argv, network...)
+	argv = append(argv,
 		"--read-only",
-		"--tmpfs", "/tmp:rw," + tmpExec + ",nosuid,size=" + spec.tmpfsSize() + ",mode=1777",
+		"--tmpfs", "/tmp:rw,"+tmpExec+",nosuid,size="+spec.tmpfsSize()+",mode=1777",
 		"--user", SandboxUID,
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
-		"--pids-limit=256",
-		"--cpus=" + spec.CPUs,
-		"--memory=" + spec.Memory,
-		"--memory-swap=" + spec.Memory,
+		"--pids-limit="+strconv.Itoa(spec.pids()),
+		"--cpus="+spec.CPUs,
+		"--memory="+spec.Memory,
+		"--memory-swap="+spec.Memory,
 		"--workdir", "/tmp",
 		"--env", "HOME=/tmp",
-		"-v", filepath.Join(c.ScanDir, "src") + ":/src:ro",
-		"-v", filepath.Join(c.ScanDir, "out", spec.Name) + ":/out:rw",
-		"-v", filepath.Join(c.MirrorDir, spec.Name) + ":/data:ro",
+		"-v", filepath.Join(c.ScanDir, "src")+":/src:ro",
+		"-v", filepath.Join(c.ScanDir, "out", spec.Name)+":/out:rw",
+	)
+	if spec.HasMirror() {
+		argv = append(argv, "-v", filepath.Join(c.MirrorDir, spec.Name)+":/data:ro")
 	}
 	if spec.NeedsHMACKey {
 		argv = append(argv, "-v", filepath.Join(c.ScanDir, "secrets", "hmac")+":/run/warden/hmac:ro")
@@ -436,11 +482,61 @@ func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 	return append(argv, spec.Command[1:]...), nil
 }
 
-// Kill removes the tool's container; used on timeout and cancel.
+// Kill removes the tool's container; used on timeout and cancel. EgressTool:
+// the scan's proxy and its network, as EgressProc.Close does.
 func Kill(scanID, tool string) {
+	if tool == EgressTool {
+		_ = removeEgress(ExecRunner{}, scanID)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_ = exec.CommandContext(ctx, "docker", "rm", "-f", ContainerName(scanID, tool)).Run()
+}
+
+// Stopped reports whether stop (RunConfig.Stop) has closed.
+func Stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// askAgain is how often WindDown repeats itself.
+const askAgain = time.Second
+
+// WindDown ends a running tool in good order, for both backends: when stop
+// closes or timeout has passed it asks the tool to end, and kills it if grace
+// goes by without that. It returns when ctx, the run's, ends. kill gets
+// context.DeadlineExceeded if it was the time that was up.
+func WindDown(ctx context.Context, stop <-chan struct{}, timeout, grace time.Duration, ask func(context.Context) error, kill context.CancelCauseFunc) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	why := context.Canceled
+	select {
+	case <-ctx.Done():
+		return
+	case <-stop:
+	case <-timer.C:
+		why = context.DeadlineExceeded
+	}
+	graced, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	for {
+		// More than once: the container may not run yet, and process 1 never
+		// sees a signal that came before it listened. A second one does nothing.
+		_ = ask(graced)
+		select {
+		case <-graced.Done():
+			if ctx.Err() == nil {
+				kill(why)
+			}
+			return
+		case <-time.After(askAgain):
+		}
+	}
 }
 
 // tailWriter keeps the last n bytes written.
@@ -471,8 +567,18 @@ func Run(ctx context.Context, spec ToolSpec, c RunConfig) ToolRun {
 		return ToolRun{Tool: spec.Name, Status: Failed, Error: err.Error()}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, spec.Timeout)
+	if spec.StopGrace > 0 && Stopped(c.Stop) {
+		return ToolRun{Tool: spec.Name, Status: Failed, Error: "cancelled"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, spec.Timeout+spec.StopGrace)
 	defer cancel()
+	ctx, kill := context.WithCancelCause(ctx)
+	defer kill(nil)
+	if spec.StopGrace > 0 {
+		go WindDown(ctx, c.Stop, spec.Timeout, spec.StopGrace, func(ctx context.Context) error {
+			return exec.CommandContext(ctx, "docker", "kill", "--signal=TERM", ContainerName(c.ScanID, spec.Name)).Run()
+		}, kill)
+	}
 	started := time.Now()
 	stderr := &tailWriter{n: StderrTail}
 	cmd := exec.CommandContext(ctx, "docker", argv[1:]...) // argv[0] is always "docker"
@@ -485,7 +591,7 @@ func Run(ctx context.Context, spec ToolSpec, c RunConfig) ToolRun {
 	// Killing the docker CLI doesn't stop the container; remove it explicitly.
 	if ctx.Err() != nil {
 		Kill(c.ScanID, spec.Name)
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			return ToolRun{Tool: spec.Name, Status: Timeout, DurationMS: ms, Error: "timeout"}
 		}
 		return ToolRun{Tool: spec.Name, Status: Failed, DurationMS: ms, Error: "cancelled"}

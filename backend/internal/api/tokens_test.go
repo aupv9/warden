@@ -456,6 +456,7 @@ func TestPanicDumpHasNoCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := service.New(e.f, e.objects, service.Config{}, nil)
+	svc.SetClock(func() time.Time { return e.f.Now }) // the token was issued by the fake's clock
 	jwtTok := token(t, nil)
 	srv.Engine().POST(Prefix+"/orgs/:org_id/projects/:project_id/scans", authenticate(verifier(), svc, newRateLimiter(10, time.Minute)),
 		func(*gin.Context) { panic("boom") })

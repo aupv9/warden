@@ -10,6 +10,8 @@
 //	warden scan ... [--dir .] --history                   # every commit (git bundle), Gitleaks only
 //	warden import --url ... --org ... --project ... --tool codeql [--format sarif|gitlab-sast] \
 //	    [--category /language:go/] [--fail-on high] ... results.sarif   # another tool's results
+//	warden dast --url ... --org ... --project ... --target web [--profile passive|api|full|scenario] \
+//	    [--scenario key,...] [--fail-on high] ...   # a dynamic scan; the token needs scope dast:run
 //
 // --sbom-out saves the scan's SBOM, CycloneDX or (--sbom-format spdx) SPDX
 // JSON (Trivy must be among the tools), after checking it against the SHA-256
@@ -18,9 +20,10 @@
 // --comment auto|github|gitlab posts a summary on the pull or merge request
 // (comment.go); it never changes the exit status.
 //
-// Exit status: 0 the gate passed, 1 the gate failed (blocking issues), 2 any
-// error (bad arguments, network, authentication, the scan failed or timed out,
-// the SBOM could not be saved).
+// Exit status: 0 the gate passed, 1 the gate failed (blocking issues, or a
+// dynamic scan that didn't look at everything it should have), 2 any error
+// (bad arguments, network, authentication, the scan failed or timed out, the
+// SBOM could not be saved).
 //
 // The token is read only from $WARDEN_TOKEN (a flag would show up in process
 // listings and CI logs) and is never printed. Only https:// servers are
@@ -60,6 +63,9 @@ const (
                    [--comment auto|github|gitlab|off]
        warden import --url URL --org ORG_ID --project PROJECT_ID --tool TOOL [--format sarif|gitlab-sast]
                    [--category C] [--fail-on high] [--fail-on-kev] [--timeout 30m] [--comment auto|github|gitlab|off] FILE
+       warden dast --url URL --org ORG_ID --project PROJECT_ID --target KEY [--profile passive|api|full|scenario]
+                   [--scenario a,b] [--fail-on high] [--fail-on-kev] [--timeout 2h] [--wait=false]
+                   [--comment auto|github|gitlab|off]
 The API token is read from $WARDEN_TOKEN; --comment uses $GITHUB_TOKEN or $WARDEN_GITLAB_TOKEN.`
 )
 
@@ -144,6 +150,11 @@ type options struct {
 
 	// warden import: another tool's report and what it is (import.go).
 	importFile, importTool, importFormat, importCategory string
+
+	// warden dast: the target's key, the profile and the scenarios (dast.go).
+	dastTarget, dastProfile string
+	dastScenarios           []string
+	dastNoWait              bool
 }
 
 // commonFlags are the flags every command takes: the server and project, the
@@ -215,7 +226,11 @@ func execute(ctx context.Context, o options, d deps, problems []string) int {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
-	code, err := scan(ctx, o, d)
+	flow := scan
+	if o.dastTarget != "" {
+		flow = dastScan
+	}
+	code, err := flow(ctx, o, d)
 	if err != nil {
 		fmt.Fprintln(o.stderr, "warden:", clean(err.Error()))
 	}
@@ -223,12 +238,15 @@ func execute(ctx context.Context, o options, d deps, problems []string) int {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, d deps) int {
-	if len(args) == 0 || (args[0] != "scan" && args[0] != "import") {
+	if len(args) == 0 || (args[0] != "scan" && args[0] != "import" && args[0] != "dast") {
 		fmt.Fprintln(stderr, usage)
 		return exitError
 	}
-	if args[0] == "import" {
+	switch args[0] {
+	case "import":
 		return runImport(ctx, args[1:], getenv, stdout, stderr, d)
+	case "dast":
+		return runDast(ctx, args[1:], getenv, stdout, stderr, d)
 	}
 	fs := flag.NewFlagSet("warden scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)

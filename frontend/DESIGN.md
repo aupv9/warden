@@ -1,4 +1,4 @@
-# Warden web UI: design spec (v0.8)
+# Warden web UI: design spec (v0.9)
 
 v0.1 was the first usable release: a team uploads code, sees issues, and works them to closed.
 v0.2 adds CI (API tokens and a gate), notifications, an SLA policy, auto-assign rules, archived
@@ -15,7 +15,8 @@ an exported CSV is complete before saving it and links a scan's org rules by id;
 lets Warden pull an image by digest from a registry (with the org's registry credentials, or
 anonymously) and finds secrets in an image's layers; see "v0.7 screens". v0.8 wave 1 shows results
 imported from another tool (CodeQL, GitLab SAST, any SARIF file) that CI uploads with `warden
-import`; see "v0.8 screens: imported results". The images below are screenshots of the app running on its
+import`; see "v0.8 screens: imported results". v0.9 scans running applications (dynamic scans: targets,
+approvals, scenarios); see "v0.9 screens: Dynamic scans". The images below are screenshots of the app running on its
 mock data (`npm run dev:mock`), so names and numbers are examples. Earlier wireframes and the
 design concepts live on a canvas that only maintainers can open; this file is the source of
 truth for contributors.
@@ -32,7 +33,15 @@ truth for contributors.
 4. **Exception:** anyone who can update an issue may request *False positive* or *Risk
    accepted*. Only a security lead decides. An accepted risk lasts at most 180 days and then
    reopens by itself.
-5. **Access:** an org admin gives people an org role; project owners and security leads give
+5. **Dynamic scan (v0.9):** a project owner adds a target (one origin of a running application),
+   proves the org controls it (DNS record or file) and sets its scope and limits. A passive scan
+   can run at once. For anything that changes data they ask for approval; a security lead who
+   isn't the requester reads the exact scope and approves it, for a time and, in production, a
+   window. Changing the scope voids the approval. Results are ordinary issues, with a Retest.
+6. **Scenario (v0.9):** a project owner or security lead writes a business rule as steps and
+   assertions (or starts from a draft), another person with the right to approve reads the methods
+   it sends and approves that version, and scenario scans run it.
+7. **Access:** an org admin gives people an org role; project owners and security leads give
    them project roles.
 
 Status changes follow `backend/internal/domain/issuestate`, and permissions follow
@@ -58,6 +67,8 @@ enforces them anyway.
 | 13 | Integrations (v0.4) | org admins and security leads (`manage_integrations`); hidden from members | Under Organization in the navigation. Webhooks and Slack channels: add (a generic webhook's signing secret shown once), events, projects and minimum severity, send a test, turn off / on, rotate the secret, delete; a delivery log per webhook, filtered by state (v0.5) |
 | 14 | Scan rules (v0.6) | everyone reads (`view_results`); org admins and security leads edit (`manage_rules`) | Under Organization in the navigation. The org's own Opengrep and Gitleaks rules: a list per scanner with an on/off switch; a rule page with a plain editor, a live check with problems at their lines, the canonical body, project scope, a snippet test and delete; its versions with a line diff. Issues from these rules carry an Org rule tag and card; the scan panel lists the rules a scan ran |
 | 15 | Registries (v0.7) | org admins and security leads (`manage_registries`); hidden from everyone else | Org settings › Registries. The credentials Warden pulls images with, one per host: list (host, username, last used, last error), add, change the username or password, test, delete. New scan gains "Image from a registry"; issue pages gain "Found in image layer" |
+| 16 | Dynamic scans (v0.9) | everyone; security leads decide approvals, they and org admins pause | In the navigation after Exceptions. Off / paused / running state, the org's kill switch, the server's limits, and the approvals inbox with the full scope of the version asked for |
+| 17 | Dynamic targets (project, v0.9) | everyone reads (`view_results`); `manage_dast_targets` changes; `run_dast` scans; `manage_dast_scenarios` writes scenarios | The project's targets, and a page per target: Overview (ownership, approval, run a scan), Scope & limits, Credentials, Scenarios, Coverage, Schedules. The scan panel and the issue page gain dynamic parts |
 
 Members without `view_audit_log` don't see "Audit log" in the navigation, and members don't see
 "Integrations" or the Registries card in Settings.
@@ -1154,6 +1165,254 @@ started; name the file `…invalid…`, `…toolarge…` or `…screenfail…` t
 `external` as a chosen scan tool, `kind: import` on `POST …/scans`, and a malformed
 `external_tool` or `source` on the issue list are 422s.
 
+## v0.9 screens: Dynamic scans
+
+v0.9 tests running applications. A **dynamic target** is one origin (`https://app.example.com`) that
+belongs to a project. A dynamic scan (kind `dast`) sends it requests with ZAP, Nuclei, Warden's
+own scenarios and a TLS check, all through an egress proxy that decides every request again. The
+operator turns the feature on for the server; it is off by default.
+
+Three things stand between a target and traffic, and the UI always says which one is missing:
+
+1. **Verified:** the org proved that it controls the host (a DNS record or a file).
+2. **Approved:** a security lead other than the requester approved the *current version* for
+   active profiles. A passive scan (GET, HEAD, OPTIONS) needs no approval.
+3. **Not paused:** the org's kill switch is off.
+
+Everything a target sends back is hostile. See "Security rules" at the end of this section.
+
+### Dynamic scans (org)
+
+`/orgs/:org/dynamic-scans`, under the org's lists in the navigation after Exceptions, with the
+number of requests waiting (`pending_approvals`) for those who can approve. Everyone sees the page;
+approvals are those of the projects the caller can see.
+
+- **Off on this server** (`enabled: false`): the empty state "Dynamic scanning is off on this
+  server", "Whoever runs this Warden server turns it on with `WARDEN_DAST__ENABLED=true`; there is
+  no switch in the app." plus what still works: targets, scopes and scenarios can be prepared. The
+  navigation entry stays, so nobody has to guess why it is missing.
+- **State card:** "Dynamic scans can run" or, paused, a warning banner "Dynamic scans are paused
+  for this org. None is running and none starts." with **Resume scans**. **Pause all scans** is a
+  danger button that opens a dialog: "Running dynamic scans stop within seconds and none starts
+  until someone resumes. Results found so far are kept; a stopped scan fixes no issue." Pausing and
+  resuming need `approve_dast` or org admin; others see the state and no button. Beside it, the
+  server's ceilings: requests per second, connections, requests and minutes per scan. The paused
+  banner also shows on every target page and on a project's list.
+- **Approvals inbox:** the Exceptions layout (queue on the left, review panel on the right), tabs
+  Pending, Approved, Rejected, Revoked, Expired (`?tab=`, `?id=`). A row: target name, project key,
+  environment, how long it waits, who asked.
+- **Review panel:** the approver reads everything they allow, not a summary: project, target, base
+  URL (text, with Copy), environment (**Production** is a danger pill), who asked and when, the
+  reason, how long the approval lasts, the window; then **What scans may do** from the requested
+  *version* (`GET …/versions`): included and excluded paths, methods (POST, PUT, PATCH, DELETE
+  marked "changes data", DELETE as danger), start paths, the four limits, invalid TLS, the sign-in
+  check, the API description and **Signs in as**: each actor with its kind and its user name or client
+  ID (written out like any hostile text), and for a login the path and each field's name with what it
+  carries (user name, password, one-time code, CSRF token or "a fixed value", never the value). A
+  header, bearer token or cookie says "Warden can't tell whose value it is"; a user name that might be
+  a key says "user name not shown", as all do for who can't `manage_dast_targets` or `approve_dast`
+  (they don't see the login either). A line says that only the target knows whose account a secret
+  opens, and each actor says when its secret was set. **Changes since version N, the last one
+  approved** (a revoked approval counts, or revoking it would hide what it had narrowed) shows the
+  difference, also in the environment and of an API description replaced under the same title (not from the version just before, which would let a harmless
+  change hide the one that matters), with "<actor>: new secret, perhaps of another account" for each
+  new secret; without an approved version, "No earlier version was approved. Read all of it." If the version can't be loaded, Approve is disabled: nobody approves a scope they can't
+  see. If the version is no longer current: "The target changed after this request. It can't be
+  approved any more; reject it or wait for a new request."
+- **Decisions:** Approve, or Reject with a note (required). An approved request can be revoked with
+  a note by anyone with `approve_dast` or `manage_dast_targets`: "Scans that need it stop." The
+  requester sees "You asked for this, so someone else has to approve it."
+
+### Dynamic targets (project)
+
+A tab of the project, after Components. `/orgs/:org/projects/:project/dynamic-targets`.
+
+- **List:** name, base URL (text), environment, **State** (Not verified / Passive scans only /
+  Active scans approved / Approval pending / Approval expired / Archived), open issues (linked to the
+  issue list filtered on the target), last scan. "Show archived" is a toggle.
+- **New target** (`…/new`, `manage_dast_targets`): name, key (suggested from the name until
+  edited), base URL, environment. The form says that the base URL can't change later and that nothing
+  is sent to the host before it is verified. The key and the base URL are checked in the browser
+  with the server's rules (one canonical origin: no path, query, user name; ASCII host). Scope and
+  limits start with safe defaults and are changed on the target's page.
+- Without the permission, "New target" isn't shown and a line says who can add one.
+
+### Target page
+
+`…/dynamic-targets/:target`: name, environment, base URL (text and Copy), the key, and tabs. Each
+tab has its own URL: Overview, Scope & limits (`/scope`), Credentials (`/credentials`), Scenarios
+(`/scenarios`), Coverage (`/coverage`), Schedules (`/schedules`).
+
+**Overview**
+
+- **Ownership:** verified ("by DNS record, 12 Dec"; checked again before every scan) or the
+  instructions: *either* a TXT record (name and value, each with Copy) *or* a file (URL and the
+  token as its whole body, each with Copy), and **Verify now**. The last check's outcome is spelled
+  out: not found, wrong value, unreachable, blocked (a private address the server doesn't allow;
+  only the operator can change that, with `WARDEN_DAST__ALLOW_PRIVATE_CIDRS`). 20 checks an hour.
+- **Approval:** the current version's state, until when, the window, the last decision note.
+  **Request approval** opens a dialog: reason (20 to 2,000 characters), valid for (1 to 180 days)
+  and the scan window: weekdays, from, to (earlier than from = the next day) and time zone.
+  Production requires a window; elsewhere it is optional. It says which version is asked for and whom
+  its scans sign in as, and sends that version. If the target has another one by then
+  (`VERSION_CONFLICT`), nothing is sent: "Someone changed this target. … Close this, read the current
+  version, then ask again."
+- **Run a scan:** four profile cards (Passive, API, Full, Scenarios), each with what it does. One
+  that can't run is disabled **and says why**, the first of: off on the server, paused, archived,
+  not your role, not verified, never in production (Scenarios), no API description (API), no
+  approved scenario (Scenarios), version not approved, outside the window (with the window), a scan
+  is running (linked). The server decides again; its refusal is shown in the same words. Active
+  profiles repeat "Changes data on the target". Scenarios may be limited to some.
+- **Recent scans** of the target, linked to the Scans tab.
+- **Details:** rename and change the environment (a new version: voids the approval), archive.
+
+**Scope & limits**
+
+- The editor: included paths (1 to 100), excluded, start paths (one per line), methods, the four
+  limits with the server's ceiling in the hint, fewest endpoints, "Accept an invalid TLS certificate"
+  and the sign-in check (path, status, text in the body). Problems show at their field.
+- **Saving voids the approval** is said above the save button whenever the current version is
+  approved or pending, and the button then reads "Save and void the approval". Before saving, the
+  changes are listed in words ("+ /api", "DELETE added", "Requests per second 10 → 20"); a wider
+  scope is marked "Allows more".
+- **API description:** current format, title and number of operations; replace by choosing a file
+  or pasting text (OpenAPI JSON or YAML, GraphQL SDL; up to 900 KB), or remove it. A chosen file is
+  read as text in the browser, shown in the box, and sent only on Save.
+- **Versions:** who, when, and the change from the version before, in the same words. A scan always
+  names the version it ran.
+- Saving over someone else's change is `VERSION_CONFLICT`: "Someone changed this target. Reload to
+  see it; your changes stay in the form until you do."
+
+**Credentials** (`manage_dast_targets`; others see why the tab is empty)
+
+- Signed-in users ("actors") a scan can act as. The egress proxy signs in; scanners never see a
+  password or a token. Kinds: Header, Bearer token, Basic, Cookie, OAuth 2 client credentials,
+  Login form. The form shows only what the kind needs. Login: path, form or JSON, fields as
+  name → value where the value may be `{username}`, `{password}` or `{totp}`, an optional CSRF
+  page and field, an optional JSON pointer to a token.
+- Secrets are write-only: password inputs, never prefilled, "Stored encrypted. Never shown again."
+  Changing the kind or its settings asks for the whole secret again.
+- Adding or deleting an actor, or changing its kind, settings, Default or secret, makes a new version
+  of the target: the approval no longer covers it and a running scan stops. That goes for every new
+  secret, also a new password for the same user name, because Warden can't tell whose it is. The intro
+  and the Secret section say so, and the form says when saving voids the approval.
+- A user name or client ID is part of the secret but shown when it is plainly a name and can't be a
+  key: in the row, the versions and the approvals, to who can `manage_dast_targets` or `approve_dast`.
+  It is information only: "user name", never "signs in as".
+- A login's secret asks for a user name only if a field is `{username}`, and for a TOTP secret only if
+  one is `{totp}`: a login may name its user in a fixed field.
+- A header or field name that overrides the method or URL (`X-HTTP-Method-Override`, `_method`) is
+  refused by the server at its field.
+- A sign-in, CSRF or token path under an excluded path is refused at its field, and so is excluding a
+  path an actor signs in at.
+- Row: actor, kind, user name, **Default**, last used, last error in words. **Test sign-in** queues a test and
+  polls the list until `last_used_at` or `last_error` moves (at most 2 minutes, then "Still
+  running; the result shows here when it is done."). With no sign-in check set, the form links to
+  Scope & limits, because the server needs one.
+
+**Scenarios**
+
+- Business rules no scanner can guess, as YAML: actors do steps, then assertions say what must hold.
+- List: title, `biz.<key>`, severity, actors, methods, approved or not, on/off, the last result. The
+  results have three looks and words, never two: **Passed** (green), **Violated** (red),
+  **Inconclusive** (amber, "didn't prove anything"). Inconclusive is never green, never a check
+  mark, and never counts as passed.
+- Editor (`/scenarios/new`, `/scenarios/:id`): the Scan rules editor (line numbers, a check while
+  typing, problems by line that jump to it, the canonical text as Warden stores it). Beside it, what
+  Warden understood: key, severity, actors, methods; DELETE and other methods that change data are
+  marked. The key can't change after the first save.
+- **Approve this version:** needs `approve_dast` and another person than the version's author. The
+  card lists the methods that change data and the actors before the button. A new version is not
+  approved, and only approved versions run.
+- **Drafts:** from the API description and two actors: *BOLA* (what one user reads, another one
+  must not) and *BFLA* (operations a user must not have). Each draft opens in the editor; nothing is
+  stored until saved. Skipped operations are listed with the reason.
+- Versions with a line diff, and delete (typing the key), as for scan rules. Issues of a deleted
+  scenario stay open until someone closes them.
+
+**Coverage**
+
+"31 of 42 described operations reached" when there is an API description, then the endpoints reached:
+method, path, last answer ("No answer" for 0), requests, Described or **Not described** (amber: an
+endpoint its own description doesn't know), last seen. The API lists only endpoints that scans reached,
+so the described ones no scan reached are a number, not a list.
+
+**Schedules**
+
+Profile, weekdays, time and time zone, on/off, next run, last run, and why the last one didn't start.
+A schedule that can't run is skipped, never queued. At most 10. Its scans run as whoever saved it
+last, so adding and changing need `run_dast` as well; deleting needs only `manage_dast_targets`. If
+that person loses the role, the schedule is skipped with the reason until somebody saves it again. The form warns when the profile isn't
+available now.
+
+### Scans tab and the scan panel
+
+- History rows: "Dynamic" and the target's name with the profile, instead of a file.
+- Panel: target (linked), base URL, profile, version, a **Retest of WEB-41** line, the tools (ZAP,
+  Nuclei, Scenarios, TLS). While it runs: the tools' progress, elapsed time and "Requests and blocked
+  counts show when the scan ends" (the API has no live numbers).
+- When it ends: requests, endpoints (and the fewest asked for), sign-in (Not used / Signed in /
+  Failed / Lost during the scan), and requests the proxy refused, by reason, with what each means.
+- **Cut short:** max requests, max minutes, the window closed, the target kept failing, sign-in lost:
+  a warning banner, "A scan that was cut short fixes no issue and doesn't pass the gate."
+- **Scenarios:** each with its result (three states as above), its assertions, and the reason when
+  inconclusive. **Test data left on the target** lists the teardown steps that failed: "Remove it by
+  hand."
+- **Pipeline gate:** `gate.problem` in words when the gate can't pass a clean-looking scan:
+  cut short, signed out, too few endpoints, inconclusive scenarios.
+- "Upload a new …" and "Scan again" are never offered here; "Open target" is.
+
+### Issue list and issue page
+
+- Source gains **Dynamic scans** (`source=dast`), and **Dynamic target** (`dast_target=<key>`) is a
+  filter of its own, offered with a project in scope, since a key names a target within its project (it
+  implies the source; picking a scanner or an import clears it). Scanner gains
+  ZAP, Nuclei, Scenario and TLS check. The row's place is `GET /users/{id}`.
+- The issue page shows a **Where** card for the request: method, path, parameter, "seen on 14 pages",
+  and the confidence ("Low: never fails the gate"). No code section.
+- **Evidence** is what the target answered: URL, request line, headers, the attack, the matched
+  text, status. Text only, in a code block, under "This comes from the scanned application. Warden
+  shows it as text; don't follow links in it."
+- A scenario issue shows its **steps**: actor, request, expected and actual side by side, and which one
+  failed, in words and not by colour alone.
+- **Maybe the cause in code** (`related`): static issues, by key, title, scanner, why ("same weakness" or "same weakness, in code that
+  names this route"), marked as a suggestion.
+- **Retest** (`run_dast`, when `can_retest`): runs only that rule on that endpoint, then links to the
+  scan. A refusal is shown in place.
+
+### API tokens
+
+The form gains **Run dynamic scans** (`dast:run`): "List this project's dynamic targets, scan them, read
+and cancel those scans and their gate. Can't change a target, its scope or its credentials."
+
+### Security rules
+
+- Text from the target (evidence, paths, methods, API titles, scenario reasons) is React text, never
+  HTML, never an `href`, never auto-linked; `javascript:` and `https:` URLs alike are just text.
+- Control and bidirectional characters, zero-width ones too, are shown as visible escapes (`⟨U+202E⟩`),
+  so that a response can't reorder or hide what a reviewer reads (`src/lib/visibleText.ts`). Lengths
+  are capped in the browser too, whatever the API sent.
+- The base URL is text with Copy, not a link: an approver shouldn't open a target by accident.
+- Credential secrets reach the request through a closure, never TanStack Query's caches, URLs, storage or
+  logs, and leave the form's state when it is sent or closed (`src/api/dast.test.ts`).
+- Issue titles, descriptions and remediation of dynamic issues go through the same escapes; the palette, the
+  exceptions queue and the forms that repeat a title too.
+- Links are built from ids and from target keys that match the contract's pattern only.
+
+### Mock mode (v0.9)
+
+WEB has five targets: `shop-staging` (verified, approved, an API description, two actors, four
+scenarios, a schedule, finished scans), `shop-prod` (production, verified, approval pending with a
+window), `checkout-preview` (not verified, last check `not_found`), `search-staging` (the caller's own request
+pending, a passive scan running) and an archived one. PAY has one whose
+approval expired. The org's inbox has a pending request the caller can decide, one they asked for
+themselves, and one of each other state. WEB's scans include one per outcome: clean, cut short,
+sign-in lost, scenarios with all three results and leftover data, and failed ones. Dynamic issues have
+hostile evidence (markup, a `javascript:` URL, bidi and control characters). A new target
+verifies on the second try; hosts under `.internal` are blocked and under `.invalid` unreachable.
+A new scan runs for a few seconds. `?mock_dast=off` turns the feature off, `?mock_dast=paused` starts
+paused, `?mock_dast=empty` starts with no target; `?mock_role=` works as everywhere.
+
 ## Audit log
 
 - Data: `GET /orgs/{org_id}/audit-log`, newest first, paginated with "Load older entries"
@@ -1209,6 +1468,10 @@ started; name the file `…invalid…`, `…toolarge…` or `…screenfail…` t
 | Project with no scans | No scans yet | "Upload a .zip of the source to run the first scan. Issues appear here when it finishes." Button "Upload a .zip" only for roles with `run_scan`. Same block on the project's Issues tab. |
 | Issue list, filters give nothing | No issues match these filters | Repeats the active filters in words; button "Clear filters". With the default filter: "No active issues. New findings appear here after a scan." |
 | Exceptions, pending tab | Nothing to review | "New requests for a false positive or an accepted risk show up here." Non-security-leads: "You have no pending requests." |
+| Dynamic scans, feature off (v0.9) | Dynamic scanning is off on this server | "Whoever runs this Warden server turns it on with `WARDEN_DAST__ENABLED=true`; there is no switch in the app." |
+| Dynamic scans, pending tab (v0.9) | Nothing to approve | "Requests to run scans that change data show up here." |
+| Project with no dynamic target (v0.9) | No dynamic targets yet | "A target is one running application Warden may test, such as a staging site. Nothing is sent to it until you prove that you control it." Button "New target" only with `manage_dast_targets` |
+| Target with no credentials / scenarios / endpoints / schedules (v0.9) | No credentials yet / No scenarios yet / No endpoints yet / No schedules yet | One line on what it is for, and the add button for those who may |
 
 ### Errors
 - **Load failed** (network or 5xx): in place of the data, "Couldn't load issues", a "Try again"
@@ -1299,6 +1562,17 @@ server's details (registry answers, addresses) are never shown.
 | `IMPORT_INVALID` (v0.8) | not a SARIF or GitLab SAST report | The file isn't a SARIF 2.1.0 file or a GitLab SAST report Warden can read. Import the file the tool wrote as it is, and pass `--format gitlab-sast` for a GitLab report. |
 | `IMPORT_TOO_LARGE` (v0.8) | report too large | The report has more than Warden imports at once (10 runs, 50,000 results or 5,000 rules). Import each run or language separately, with its own `--category`. |
 | `IMPORT_SCREEN_FAILED` (v0.8) | secret check couldn't run | Gitleaks couldn't check the report's texts for secrets, so nothing was imported and no issues changed. Run the CI job again; if it keeps happening, tell your operator. |
+| `DAST_DISABLED` (v0.9) | dynamic scans are off | Dynamic scanning is turned off on this server. Ask your operator. |
+| `DAST_PAUSED` (v0.9) | dynamic scans paused | Someone paused dynamic scans for this org, so the scan stopped. Nothing it found was lost, and it fixed no issue. |
+| `DAST_NOT_VERIFIED` (v0.9) | target not verified | Warden couldn't confirm that your org controls this host. Check the DNS record or the file on the target's page; it is looked up again before every scan. |
+| `DAST_NOT_APPROVED` (v0.9) | version not approved | The target's current version has no valid approval for this profile (it changed, expired or was revoked). Request a new one on the target's page. |
+| `DAST_OUTSIDE_WINDOW` (v0.9) | outside the approved window | The approval allows scans only in its window. Start the scan again when it is open. |
+| `DAST_AUTH_FAILED` (v0.9) | sign-in failed | Warden couldn't sign in to the target, so nothing was scanned. Test the credentials on the target's page. |
+| `DAST_TARGET_UNREACHABLE` (v0.9) | target didn't answer | The target didn't answer. Check that it is up and that this server can reach it. |
+| `DAST_TARGET_BLOCKED` (v0.9) | target address blocked | The host resolves to a private or internal address this server doesn't scan. Your operator can allow it (`WARDEN_DAST__ALLOW_PRIVATE_CIDRS`). |
+| `DAST_TARGET_TLS` (v0.9) | invalid TLS certificate | The target's certificate doesn't verify. Fix it or, for a test system, accept an invalid certificate under Scope & limits. |
+| `DAST_EGRESS_FAILED` (v0.9) | egress proxy failed | The scan's egress proxy couldn't start or stopped, so the scan was ended. Try again; if it keeps happening, tell your operator. |
+| `INTERRUPTED` (v0.9) | interrupted | The worker stopped during the scan. A dynamic scan is never repeated by itself, because it may have changed data. Start it again if you want. |
 | anything else | failed | The scan failed (`<code>`). Tell your operator; the worker log has the details. |
 
 The numbers are the server defaults (`WARDEN_SCAN__UPLOAD_MAX_MB`, `__UNZIP_MAX_MB`,
@@ -1333,6 +1607,8 @@ Status labels: `pending_upload` Uploading, `queued` Queued, `running` Running ·
 | `SECRETS_KEY_MISSING` (409, v0.7, registries) | Banner in the add / change credentials dialog | "Registry credentials are turned off on this server: it has no key to encrypt them. Ask your operator to set WARDEN_SECRETS__KEY." |
 | `CONFLICT` (409, v0.7, add credentials) | Banner in the add credentials dialog | "This org already has credentials for this host. Change those instead of adding new ones." or, at 20, "This org already has credentials for 20 hosts, the most Warden allows. Delete one you no longer use, then add this one." |
 | `RULE_INVALID` (422, v0.6) | Rule editor: each of `metadata.problems` at its line (gutter mark and the list under the editor), and a banner; the snippet test dialog lists them | "Warden can't use this rule. Fix the problems shown at their lines, then try again." The problems are the server's words, shown as text. |
+| `SCENARIO_INVALID` (422, v0.9) | Scenario editor, like `RULE_INVALID` | "Warden can't use this scenario." with the problems at their lines |
+| `DAST_DISABLED`, `DAST_PAUSED`, `DAST_NOT_VERIFIED`, `DAST_NOT_APPROVED`, `DAST_OUTSIDE_WINDOW`, `DAST_SCAN_RUNNING` (409, v0.9) | Banner beside Run scan, Test sign-in or Retest | The same words as the disabled profile's reason: what is missing and who can change it. Never retried |
 
 ## Upload flow
 
@@ -1423,6 +1699,9 @@ Below 800 px (screenshots in section 12):
   `redact.Mask`) and say that Warden does not keep the secret.
 - The comment box warns people not to paste secrets.
 - Show authentication errors as one generic message; the reason goes to the server logs.
+- **Dynamic scans (v0.9):** evidence, endpoints and scenario results come from the scanned application.
+  They are text only (no HTML, links or `href`s), with control and bidirectional characters shown as
+  escapes; credentials are write-only and stay out of every cache. See "v0.9 screens".
 - **Sign-in settings (v0.5)** come only from the server's `GET /web-config`, checked field by
   field (`src/auth/webConfig.test.ts`); there are no build-time or built-in fallbacks. Tokens
   stay in memory.

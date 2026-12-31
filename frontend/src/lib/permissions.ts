@@ -21,7 +21,11 @@ export type Perm =
   | "view_audit_log"
   | "manage_integrations"
   | "manage_rules"
-  | "manage_registries";
+  | "manage_registries"
+  | "manage_dast_targets"
+  | "approve_dast"
+  | "run_dast"
+  | "manage_dast_scenarios";
 
 export const MATRIX: Record<Perm, Role[]> = {
   manage_users: ["org_admin"],
@@ -41,6 +45,12 @@ export const MATRIX: Record<Perm, Role[]> = {
   manage_rules: ["org_admin", "security_lead"],
   // v0.7 wave 2: the credentials Warden pulls images with (they open the org's private registries).
   manage_registries: ["org_admin", "security_lead"],
+  // v0.9: dynamic scans send requests to running systems. Nobody approves alone: the server also
+  // refuses the requester (and a scenario version's author), whatever their role.
+  manage_dast_targets: ["org_admin", "security_lead", "owner"],
+  approve_dast: ["security_lead"],
+  run_dast: ["security_lead", "owner", "developer"],
+  manage_dast_scenarios: ["security_lead", "owner"],
 };
 
 /** rbac: developers may update only issues assigned to them. */
@@ -62,6 +72,10 @@ export const PERM_LABELS: Record<Perm, string> = {
   manage_integrations: "Manage integrations",
   manage_rules: "Manage scan rules",
   manage_registries: "Manage registry credentials",
+  manage_dast_targets: "Manage dynamic targets",
+  approve_dast: "Approve dynamic scans",
+  run_dast: "Run dynamic scans",
+  manage_dast_scenarios: "Manage scenarios",
 };
 
 export const MATRIX_ROLES: Role[] = ["org_admin", "security_lead", "owner", "developer", "viewer"];

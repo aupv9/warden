@@ -1,5 +1,6 @@
-// warden-worker runs background jobs: scans (queue "scan"), notifications and
-// periodic sweeps (queue "default"). `warden-worker -healthcheck` probes a
+// warden-worker runs background jobs: scans (queue "scan"), dynamic scans
+// (queue "dast", with dast.enabled), notifications and periodic sweeps (queue
+// "default"); worker.queues picks among them. `warden-worker -healthcheck` probes a
 // running instance's admin listener (admin.addr), as the worker has no other
 // HTTP server and the container image has no shell or curl.
 package main
@@ -61,7 +62,12 @@ func appOptions(cfg *config.Config) fx.Option {
 				return worker.NewEnv(cfg, pool, store, log)
 			},
 			func(pool *pgxpool.Pool, env *worker.Env) (*river.Client[pgx.Tx], error) {
-				return worker.NewClient(pool, worker.Options{ScanTimeout: cfg.Scan.Timeout, ScanSlots: cfg.Scan.SlotsPerNode, Env: env})
+				opts := worker.Options{ScanTimeout: cfg.Scan.Timeout, ScanSlots: cfg.Scan.SlotsPerNode, Env: env,
+					Queues: cfg.Worker.Queues, DASTMaxMinutes: cfg.DAST.MaxMinutes}
+				if cfg.DAST.Enabled {
+					opts.DASTSlots = cfg.DAST.SlotsPerNode
+				}
+				return worker.NewClient(pool, opts)
 			},
 		),
 		// In this order: readiness checks, then the host checks and cleanup
@@ -115,7 +121,7 @@ func preflight(c *config.Config, env *worker.Env) error {
 // run starts River once the database schema is the binary's: on an older
 // one, jobs would fail on missing columns, so the worker waits (not ready)
 // until warden-migrate has run.
-func run(lc fx.Lifecycle, client *river.Client[pgx.Tx], gate *app.SchemaGate, sd fx.Shutdowner, log *slog.Logger) {
+func run(lc fx.Lifecycle, env *worker.Env, client *river.Client[pgx.Tx], gate *app.SchemaGate, sd fx.Shutdowner, log *slog.Logger) {
 	// Only the wait is cancelled on stop. River gets its own context: it is
 	// its lifetime, and cancelling it would cancel running scans instead of
 	// letting Stop wait for them.
@@ -139,6 +145,7 @@ func run(lc fx.Lifecycle, client *river.Client[pgx.Tx], gate *app.SchemaGate, sd
 		OnStop: func(ctx context.Context) error {
 			cancelWait()
 			wg.Wait()
+			env.StopDAST()          // Stop waits for source scans; these end now
 			return client.Stop(ctx) // a no-op if River never started
 		},
 	})

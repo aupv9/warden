@@ -22,6 +22,8 @@ func (t Time) MarshalJSON() ([]byte, error) {
 	return json.Marshal(time.Time(t).UTC().Format(time.RFC3339Nano))
 }
 
+func (t *Time) UnmarshalJSON(b []byte) error { return (*time.Time)(t).UnmarshalJSON(b) }
+
 // ScanTimestamptz lets pgx scan timestamptz columns straight into Time.
 func (t *Time) ScanTimestamptz(v pgtype.Timestamptz) error {
 	*t = Time(v.Time.UTC())
@@ -203,8 +205,8 @@ type Scan struct {
 	FinishedAt *Time      `json:"finished_at"`
 	ViaToken   *TokenRef  `json:"via_token"`
 	ToolRuns   *[]ToolRun `json:"tool_runs,omitempty"`
-	// Kind is source (a zip of code), image (a docker save tarball) or
-	// history (a git bundle); Target is the image repository, HistoryTarget,
+	// Kind is source (a zip of code), image (a docker save tarball), history
+	// (a git bundle), import or dast; Target is the image repository, HistoryTarget,
 	// or "" for source scans.
 	Kind     string  `json:"kind"`
 	Target   string  `json:"target"`
@@ -221,6 +223,8 @@ type Scan struct {
 	Pulled bool `json:"pulled"`
 	// Import is set on import scans (POST …/scans/import), nil otherwise.
 	Import *ScanImport `json:"import"`
+	// Dast is set on dynamic scans (dast_results.go), nil otherwise.
+	Dast *ScanDast `json:"dast"`
 
 	OrgID     uuid.UUID `json:"-"`
 	ObjectKey string    `json:"-"`
@@ -308,6 +312,9 @@ type IssueSummary struct {
 	// nil for every other issue. Lists carry it too: "external" alone doesn't
 	// say which tool found an issue.
 	ExternalTool *string `json:"external_tool"`
+	// HTTPMethod and HTTPPath are the endpoint of a dynamic scan's issue.
+	HTTPMethod *string `json:"http_method"`
+	HTTPPath   *string `json:"http_path"`
 }
 type ScanRef struct {
 	ID        uuid.UUID `json:"id"`
@@ -345,6 +352,13 @@ type Issue struct {
 	// ImageLayer: for a secret Gitleaks found in an image's layers, the lowest
 	// layer that holds it, even when a later layer deletes the file.
 	ImageLayer *IssueImageLayer `json:"image_layer"`
+	// HTTP, Related and CanRetest are for issues of dynamic scans
+	// (dast_results.go).
+	HTTP      *IssueHTTP     `json:"http"`
+	Related   []RelatedIssue `json:"related"`
+	CanRetest bool           `json:"can_retest"`
+	// Retestable: its target is verified and neither it nor its project archived.
+	Retestable bool `json:"-"`
 }
 
 type IssueImageLayer struct {

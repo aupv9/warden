@@ -1,0 +1,26 @@
+key: bola
+title: A customer can't read another customer's order
+severity: high
+cwe: CWE-639
+actors: [alice, bob]
+setup:
+  - id: order
+    as: alice
+    request: {method: POST, path: /api/orders, json: {item: mug, quantity: 1}}
+    require: {status: [201]}
+    capture: {order_id: /id}
+  - id: own-order
+    as: alice
+    request: {method: GET, path: "/api/orders/{order_id}"}
+    require: {status: [200]}
+steps:
+  - id: foreign-order
+    as: bob
+    request: {method: GET, path: "/api/orders/{order_id}"}
+assert:
+  - id: refused
+    step: foreign-order
+    status: [403, 404]
+teardown:
+  - as: alice
+    request: {method: DELETE, path: "/api/orders/{order_id}"}

@@ -27,6 +27,8 @@ func facts() notify.Facts {
 		Exception: &notify.ExceptionFacts{ID: uuid.MustParse("00000000-0000-7000-8000-00000000000d"), Type: "false_positive", Decision: "approve"},
 		Scan: &notify.ScanFacts{ID: uuid.MustParse("00000000-0000-7000-8000-00000000000e"), Kind: "image", Target: "ghcr.io/acme/" + hostile,
 			Status: "completed", New: 3, Fixed: 1, Reopened: 2, Total: 9},
+		Approval: &notify.ApprovalFacts{ID: uuid.MustParse("00000000-0000-7000-8000-00000000000f"), Target: "shop " + hostile,
+			Environment: "production", Version: 4, Decision: "revoke"},
 		Actor: "Mallory " + hostile,
 	}
 }
@@ -44,13 +46,14 @@ func TestEventIsAnAllowList(t *testing.T) {
 		return out
 	}
 	for v, want := range map[any][]string{
-		Event{}:          {"id", "type", "timestamp", "org", "project", "scan", "issue", "exception", "actor"},
+		Event{}:          {"id", "type", "timestamp", "org", "project", "scan", "issue", "exception", "actor", "dast_approval"},
 		EventOrg{}:       {"id", "name"},
 		EventProject{}:   {"id", "key", "name"},
 		EventScan{}:      {"id", "kind", "target", "status", "stats", "url"},
 		EventStats{}:     {"new", "fixed", "reopened", "total"},
 		EventIssue{}:     {"id", "key", "title", "severity", "status", "tool", "rule_id", "target", "url"},
 		EventException{}: {"id", "type", "decision", "url"},
+		EventApproval{}:  {"id", "target", "environment", "version", "decision", "url"},
 		EventActor{}:     {"display_name"},
 		SlackMessage{}:   {"text", "unfurl_links", "unfurl_media"},
 	} {
@@ -60,7 +63,8 @@ func TestEventIsAnAllowList(t *testing.T) {
 	}
 	// Facts carries no field a payload mustn't have.
 	for _, typ := range []reflect.Type{reflect.TypeFor[notify.Facts](), reflect.TypeFor[notify.IssueFacts](),
-		reflect.TypeFor[notify.ScanFacts](), reflect.TypeFor[notify.ProjectFacts](), reflect.TypeFor[notify.ExceptionFacts]()} {
+		reflect.TypeFor[notify.ScanFacts](), reflect.TypeFor[notify.ProjectFacts](), reflect.TypeFor[notify.ExceptionFacts](),
+		reflect.TypeFor[notify.ApprovalFacts]()} {
 		for i := range typ.NumField() {
 			n := strings.ToLower(typ.Field(i).Name)
 			for _, bad := range []string{"snippet", "description", "file", "path", "comment", "email", "secret", "reason", "body"} {
@@ -93,6 +97,10 @@ func TestGenericBody(t *testing.T) {
 	if e := got["exception"].(map[string]any); e["decision"] != "approve" || e["type"] != "false_positive" {
 		t.Fatal(e)
 	}
+	if a := got["dast_approval"].(map[string]any); a["decision"] != "revoke" || a["version"] != 4.0 || a["environment"] != "production" ||
+		a["url"] != "https://warden.example/orgs/"+f.OrgID.String()+"/dynamic-scans" {
+		t.Fatal(a)
+	}
 	if got["actor"].(map[string]any)["display_name"] != "Mallory "+hostile {
 		t.Fatal(got["actor"])
 	}
@@ -101,7 +109,7 @@ func TestGenericBody(t *testing.T) {
 	raw, _ = Body(KindGeneric, NewEvent(id, notify.WebhookTest, TestFacts(f.OrgID, "Acme", f.At), ""))
 	got = nil
 	_ = json.Unmarshal(raw, &got)
-	for _, k := range []string{"project", "scan", "issue", "exception", "actor"} {
+	for _, k := range []string{"project", "scan", "issue", "exception", "actor", "dast_approval"} {
 		if v, ok := got[k]; !ok || v != nil {
 			t.Fatalf("%s: %v", k, got)
 		}
@@ -109,10 +117,10 @@ func TestGenericBody(t *testing.T) {
 	if got["org"].(map[string]any)["name"] != "Acme" {
 		t.Fatal(got)
 	}
-	// A pending exception has a null decision.
-	f.Exception.Decision = ""
+	// A pending exception or approval has a null decision.
+	f.Exception.Decision, f.Approval.Decision = "", ""
 	raw, _ = Body(KindGeneric, NewEvent(id, notify.ExceptionRequested, f, "https://w"))
-	if !strings.Contains(string(raw), `"decision":null`) {
+	if strings.Count(string(raw), `"decision":null`) != 2 {
 		t.Fatal(string(raw))
 	}
 }
@@ -160,6 +168,18 @@ func TestSlackEscapesHostileText(t *testing.T) {
 	}
 	text := slackMessage(NewEvent(uuid.New(), notify.ScanFinished, f, "https://w")).Text
 	if !strings.Contains(text, "3 new · 2 reopened · 1 fixed · 9 found") || !strings.Contains(text, "<https://w/orgs/") {
+		t.Fatal(text)
+	}
+	f.Actor, f.Approval.Target = "Lead", "shop"
+	for decision, want := range map[string]string{"approve": "approved", "reject": "rejected", "revoke": "revoked"} {
+		f.Approval.Decision = decision
+		text = slackMessage(NewEvent(uuid.New(), notify.DASTApprovalDecided, f, "https://w")).Text
+		if !strings.Contains(text, "Approval for dynamic scans of WEB (shop) "+want+" by Lead") || !strings.Contains(text, "production · version 4") {
+			t.Fatal(text)
+		}
+	}
+	if text = slackMessage(NewEvent(uuid.New(), notify.DASTApprovalRequested, f, "https://w")).Text; !strings.Contains(text, "Approval requested for dynamic scans of WEB (shop)") ||
+		!strings.Contains(text, "/dynamic-scans|Open in Warden>") {
 		t.Fatal(text)
 	}
 }

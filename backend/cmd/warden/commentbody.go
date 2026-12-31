@@ -123,6 +123,9 @@ func (o *options) commentTarget() string {
 	switch {
 	case o.history:
 		return "(history)"
+	case o.dastTarget != "":
+		// A pipeline may run two profiles on one target: each says its own.
+		return "(dast) " + o.dastTarget + " " + o.dastProfile
 	case o.importFile != "":
 		return importTarget(o.importTool, o.importCategory)
 	}
@@ -144,6 +147,10 @@ func commentMarker(project uuid.UUID, target string) string {
 func webLink(server, path string) string {
 	u := strings.TrimRight(server, "/") + path
 	return strings.NewReplacer("(", "%28", ")", "%29", "<", "%3C", ">", "%3E", " ", "%20").Replace(u)
+}
+
+func (c client) scanLink(id uuid.UUID) string {
+	return webLink(c.o.server.String(), "/orgs/"+c.o.org.String()+"/projects/"+c.o.project.String()+"/scans?scan="+id.String())
 }
 
 // commentBody renders the summary for one gate.
@@ -177,6 +184,11 @@ func (c client) commentBody(g gate, scanID string) string {
 		nBlocking = max(nBlocking, len(g.Blocking))
 	}
 	switch {
+	case g.Problem != nil && g.Finished:
+		fmt.Fprintf(&head, "### Warden: failed\n\nThe scan can't pass: %s.\n\n", mdText(explain(gateProblems, *g.Problem), 100))
+		if len(g.Blocking) > 0 {
+			fmt.Fprintf(&head, "%d blocking issue(s) %s.\n\n", nBlocking, which)
+		}
 	case g.Pass:
 		fmt.Fprintf(&head, "### Warden: passed\n\nNo active issues %s.\n\n", which)
 	case !g.Finished:
@@ -186,6 +198,9 @@ func (c client) commentBody(g gate, scanID string) string {
 	default:
 		fmt.Fprintf(&head, "### Warden: failed\n\n%d blocking issue(s) %s.\n\n", nBlocking, which)
 	}
+	if o.dastTarget != "" {
+		head.WriteString(dastComment(o, g.dast))
+	}
 	head.WriteString(counts + "\n")
 	if g.FailOnKEV {
 		fmt.Fprintf(&head, "\nKnown exploited (CISA KEV): %d.\n", g.KEV)
@@ -194,7 +209,7 @@ func (c client) commentBody(g gate, scanID string) string {
 	var foot strings.Builder
 	foot.WriteString("\n")
 	if id, err := uuid.Parse(scanID); err == nil {
-		fmt.Fprintf(&foot, "[Scan in Warden](<%s>)\n", webLink(server, "/orgs/"+org+"/projects/"+o.project.String()+"/scans?scan="+id.String()))
+		fmt.Fprintf(&foot, "[Scan in Warden](<%s>)\n", c.scanLink(id))
 	}
 
 	isNew := map[string]bool{}
@@ -243,6 +258,8 @@ func (c client) commentRow(i issue, isNew bool, server, org string) string {
 	}
 	loc := "-"
 	switch {
+	case i.endpoint() != "":
+		loc = mdCode(i.endpoint(), maxLocation)
 	case i.FilePath != nil && *i.FilePath != "":
 		l := *i.FilePath
 		if i.StartLine != nil && *i.StartLine > 0 {

@@ -515,6 +515,9 @@ function CheckStatus({ check, body, problems }: { check: ReturnType<typeof useRu
  *  gutter, and the problems are listed under it (each one moves the caret to its line). */
 export function RuleBodyField({
   tool,
+  label,
+  hint,
+  problemsLabel = "Problems in the rule",
   value,
   onChange,
   problems,
@@ -522,7 +525,11 @@ export function RuleBodyField({
   textareaRef,
   disabled,
 }: {
-  tool: ScanRuleTool;
+  tool?: ScanRuleTool;
+  /** v0.9: the scenario editor is the same field with other words. */
+  label?: string;
+  hint?: ReactNode;
+  problemsLabel?: string;
   value: string;
   onChange: (v: string) => void;
   problems: RuleProblem[];
@@ -550,7 +557,7 @@ export function RuleBodyField({
 
   return (
     <div className="field">
-      <label htmlFor={id}>{`Rule (${tool === "opengrep" ? "YAML" : "TOML"})`}</label>
+      <label htmlFor={id}>{label ?? `Rule (${tool === "opengrep" ? "YAML" : "TOML"})`}</label>
       <div className={invalid ? "rule-editor invalid" : "rule-editor"}>
         <div className="rule-gutter" ref={gutterRef} aria-hidden="true">
           {Array.from({ length: lines }, (_, i) => (
@@ -580,13 +587,18 @@ export function RuleBodyField({
         />
       </div>
       <span id={`${id}-h`} className="hint">
-        {tool === "opengrep"
-          ? "One Opengrep rule: rules: with a single entry. Its id is the rule's key."
-          : "One Gitleaks rule: a single [[rules]] table. Its id is the rule's key."}{" "}
-        No allowlists, ignores or path exclusions. {kib(bytes)} of 64 KiB.
+        {hint ?? (
+          <>
+            {tool === "opengrep"
+              ? "One Opengrep rule: rules: with a single entry. Its id is the rule's key."
+              : "One Gitleaks rule: a single [[rules]] table. Its id is the rule's key."}{" "}
+            No allowlists, ignores or path exclusions.
+          </>
+        )}{" "}
+        {kib(bytes)} of 64 KiB.
       </span>
       {problems.length > 0 && (
-        <ul id={`${id}-p`} className="rule-problems" aria-label="Problems in the rule">
+        <ul id={`${id}-p`} className="rule-problems" aria-label={problemsLabel}>
           {[...index.byLine.entries()]
             .sort((a, b) => a[0] - b[0])
             .flatMap(([line, ps]) =>
@@ -1011,20 +1023,26 @@ function VersionDiff({ from, to }: { from: ScanRuleVersion; to: ScanRuleVersion 
         {other.length > 0 && from.version !== to.version && <span className="muted">{` Also: ${other.join(" · ")}.`}</span>}
       </p>
       {stats.added + stats.removed > 0 && (
-        <pre className="code rule-diff" aria-label={`Changes from version ${from.version} to version ${to.version}`} tabIndex={0}>
-          {diff.map((l, i) => (
-            <span key={i} className={`line diff-${l.type}`}>
-              <span className="ln">{l.oldLine ?? ""}</span>
-              <span className="ln">{l.newLine ?? ""}</span>
-              <span className="diff-sign" aria-hidden="true">
-                {l.type === "add" ? "+" : l.type === "del" ? "−" : " "}
-              </span>
-              {l.type !== "same" && <span className="visually-hidden">{l.type === "add" ? "Added: " : "Removed: "}</span>}
-              <span className="txt">{l.text}</span>
-            </span>
-          ))}
-        </pre>
+        <DiffView diff={diff} label={`Changes from version ${from.version} to version ${to.version}`} />
       )}
     </div>
+  );
+}
+
+export function DiffView({ diff, label }: { diff: ReturnType<typeof lineDiff>; label: string }) {
+  return (
+    <pre className="code rule-diff" aria-label={label} tabIndex={0}>
+      {diff.map((l, i) => (
+        <span key={i} className={`line diff-${l.type}`}>
+          <span className="ln">{l.oldLine ?? ""}</span>
+          <span className="ln">{l.newLine ?? ""}</span>
+          <span className="diff-sign" aria-hidden="true">
+            {l.type === "add" ? "+" : l.type === "del" ? "−" : " "}
+          </span>
+          {l.type !== "same" && <span className="visually-hidden">{l.type === "add" ? "Added: " : "Removed: "}</span>}
+          <span className="txt">{l.text}</span>
+        </span>
+      ))}
+    </pre>
   );
 }

@@ -124,6 +124,13 @@ func (c *Config) sandboxProblems() []string {
 			out = append(out, "scan.images."+t+" must be a registry image pinned by digest for the kubernetes backend (a local image ID can't be pulled by a kubelet)")
 		}
 	}
+	if c.DAST.Enabled {
+		for _, t := range DASTImages {
+			if ref := c.DAST.Images[t]; ref != "" && !registryPinned.MatchString(ref) {
+				out = append(out, "dast.images."+t+" must be a registry image pinned by digest for the kubernetes backend (a local image ID can't be pulled by a kubelet)")
+			}
+		}
+	}
 	return out
 }
 
@@ -168,6 +175,18 @@ func (c *Config) MissingImages() []string {
 	var out []string
 	for _, t := range Scanners {
 		if c.Scan.Images[t] == "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// MissingDASTImages lists the images of dynamic scans that are not set, none
+// while dast.enabled is off. Like MissingImages, only the worker asks.
+func (c *Config) MissingDASTImages() []string {
+	var out []string
+	for _, t := range DASTImages {
+		if c.DAST.Enabled && c.DAST.Images[t] == "" {
 			out = append(out, t)
 		}
 	}

@@ -135,7 +135,10 @@ func Doc(doc map[string]any, key []byte) (map[string]any, error) {
 			dropCommitDetails(m)
 			secret := firstSnippet(m)
 			keys[[2]int{i, j}] = contentKey(key, secret)
-			if secret == "" {
+			// Mask characters only: there is nothing to hide, and every mask
+			// would hold the "secret" again, so that masking never ends or
+			// ends before what else a string holds was decoded.
+			if strings.Trim(secret, "*") == "" {
 				continue
 			}
 			// An org rule chooses its own secretGroup, so rules shifted by a

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -67,6 +68,12 @@ func (DockerSandbox) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.R
 	return sandbox.Run(ctx, spec, c)
 }
 func (DockerSandbox) Kill(scanID, tool string) { sandbox.Kill(scanID, tool) }
+func (DockerSandbox) StartEgress(ctx context.Context, spec sandbox.EgressSpec) (sandbox.EgressProc, error) {
+	return sandbox.StartEgress(ctx, spec)
+}
+func (DockerSandbox) Reserved(ctx context.Context, network string) ([]netip.Addr, error) {
+	return sandbox.Reserved(ctx, network)
+}
 
 type Settings struct {
 	ScratchDir  string // absolute; per-scan directories are created under it
@@ -97,6 +104,8 @@ type Settings struct {
 	Registry RegistrySettings
 	// NotifyRetention: how long in-app notifications are kept (prune_notifications).
 	NotifyRetention notify.Retention
+	// DASTSandbox is what the preflight checks for dynamic scans (preflight_dast.go).
+	DASTSandbox DASTSandbox
 }
 
 // Env is everything the jobs need; tests substitute fakes.
@@ -110,8 +119,11 @@ type Env struct {
 	// Mailer sends notification email; nil disables email.
 	Mailer notify.Sender
 	Settings
-	Now func() time.Time
-	Log *slog.Logger
+	// DAST runs dynamic scans (dast.go).
+	DAST     DASTSettings
+	dastStop stopSignal
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 const (
@@ -145,7 +157,7 @@ func NewEnv(cfg *config.Config, pool *pgxpool.Pool, store Store, log *slog.Logge
 	var sb Sandbox = DockerSandbox{}
 	var kb *kube.Backend
 	if s.SandboxBackend == "kubernetes" {
-		if kb, err = newKube(s, log); err != nil {
+		if kb, err = newKube(cfg, log); err != nil {
 			return nil, err
 		}
 		sb = kb
@@ -185,8 +197,13 @@ func NewEnv(cfg *config.Config, pool *pgxpool.Pool, store Store, log *slog.Logge
 	}
 	hooks := WebhookSettings{Keys: keys, FailureLimit: cfg.Webhook.FailureLimit,
 		Client: webhook.NewClient(webhook.Policy{AllowHosts: cfg.Webhook.AllowHosts}, webhook.ClientOptions{})}
+	dyn, err := newDASTSettings(cfg, keys, sb, log)
+	if err != nil {
+		return nil, err
+	}
 	return &Env{
-		Tx: PoolTx(pool), Store: store, Sandbox: sb, Kube: kb, Mailer: mailer, Now: time.Now, Log: log,
+		DAST: dyn,
+		Tx:   PoolTx(pool), Store: store, Sandbox: sb, Kube: kb, Mailer: mailer, Now: time.Now, Log: log,
 		Settings: Settings{
 			ScratchDir: scratch, MirrorDir: mirror, Runtime: s.SandboxRuntime, Images: s.Images,
 			HMACMaster: master, GuardRatio: s.AutocloseGuardRatio, ScanTimeout: s.Timeout,
@@ -195,6 +212,7 @@ func NewEnv(cfg *config.Config, pool *pgxpool.Pool, store Store, log *slog.Logge
 			Webhooks:        hooks,
 			Registry:        pulls,
 			NotifyRetention: notify.Retention{Read: cfg.Notify.ReadRetention, Unread: cfg.Notify.UnreadRetention},
+			DASTSandbox:     dastSandbox(cfg),
 		},
 	}, nil
 }
@@ -204,8 +222,12 @@ func NewEnv(cfg *config.Config, pool *pgxpool.Pool, store Store, log *slog.Logge
 // kind accepts, plus the HMAC key and a rules file; the entry bound can't
 // refuse a tree zipcheck accepted (each file brings at most one directory
 // per level of its path).
-func newKube(s config.ScanSection, log *slog.Logger) (*kube.Backend, error) {
-	k := s.Kube
+func newKube(cfg *config.Config, log *slog.Logger) (*kube.Backend, error) {
+	s, k := cfg.Scan, cfg.Scan.Kube
+	dastNamespace := ""
+	if dastSandbox(cfg).Enabled {
+		dastNamespace = cfg.DAST.KubeNamespace
+	}
 	// A pulled image's tarball is at most PullMaxMB plus registry.TarOverhead
 	// (well under the 2 MiB of slack). An import's screening file is at most
 	// the imported file's size: each string in it is a JSON string of the
@@ -215,6 +237,7 @@ func newKube(s config.ScanSection, log *slog.Logger) (*kube.Backend, error) {
 		Namespace: k.Namespace, RuntimeClass: k.RuntimeClass, MirrorPVC: k.MirrorPVC, IOImage: k.IOImage,
 		MaxInputBytes:   int64(maxMB)<<20 + 2<<20,
 		MaxInputEntries: s.UnzipMaxFiles*(archpath.MaxPathDepth+1) + 16,
+		DASTNamespace:   dastNamespace,
 	}, k.Kubeconfig, log)
 	if err != nil {
 		return nil, fmt.Errorf("scan.kube: %w", err)

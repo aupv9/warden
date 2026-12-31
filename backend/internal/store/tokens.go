@@ -78,20 +78,29 @@ func (r *Repo) RevokeToken(ctx context.Context, tokenID uuid.UUID, at time.Time)
 
 const seenInScan = ` JOIN occurrence o ON o.issue_id = i.id AND o.scan_id = `
 
-func (r *Repo) ScanIssueCounts(ctx context.Context, scanID uuid.UUID) (service.SeverityCounts, int, error) {
-	var c service.SeverityCounts
-	rows, _ := r.tx.Query(ctx, `SELECT i.severity::text, count(*), count(*) FILTER (WHERE `+kevExists+`)
-		FROM issue i`+seenInScan+`$1 WHERE i.status IN `+activeStatuses+` GROUP BY 1`, scanID)
+// canBlock: a dynamic scan's low-confidence findings never fail a gate. Other
+// issues have no confidence.
+const canBlock = `i.confidence IS DISTINCT FROM 'low'`
+
+func (r *Repo) ScanIssueCounts(ctx context.Context, scanID uuid.UUID) (service.GateCounts, error) {
+	var c service.GateCounts
+	rows, _ := r.tx.Query(ctx, `SELECT i.severity::text, `+canBlock+`, count(*), count(*) FILTER (WHERE `+kevExists+`)
+		FROM issue i`+seenInScan+`$1 WHERE i.status IN `+activeStatuses+` GROUP BY 1, 2`, scanID)
 	var (
-		sev        string
-		n, k, kevs int
+		sev   string
+		block bool
+		n, k  int
 	)
-	_, err := pgx.ForEachRow(rows, []any{&sev, &n, &k}, func() error {
-		c.Add(sev, n)
-		kevs += k
+	_, err := pgx.ForEachRow(rows, []any{&sev, &block, &n, &k}, func() error {
+		c.All.Add(sev, n)
+		c.KEV += k
+		if block {
+			c.Blockable.Add(sev, n)
+			c.BlockableKEV += k
+		}
 		return nil
 	})
-	return c, kevs, err
+	return c, err
 }
 
 func (r *Repo) ScanIssues(ctx context.Context, scanID uuid.UUID, severities []string, kev bool, now time.Time, limit int) ([]service.IssueSummary, error) {
@@ -102,7 +111,7 @@ func (r *Repo) ScanIssues(ctx context.Context, scanID uuid.UUID, severities []st
 		match = `(` + match + ` OR vi.kev)`
 	}
 	q := `SELECT ` + cols + issueFrom + seenInScan + a.add(scanID) + `
-		WHERE i.status IN ` + activeStatuses + ` AND ` + match + `
+		WHERE i.status IN ` + activeStatuses + ` AND ` + canBlock + ` AND ` + match + `
 		ORDER BY i.severity ASC, i.number ASC LIMIT ` + a.add(limit)
 	rows, _ := r.tx.Query(ctx, q, a...)
 	return collect(rows, scanSummary)

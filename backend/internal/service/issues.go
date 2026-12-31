@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/ids"
@@ -43,8 +44,11 @@ type IssueFilter struct {
 	Target    string
 	// ExternalTool: imported issues of this tool (implies tool external).
 	ExternalTool string
-	Q            string
-	Sort         string
+	// DastTarget: issues of the dynamic scan target with this key (implies
+	// source dast).
+	DastTarget string
+	Q          string
+	Sort       string
 	PageParams
 }
 
@@ -97,8 +101,9 @@ func (s *Service) issueQuery(a *Actor, f IssueFilter) (IssueQuery, error) {
 		}
 	}
 	if f.Tool != "" {
-		// Issues may have tool external (imports); scans can't choose it.
-		if !slices.Contains(allTools, f.Tool) && f.Tool != ToolExternal {
+		// Issues may have tool external (imports) or a dynamic scan's tool;
+		// scans can't choose those.
+		if !slices.Contains(allTools, f.Tool) && f.Tool != ToolExternal && !dast.IsTool(f.Tool) {
 			fe.add("tool", "unknown tool")
 		}
 		q.Tool = f.Tool
@@ -144,10 +149,20 @@ func (s *Service) issueQuery(a *Actor, f IssueFilter) (IssueQuery, error) {
 		}
 	}
 	switch f.Source {
-	case "", "code", "image", "history", "import":
+	case "", "code", "image", "history", "import", KindDast:
 		q.Source = f.Source
 	default:
-		fe.add("source", "must be code, image, history or import")
+		fe.add("source", "must be code, image, history, import or dast")
+	}
+	if f.DastTarget != "" {
+		switch {
+		case !dastTargetKey.MatchString(f.DastTarget):
+			fe.add("dast_target", "must be a target's key")
+		case q.Source != "" && q.Source != KindDast:
+			fe.add("dast_target", "is only for source dast")
+		default:
+			q.Source, q.DastTarget = KindDast, f.DastTarget
+		}
 	}
 	if f.Target != "" {
 		if len(f.Target) > maxTarget || !ImageTarget.MatchString(f.Target) {
@@ -342,7 +357,7 @@ func decorate(ctx context.Context, r Repo, a *Actor, role rbac.Role, iss *Issue)
 	if iss.CVE == nil {
 		iss.CVE = []string{}
 	}
-	return nil
+	return decorateDAST(ctx, r, a, role, iss)
 }
 
 func (s *Service) Issue(ctx context.Context, a *Actor, issueID uuid.UUID) (Issue, error) {

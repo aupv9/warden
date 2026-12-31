@@ -2,6 +2,7 @@ import { createContext, Suspense, useContext, useEffect, useId, useRef, useState
 import type { ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useParams } from "react-router";
 import { isMockMode } from "../api/client";
+import { useDastOrg } from "../api/hooks/dast";
 import { useOrgSummary } from "../api/hooks/orgs";
 import { useProjects } from "../api/hooks/projects";
 import type { Me, MeOrg } from "../api/types";
@@ -16,6 +17,7 @@ import {
   BellIcon,
   CheckIcon,
   CloseIcon,
+  DynamicIcon,
   ExceptionsIcon,
   IssuesIcon,
   IntegrationsIcon,
@@ -384,6 +386,10 @@ function OrgNav({ org }: { org: MeOrg }) {
   const projects = useProjects(org.id);
   const pending = summary.data?.exceptions_pending ?? 0;
   const open = summary.data?.open_issues;
+  // v0.9: only who can approve is told how many wait (another page may have cached the number).
+  const approver = can("approve_dast", org.role);
+  const dast = useDastOrg(org.id, approver);
+  const toApprove = approver ? (dast.data?.pending_approvals ?? 0) : 0;
   const base = `/orgs/${org.id}`;
   const list = projects.data ?? [];
   return (
@@ -411,6 +417,11 @@ function OrgNav({ org }: { org: MeOrg }) {
         <ExceptionsIcon />
         <span className="grow">Exceptions</span>
         {pending > 0 && <Count label="to review">{pending}</Count>}
+      </NavLink>
+      <NavLink to={`${base}/dynamic-scans`}>
+        <DynamicIcon />
+        <span className="grow">Dynamic scans</span>
+        {toApprove > 0 && <Count label="to approve">{toApprove}</Count>}
       </NavLink>
 
       {list.length > 0 && (

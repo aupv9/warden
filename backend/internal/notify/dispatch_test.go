@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,13 +59,16 @@ type world struct {
 	claim  [][]any
 	db     *dbtest.DB
 	mailer *fakeMailer
-	d      *Dispatcher
+	// scanTarget is the finished scan's target.
+	scanTarget string
+	approvals  map[uuid.UUID][]any // approval facts row
+	d          *Dispatcher
 }
 
 func payload(p Payload) []byte { b, _ := json.Marshal(p); return b }
 
 func newWorld(t *testing.T, extra ...dbtest.Step) *world {
-	w := &world{t: t, users: map[uuid.UUID]user{}, issues: map[uuid.UUID][]any{}, prefs: map[string]bool{},
+	w := &world{t: t, users: map[uuid.UUID]user{}, issues: map[uuid.UUID][]any{}, prefs: map[string]bool{}, approvals: map[uuid.UUID][]any{},
 		mailer: &fakeMailer{fail: map[string]error{}}}
 	steps := []dbtest.Step{
 		{Prefix: "SELECT id, type, payload FROM outbox_event", Do: func([]any) dbtest.Step { return dbtest.Step{Rows: w.events} }},
@@ -95,7 +99,13 @@ func newWorld(t *testing.T, extra ...dbtest.Step) *world {
 			return w.userRows(func(u user) bool { return u.role == "security_lead" })
 		}},
 		{Prefix: "SELECT s.created_by", Do: func([]any) dbtest.Step {
-			return dbtest.Step{Rows: [][]any{{w.uid("dev"), "completed", projID, "WEB"}}}
+			return dbtest.Step{Rows: [][]any{{w.uid("dev"), "completed", projID, "WEB", w.scanTarget}}}
+		}},
+		{Prefix: "SELECT t.key, t.environment, v.version", Do: func(args []any) dbtest.Step {
+			if r, ok := w.approvals[args[0].(uuid.UUID)]; ok {
+				return dbtest.Step{Rows: [][]any{r}}
+			}
+			return dbtest.Step{}
 		}},
 		{Prefix: "SELECT u.email::text, u.is_active", Do: func(args []any) dbtest.Step {
 			u, ok := w.users[args[1].(uuid.UUID)]
@@ -316,6 +326,75 @@ func TestDispatchPropagatesDatabaseErrors(t *testing.T) {
 		w.event(2, ScanFinished, Payload{ScanID: &iss})
 		if err := w.d.DispatchOrg(context.Background(), orgID); !errors.Is(err, errDB) {
 			t.Errorf("%s: %v", prefix, err)
+		}
+	}
+}
+
+// A dynamic scan's title names its target. The prefix is dast.TargetPrefix,
+// which this package can't import.
+func TestDispatchDynamicScan(t *testing.T) {
+	w := newWorld(t)
+	w.addUser("dev", "developer", true, true)
+	w.scanTarget = "(dast) shop"
+	w.event(1, ScanFinished, Payload{ScanID: ID(uuid.New())})
+	if err := w.d.DispatchOrg(context.Background(), orgID); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.inserted(); len(n) != 1 || n[0][2] != "Dynamic scan of WEB target shop finished: completed" {
+		t.Fatal(n)
+	}
+}
+
+// A target's approval goes to who can decide it, then to who asked.
+func TestDispatchDASTApprovals(t *testing.T) {
+	w := newWorld(t)
+	owner := w.addUser("owner", "owner", true, true)
+	lead, lead2 := w.addUser("lead", "security_lead", true, false), w.addUser("lead2", "security_lead", true, false)
+	w.addUser("gone", "security_lead", false, false) // deactivated
+	w.addUser("dev", "developer", true, true)
+	left := w.addUser("left", "developer", true, false) // no longer in the project
+	w.prefs[lead2.String()+"|"+DASTApprovalRequested] = false
+	id, missing := uuid.New(), uuid.New()
+	w.approvals[id] = []any{"shop", "production", 3, projID, "WEB", "Web"}
+	w.event(1, DASTApprovalRequested, Payload{ApprovalID: &id, ActorID: &owner})
+	w.event(2, DASTApprovalRequested, Payload{ApprovalID: &id, ActorID: &lead}) // → the other lead
+	w.event(3, DASTApprovalDecided, Payload{ApprovalID: &id, UserID: &owner, ActorID: &lead, Decision: "approve"})
+	w.event(4, DASTApprovalDecided, Payload{ApprovalID: &id, UserID: &owner, ActorID: &lead, Decision: "revoke"})
+	w.event(5, DASTApprovalDecided, Payload{ApprovalID: &id, UserID: &owner, ActorID: &owner, Decision: "revoke"}) // one's own: nobody
+	w.event(6, DASTApprovalDecided, Payload{ApprovalID: &id, UserID: &left, ActorID: &lead, Decision: "reject"})
+	w.event(7, DASTApprovalRequested, Payload{ApprovalID: &missing})
+	w.event(8, DASTApprovalRequested, Payload{})
+	if err := w.d.DispatchOrg(context.Background(), orgID); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range w.inserted() {
+		got = append(got, w.users[n[0].(uuid.UUID)].email+" "+n[2].(string)+" "+n[3].(string))
+	}
+	want := []string{
+		"lead2@example.com Approval requested for dynamic scans of WEB target shop none",
+		"lead2@example.com Approval requested for dynamic scans of WEB target shop none",
+		"lead@example.com Approval requested for dynamic scans of WEB target shop pending",
+		"owner@example.com Dynamic scans of WEB target shop: approval approved pending",
+		"owner@example.com Dynamic scans of WEB target shop: approval revoked pending",
+	}
+	if slices.Sort(got); !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
+	}
+	var c Content
+	if err := json.Unmarshal(w.db.Calls("INSERT INTO notification")[0].Args[8].([]byte), &c); err != nil || c.Target != "shop" ||
+		c.TargetInfo != "production, version 3" || c.Link != "/orgs/"+orgID.String()+"/dynamic-scans" || c.ActorName != "owner" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if n := len(w.db.Calls("UPDATE outbox_event SET dispatched_at")); n != 8 {
+		t.Fatalf("dispatched %d of 8", n)
+	}
+	// What was written for people stays in Warden.
+	for _, col := range []string{"reason", "note", "base_url", "config"} {
+		for _, call := range w.db.Calls("SELECT t.key, t.environment, v.version") {
+			if strings.Contains(call.SQL, col) {
+				t.Fatalf("approval facts select %s", col)
+			}
 		}
 	}
 }

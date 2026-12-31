@@ -4,4 +4,5 @@
 !scripts/sync-mirror.sh
 !scanners/images.lock.json
 !scanners/gitleaks/gitleaks.toml
+!scanners/nuclei
 !rules/opengrep

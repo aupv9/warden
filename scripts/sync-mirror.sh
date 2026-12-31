@@ -26,8 +26,10 @@ EPSS_URL="${WARDEN_EPSS_URL:-https://epss.empiricalsecurity.com/epss_scores-curr
 OSV_URL="${WARDEN_OSV_URL:-https://osv-vulnerabilities.storage.googleapis.com}"
 OSV_ECOSYSTEMS="${WARDEN_OSV_ECOSYSTEMS:-npm PyPI Go Maven crates.io RubyGems NuGet Packagist}"
 
-mkdir -p "$MIRROR"/{trivy,opengrep,gitleaks,checkov,intel,intel/osv}
+mkdir -p "$MIRROR"/{trivy,opengrep,gitleaks,checkov,nuclei,intel,intel/osv}
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+sha256_check() { if command -v sha256sum >/dev/null; then sha256sum -c "$1"; else shasum -a 256 -c "$1"; fi; }
 
 if [ -z "$ONLY" ]; then
 RULES_REPO="$(lock opengrep.rules.repo)"
@@ -57,6 +59,24 @@ cp "$ROOT"/rules/opengrep/*.yml "$MIRROR/opengrep/rules/"
 
 echo "==> gitleaks config"
 cp "$ROOT/scanners/gitleaks/gitleaks.toml" "$MIRROR/gitleaks/gitleaks.toml"
+
+# Only the templates on the two lists, each with its checksum (made and
+# explained by backend/internal/dast/nuclei/selecttemplates). A template's name
+# is its id, so they fit in one directory each.
+TEMPLATES_REPO="$(lock nuclei.templates.repo)"
+TEMPLATES_COMMIT="$(lock nuclei.templates.commit)"
+echo "==> nuclei-templates @ ${TEMPLATES_COMMIT:0:12}"
+mkdir "$tmp/nuclei"
+curl -fsSL "${TEMPLATES_REPO}/archive/${TEMPLATES_COMMIT}.tar.gz" | tar -xz -C "$tmp/nuclei" --strip-components=1
+for list in passive active; do
+  (cd "$tmp/nuclei" && sha256_check "$ROOT/scanners/nuclei/$list.sha256" >"$tmp/check") || {
+    grep -v ': OK$' "$tmp/check" | head -5 >&2 || true
+    echo "ERROR: nuclei-templates don't match scanners/nuclei/$list.sha256" >&2; exit 1; }
+  rm -rf "$MIRROR/nuclei/$list.new" && mkdir "$MIRROR/nuclei/$list.new"
+  (cd "$tmp/nuclei" && cut -c67- "$ROOT/scanners/nuclei/$list.sha256" | tr '\n' '\0' | xargs -0 sh -c 'd="$1"; shift; cp "$@" "$d"' _ "$MIRROR/nuclei/$list.new")
+  chmod -R a+rX "$MIRROR/nuclei/$list.new"
+  rm -rf "${MIRROR:?}/nuclei/$list" && mv "$MIRROR/nuclei/$list.new" "$MIRROR/nuclei/$list"
+done
 fi
 
 # Exploit intelligence, loaded by the worker's load_vuln_intel job. Each feed is
@@ -67,7 +87,6 @@ fi
 echo "==> CISA KEV + FIRST EPSS + OSV malicious packages"
 INTEL="$MIRROR/intel"
 [ -f "$INTEL/sources.json" ] || echo '[]' > "$INTEL/sources.json"
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 kev_ok() { jq -e '(.vulnerabilities | type == "array" and length > 0) and (.dateReleased | type == "string")' "$1" >/dev/null; }
 epss_ok() { gzip -t "$1" && [ "$(gzip -dc "$1" | sed -n '2{p;q;}')" = "cve,epss,percentile" ]; }
 # A zip starts with a local file header (PK\3\4); the worker reads the archive

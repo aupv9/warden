@@ -1,10 +1,12 @@
 // Package worker defines the background jobs (River, Postgres-backed). Scans run
-// on the "scan" queue; notifications and sweeps on "default".
+// on the "scan" queue, dynamic scans on "dast"; notifications and sweeps on
+// "default".
 package worker
 
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -102,6 +104,12 @@ func (m HourlyAt) Next(now time.Time) time.Time {
 type Options struct {
 	ScanTimeout time.Duration
 	ScanSlots   int
+	// DASTSlots dynamic scans run at once on queue dast; 0: none.
+	DASTSlots int
+	// DASTMaxMinutes is dast.max_minutes, which sizes run_dast's timeout.
+	DASTMaxMinutes int
+	// Queues this worker takes jobs from (worker.queues); empty: all.
+	Queues []string
 	// Env runs the jobs. Without it (queue plumbing tests) every job is
 	// cancelled and no periodic job is scheduled.
 	Env *Env
@@ -137,10 +145,23 @@ func Config(opts Options) (*river.Config, error) {
 	river.AddWorker(workers, PruneNotificationsWorker{Env: opts.Env})
 	river.AddWorker(workers, TestRulesWorker{Env: opts.Env})
 	river.AddWorker(workers, PruneRuleTestsWorker{Env: opts.Env})
+	// Every worker knows every kind, whatever its queues: River's leader, any
+	// one of them, discards stuck jobs of a kind it doesn't know, and asks a
+	// kind's worker for its timeout before it calls a job stuck. A dynamic
+	// scan taken for stuck is discarded, never run again (MaxAttempts 1); the
+	// stale sweep settles its row.
+	river.AddWorker(workers, &DASTWorker{Env: opts.Env, MaxRuntime: DASTTimeout(max(opts.DASTMaxMinutes, 1))})
+	river.AddWorker(workers, TestDASTCredentialWorker{Env: opts.Env})
+	river.AddWorker(workers, SweepDASTWorker{Env: opts.Env})
 	cfg.Workers = workers
-	cfg.Queues = map[string]river.QueueConfig{
-		QueueScan:          {MaxWorkers: opts.ScanSlots},
-		river.QueueDefault: {MaxWorkers: 10},
+	cfg.Queues = map[string]river.QueueConfig{}
+	for queue, slots := range map[string]int{QueueScan: opts.ScanSlots, QueueDAST: opts.DASTSlots, river.QueueDefault: 10} {
+		if slots > 0 && (len(opts.Queues) == 0 || slices.Contains(opts.Queues, queue)) {
+			cfg.Queues[queue] = river.QueueConfig{MaxWorkers: slots}
+		}
+	}
+	if len(cfg.Queues) == 0 {
+		return nil, errors.New("worker.queues leaves this worker without a queue (dast needs dast.enabled)")
 	}
 	// Must exceed the job's runtime, or a running scan would be "rescued" and run twice.
 	cfg.RescueStuckJobsAfter = opts.ScanTimeout + finalizeTimeout + 10*time.Minute
@@ -177,6 +198,9 @@ func Config(opts Options) (*river.Config, error) {
 		river.NewPeriodicJob(HourlyAt(55),
 			func() (river.JobArgs, *river.InsertOpts) { return PruneRuleTestsArgs{}, nil },
 			&river.PeriodicJobOpts{ID: "prune_rule_tests"}),
+		river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return SweepDASTArgs{}, nil },
+			&river.PeriodicJobOpts{ID: "sweep_dast", RunOnStart: true}),
 	}
 	return cfg, nil
 }

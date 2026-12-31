@@ -216,6 +216,37 @@ func TestLoadChecksOnlySecretsInProd(t *testing.T) {
 	}
 }
 
+func TestMissingDASTImages(t *testing.T) {
+	c := validProd()
+	if got := c.MissingDASTImages(); len(got) != 0 {
+		t.Fatal("asked for images while dynamic scans are off:", got)
+	}
+	c.DAST.Enabled = true
+	c.DAST.Images = map[string]string{"zap": "x@sha256:" + strings.Repeat("a", 64), "nuclei": ""}
+	if got := c.MissingDASTImages(); strings.Join(got, ",") != "egress,nuclei" {
+		t.Fatal(got)
+	}
+}
+
+// A kubelet can't pull a local image ID; docker can run one.
+func TestProdDASTImagesOnKubernetes(t *testing.T) {
+	local := map[string]string{"egress": "sha256:" + strings.Repeat("a", 64)}
+	c := validKubeProd()
+	c.DAST.Images = local
+	if err := c.checkProd(); err != nil {
+		t.Fatal("refused while dynamic scans are off:", err)
+	}
+	c.DAST.Enabled = true
+	if err := c.checkProd(); err == nil || !strings.Contains(err.Error(), "dast.images.egress") {
+		t.Fatal(err)
+	}
+	c = validProd()
+	c.DAST.Enabled, c.DAST.Images = true, local
+	if err := c.checkProd(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMissingImages(t *testing.T) {
 	c := validProd()
 	if got := c.MissingImages(); len(got) != 0 {
@@ -225,5 +256,19 @@ func TestMissingImages(t *testing.T) {
 	c.Scan.Images["trivy"] = ""
 	if got := c.MissingImages(); strings.Join(got, ",") != "trivy,checkov" {
 		t.Fatal(got)
+	}
+}
+
+// The production compose file sets the egress image to WARDEN_IMAGE whether or
+// not dynamic scans are on, and that may be a tag.
+func TestDASTImagePinningOnlyWhenEnabled(t *testing.T) {
+	c := validProd()
+	c.DAST.Images = map[string]string{"egress": "ghcr.io/aupv9/warden:v0.7.0"}
+	if err := c.checkDAST(); err != nil {
+		t.Fatalf("dynamic scans off: %v", err)
+	}
+	c.DAST.Enabled = true
+	if err := c.checkDAST(); err == nil || !strings.Contains(err.Error(), "pinned by digest") {
+		t.Fatalf("dynamic scans on: %v", err)
 	}
 }

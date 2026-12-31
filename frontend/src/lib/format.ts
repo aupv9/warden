@@ -27,6 +27,11 @@ export const TOOL_LABELS: Record<Tool, string> = {
   // v0.8: imported from another tool. Screens name that tool instead where they know it
   // (issueToolLabel, scanToolLabel in lib/imports.ts).
   external: "Imported",
+  // v0.9: dynamic scans.
+  zap: "ZAP",
+  nuclei: "Nuclei",
+  scenario: "Scenario",
+  tls: "TLS check",
 };
 
 export const TOOL_KIND: Record<Tool, string> = {
@@ -35,6 +40,10 @@ export const TOOL_KIND: Record<Tool, string> = {
   trivy: "dependencies",
   checkov: "IaC",
   external: "imported",
+  zap: "running app",
+  nuclei: "running app",
+  scenario: "business rules",
+  tls: "certificate",
 };
 
 export const SCAN_STATUS_LABELS: Record<ScanStatus, string> = {

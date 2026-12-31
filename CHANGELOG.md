@@ -6,6 +6,51 @@ All notable changes to Warden are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Dynamic scans (DAST)**, off by default (`WARDEN_DAST__ENABLED`): Warden sends requests to
+  running applications your projects register as targets, with ZAP 2.17.1, Nuclei v3.11.1 and its
+  own scenario runner. Profiles `passive`, `api` (OpenAPI, Swagger, GraphQL), `full` and `scenario`.
+  Active profiles need proof of control of the host and an approval, by a security lead who didn't ask
+  for it, of exactly the target's current version, a new secret of a credential included. See README "Dynamic scans (DAST)".
+- An egress proxy per dynamic scan (`warden-egress`) is all its scanners can reach. It holds every
+  request to the approved origin, paths, methods, addresses and limits, signs in, and keeps
+  credentials and sessions from the scanners. It ends by itself when its worker is gone.
+- Business scenarios: rules such as "a voucher works once" or "customers can't read each other's
+  orders" as YAML, with setup, assertions and teardown. Results are passed, violated or
+  inconclusive. Never on production targets.
+- Target credentials (login with TOTP, bearer, header, cookie, Basic, OAuth client credentials), sealed with
+  `secrets.key` and re-encrypted by `warden-admin secrets rotate`.
+- Schedules, "Retest" on dynamic issues, and strict auto-fix: only a complete, signed-in scan in which
+  the same rule ran and the same endpoint answered to the same parameter closes an issue.
+- `warden dast` for CI, and the API token scope `dast:run`. The gate of a dynamic scan has a `problem`
+  (`truncated`, `auth`, `coverage`, `inconclusive`, `tools`) and never passes with one.
+- Kill switch: pause an org's dynamic scans in the web UI, or `warden-admin dast pause --all | --org`.
+- Permissions `manage_dast_targets`, `approve_dast`, `run_dast`, `manage_dast_scenarios`;
+  notifications and webhook events `dast_approval.requested` and `dast_approval.decided` (webhook
+  bodies gain a nullable `dast_approval`); `warden_dast_*` metrics.
+- Issue filters `source=dast` and `dast_target`; the CSV export ends with the new columns
+  `http_method` and `http_path`.
+- Compose profile `dast` and the chart's `dast` values run dynamic scans on a worker of their own;
+  `WARDEN_WORKER__QUEUES` splits work between workers. The mirror also holds Nuclei's templates: run
+  it again before turning dynamic scans on.
+- CI job `dast` and `make dast-e2e`: dynamic scans on gVisor against a deliberately vulnerable app.
+
+### Changed
+
+- Go 1.27.5 (GO-2026-7052).
+- `golang.org/x/net` v0.64.0 and `github.com/klauspost/compress` v1.20.2 (GO-2026-7051, GO-2026-6865);
+  `react-router` 8.5.4 (CVE-2026-139995, CVE-2026-139996; both in server rendering, which Warden doesn't use).
+- **Security invariant.** "Scanners have no network" now reads: a scanner that reads an upload has
+  no network; a dynamic scanner never gets an upload or source code and reaches only its own scan's
+  egress proxy. Scans of uploads run as before.
+
+### Fixed
+
+- **Redaction.** A finding whose secret is only `*` characters (`****`, as an organization's own rule may match)
+  could keep another secret that the same text holds percent-encoded from being masked. One of one to
+  three `*` made the redactor run out of memory, which failed the scan.
+
 ## [0.7.0-alpha.1] - 2026-11-04
 
 ### Added

@@ -48,6 +48,13 @@ function githubInstallSteps(fetchAll: boolean): string[] {
   return [
     `      - uses: ${CHECKOUT}`,
     fetchAll ? "        with: { persist-credentials: false, fetch-depth: 0 } # the full history" : "        with: { persist-credentials: false }",
+    ...githubInstallCli(),
+  ];
+}
+
+/** The CLI alone, for jobs that need no source (lib/dastSnippets). */
+export function githubInstallCli(): string[] {
+  return [
     "      - name: Install the Warden CLI (checksum and provenance verified)",
     "        env:",
     "          GH_TOKEN: ${{ github.token }}",
@@ -148,7 +155,7 @@ export function githubActionsSnippet(p: SnippetParams): string {
   return lines.join("\n");
 }
 
-function gitlabInstall(): string[] {
+export function gitlabInstall(): string[] {
   return [
     "    - apk add --no-cache git curl",
     '    - git config --global --add safe.directory "$CI_PROJECT_DIR"',

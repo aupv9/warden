@@ -313,8 +313,9 @@ func (r *resolver) resolve(ctx context.Context, ev outboxRow) ([]note, error) {
 			return nil, err
 		}
 		var by uuid.UUID
-		err := r.db.QueryRow(ctx, `SELECT s.created_by, s.status::text, p.id, p.key FROM scan s JOIN project p ON p.id = s.project_id
-			WHERE s.id = $1`, *p.ScanID).Scan(&by, &c.Status, &project, &c.ProjectKey)
+		var target string
+		err := r.db.QueryRow(ctx, `SELECT s.created_by, s.status::text, p.id, p.key, s.target FROM scan s JOIN project p ON p.id = s.project_id
+			WHERE s.id = $1`, *p.ScanID).Scan(&by, &c.Status, &project, &c.ProjectKey, &target)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
@@ -323,6 +324,9 @@ func (r *resolver) resolve(ctx context.Context, ev outboxRow) ([]note, error) {
 		}
 		c.ProjectID = project.String()
 		c.Title = "Scan of " + c.ProjectKey + " finished: " + c.Status
+		if name, ok := DynamicTarget(target); ok {
+			c.Title = "Dynamic scan of " + c.ProjectKey + " target " + name + " finished: " + c.Status
+		}
 		c.Link = "/orgs/" + r.org.String() + "/projects/" + project.String() + "/scans"
 		users = []uuid.UUID{by}
 	case SLADueSoon, SLAOverdue:
@@ -348,6 +352,34 @@ func (r *resolver) resolve(ctx context.Context, ev outboxRow) ([]note, error) {
 			ORDER BY user_id`, r.org); err != nil {
 			return nil, err
 		}
+	case DASTApprovalRequested, DASTApprovalDecided:
+		if err := need(p.ApprovalID, "approval_id"); err != nil {
+			return nil, err
+		}
+		a, pr, err := approvalFacts(ctx, r.db, *p.ApprovalID, p.Decision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		project = pr.ID
+		c.ProjectID, c.ProjectKey, c.Target = pr.ID.String(), pr.Key, a.Target
+		c.TargetInfo = a.Environment + ", version " + strconv.Itoa(a.Version)
+		c.Link = ApprovalsPath(r.org)
+		if ev.Type == DASTApprovalDecided {
+			c.Decision = Decided(a.Decision)
+			c.Title = "Dynamic scans of " + pr.Key + " target " + a.Target + ": approval " + c.Decision
+			users = without(one(p.UserID), p.ActorID)
+			break
+		}
+		// Who holds approve_dast.
+		c.Title = "Approval requested for dynamic scans of " + pr.Key + " target " + a.Target
+		if users, err = r.userIDs(ctx, `SELECT user_id FROM org_member WHERE org_id = $1 AND role = 'security_lead'
+			ORDER BY user_id`, r.org); err != nil {
+			return nil, err
+		}
+		users = without(users, p.ActorID)
 	default:
 		return nil, &badEvent{fmt.Errorf("unknown type %q", ev.Type)}
 	}
