@@ -1707,6 +1707,9 @@ rules:
               - pattern: (Path $BASE).resolveSibling($P)
               - pattern: (Part $PART).write($P)
               - pattern: $REQUEST.getPart(...).write($P)
+          # Only the name's end is looked at, nothing is opened.
+          - pattern-not-inside: Paths.get(...).toString().endsWith(...)
+          - pattern-not-inside: Path.of(...).toString().endsWith(...)
           # Report where the path is built, not every later use of it.
           - pattern-not: new $STREAM(new File(...), ...)
           - pattern-not-inside: |

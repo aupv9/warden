@@ -94,21 +94,28 @@ reason. Each rule gets a `security-severity` from its impact, likelihood and con
 states one. Rule ids are upstream's paths (`java.lang.security.…`); Warden's start with `wdn.`.
 How much the rules find and what they flag wrongly is measured: [benchmarks/README.md](benchmarks/README.md).
 
-Warden's own rules (149, MIT) cover Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript, Ruby and
+Warden's own rules (175, MIT) cover Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript, Ruby and
 GitHub Actions workflows.
 They follow data from the web framework's request to SQL, commands, files, URLs, redirects, HTML,
 templates, deserializers, LDAP and XPath, also through functions of the same file, and find
-switched-off TLS checks, unverified JWTs, fast password hashes and predictable tokens. A check that a
-value passed is recognised by its name (`isAllowedHost`, not `isValidUrl`) and isn't read: one that is
-wrong hides a finding. Upstream rules that were mostly wrong on mature projects run with low
+switched-off TLS checks, unverified JWTs, fast password hashes and predictable tokens. Java and Python have the
+most: the requests of nearly 20 web frameworks each (servlets, Spring, JAX-RS, Struts, Vert.x, …; Flask, Django,
+FastAPI, aiohttp, Tornado, …), WebSocket messages and uploads. Checks that exist but don't hold are found for Java,
+and some for Python, at most Medium: a path compared before it is normalized or without a separator at the end,
+"../" removed once, a host compared without a boundary, half of an XML parser's protections. Any other check
+is recognised by its name (`isAllowedHost`, not `isValidUrl`) and isn't read: one that is
+wrong hides a finding. Not followed: data that crosses files, and in Python a value given by position to a method
+of the same class. Upstream rules that were mostly wrong on mature projects run with low
 confidence; `backend/internal/rulepack/precision_*.go` has the evidence. Expect to
 triage: on 16 mature open-source projects that the rules weren't tuned on, 5 of the 49 High findings in
 application code were right.
 
-Detection is also measured on real CVEs from other people's data sets. The Opengrep scan finds 16 of 113
-Java CVEs (CWE-Bench-Java) and 53 of 108 Python CVEs (PySASTBench), and only 12 and 15 of them at High or
-above, where the default gate stops. On the same Java set CodeQL is published with 27 of 120. Most misses are
-checks that are themselves wrong and data that crosses files, which Warden's analysis doesn't follow.
+Detection is also measured on real CVEs. The numbers to go by are those of CVEs that nobody has used to improve
+the rules, picked at random: the Opengrep scan finds 11 of 60 in Java and 10 of 60 in Python, about one in six, and
+only 5 and 3 of them at High or above, where the default gate stops. On other people's data sets, whose misses
+decided what was built, it finds 24 of 113 Java CVEs (CWE-Bench-Java; CodeQL is published with 27 of 120) and 59
+of 108 Python CVEs (PySASTBench). Most misses there are checks that are themselves wrong and data that crosses
+files, which Warden's analysis doesn't follow.
 
 **What a scan covered.** A source scan records the files it scanned, the languages with the number
 of SAST rules that ran for each, what was left out and why, and rules that didn't load, so that "no

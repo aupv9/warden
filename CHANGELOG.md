@@ -14,7 +14,7 @@ Compose and Helm mirror images must be rebuilt from this release.
 - SAST rules for every language Opengrep has security rules for: 24 instead of 8 rule directories
   (Java, C#, PHP, Ruby, Kotlin, Scala, Rust, Swift, C, … had none). `warden-rulepack` builds them,
   with Warden's own pack (`rules/pack`), into the mirror and writes `opengrep/manifest.json`.
-- 149 SAST rules of Warden's own for Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript, Ruby and
+- 175 SAST rules of Warden's own for Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript, Ruby and
   GitHub Actions (text that anybody can write, pasted into a workflow's script)
   (ids `wdn.<lang>.<rule>`). `make test-rules` runs each on vulnerable and safe code with the pinned
   Opengrep; CI runs it too.
@@ -45,6 +45,13 @@ Compose and Helm mirror images must be rebuilt from this release.
   `merged`.
 - `warden-bench` measures real vulnerabilities (`-mode cve`: CWE-Bench-Java and PySASTBench) and the
   precision of High findings in mature projects (`-mode realworld`). Both run nightly.
+- Java and Python taint rules know the requests of nearly 20 web frameworks each, more dangerous calls and more ways
+  that data moves inside a file. New: `wdn.java.jndi-injection` (High). Projects can get new High findings.
+- 19 Java and 2 Python rules for security checks that exist but can be got around, and 4 more Python rules
+  (`argument-injection`, `xxe`, `archive-entry-path`, `sql-value-in-quotes`), all at most Medium.
+- Detection benchmark: two more sets of real CVEs, 60 in Java and 60 in Python, picked at random from OSV by
+  rules that were committed first, and never used to improve the rules. `scripts/bench.sh cve` measures them;
+  `scripts/bench.sh fresh` builds the list again. `realworld -parallel N` scans several projects at a time.
 - CI and `selfscan` fail when an Opengrep rule doesn't load. `scripts/sync-mirror.sh rules` syncs only
   the Opengrep rules and the Gitleaks config.
 
@@ -57,6 +64,13 @@ Compose and Helm mirror images must be rebuilt from this release.
   date). Issues marked false positive or risk accepted stay as they are. An issue's severity can rise
   when a stricter rule joins it; it then counts in `blocking_new`. `stats.total` and an Opengrep run's
   `findings_count` count flaws, no longer every rule's match.
+- A dangerous call inside a call that cleans its result is no longer skipped by Warden's own rules, such as
+  `int(db.execute("..." + x))`, `parseInt(execSync(x))` or `open(path).read()`.
+- Java and Python: a check that doesn't hold no longer silences a path, redirect or request finding: `startsWith()`
+  before the path is normalized or for a fixed text like "/", "../" removed once, a pattern without an end.
+- The Opengrep scan of Java and Python takes longer: with one core, 191 s instead of 123 s on a project with 1,522
+  Java files, and about 12% more on a large Python project.
+- Nightly: real CVEs and the labelled projects run as two jobs, and the projects two at a time.
 - Upstream rules that were mostly wrong on mature projects run with low confidence, so at most Medium,
   and don't fail the default gate. The evidence for each is in `backend/internal/rulepack/precision_*.go`.
 - Opengrep scans in batches. A file it gets stuck on (a minified library, say) no longer costs the

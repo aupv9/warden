@@ -52,5 +52,9 @@ class PathSources {
     base.resolveSibling(new File(name).getName());
     // ok: path-traversal
     resourceLoader.getResource("classpath:logo.png");
+    // ok: path-traversal
+    if (!Paths.get(name).toString().endsWith(".zip")) throw new IllegalArgumentException();
+    // ruleid: path-traversal
+    Files.delete(Paths.get("/srv", name));
   }
 }
