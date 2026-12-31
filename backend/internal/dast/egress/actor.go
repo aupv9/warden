@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -35,6 +34,7 @@ const (
 	signInTries  = 3
 	maxRedirects = 3
 	maxTokenLen  = 8 << 10
+	maxSignIn    = 64 << 10 // bytes of tokens in the answers to one sign-in
 	userAgent    = "Warden-DAST"
 )
 
@@ -51,13 +51,15 @@ type actor struct {
 	state   dast.AuthState
 	told    bool // state went out as an event
 	sess    *session
+	prev    *session      // before sess: its last answers may still come
+	next    *session      // being signed in, or the last that failed to
 	gen     int           // counts sessions
 	busy    chan struct{} // closed when the sign-in under way ends; nil without one
 	checked time.Time     // when the last check that succeeded began
 	used    bool          // since then
 	// pending are endpoints that answered normally since then. Were they
 	// still signed in? The next check tells; until it does, they prove nothing.
-	pending  map[endpointKey]struct{}
+	pending  *pending
 	relogins int
 	refilled time.Time
 	totpUsed int64 // the last step a code was used of: servers take each once
@@ -68,6 +70,57 @@ type session struct {
 	jar   *jar
 	auth  *field    // a header to add
 	renew time.Time // zero: never
+	// tokens are secrets signing in gave, besides the jar's.
+	tokens []string
+}
+
+// keep takes in the tokens of an answer to the sign-in and returns those that
+// are too many: the others are held back from scanners as long as the session
+// is in use.
+func (s *session) keep(tokens []string) (over []string) {
+	size := 0
+	for _, t := range s.tokens {
+		size += len(t)
+	}
+	for _, t := range tokens {
+		if size += len(t); size > maxSignIn {
+			over = append(over, t)
+		} else {
+			s.tokens = append(s.tokens, t)
+		}
+	}
+	return over
+}
+
+func (s *session) secrets() []string {
+	if s == nil {
+		return nil
+	}
+	return slices.Concat(s.tokens, s.jar.secrets(), s.jar.old)
+}
+
+// learn tells the proxy what to take out of answers: the secrets of the
+// sessions in use, and seen, tokens that merely came by. Needs a.mu, so that
+// two calls can't overtake each other.
+func (a *actor) learn(seen []string) {
+	a.p.learn(a, slices.Concat(a.next.secrets(), a.sess.secrets(), a.prev.secrets()), seen)
+}
+
+// begin: s is about to be signed in. What it gets is secret from then on.
+func (a *actor) begin(s *session) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	over := a.next.secrets()
+	a.next = s
+	a.learn(over)
+}
+
+// install makes s the session in use. Needs a.mu.
+func (a *actor) install(s *session) {
+	over := a.prev.secrets()
+	a.prev, a.sess, a.next = a.sess, s, nil
+	a.gen++
+	a.learn(over)
 }
 
 // Why signing in failed (Event.Reason).
@@ -81,7 +134,7 @@ var (
 )
 
 func newActor(p *proxy, cfg dast.EgressActor) *actor {
-	return &actor{p: p, cfg: cfg, state: "", pending: map[endpointKey]struct{}{}, relogins: maxRelogins, refilled: time.Now()}
+	return &actor{p: p, cfg: cfg, state: "", pending: newPending(), relogins: maxRelogins, refilled: time.Now()}
 }
 
 // configured are the secrets of the credential itself.
@@ -155,18 +208,17 @@ func (a *actor) apply(ctx context.Context, r *request) (fs []field, gen int, ok 
 // header those the scanner may see. cleared: a session cookie was deleted;
 // changed: one got another value.
 func (a *actor) absorb(ans *answer, path string, gen int) (cleared, changed bool) {
+	seen := tokensIn(ans.body)
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	if gen != a.gen {
-		a.mu.Unlock()
 		ans.header.Del("Set-Cookie") // of a session that is over
-		return false, false
+	} else {
+		had := len(a.sess.jar.secrets())
+		changed = a.sess.absorb(ans, path, false)
+		cleared = len(a.sess.jar.secrets()) < had
 	}
-	had := len(a.sess.jar.secrets())
-	changed = a.sess.absorb(ans, path, false)
-	secrets := a.sess.jar.secrets()
-	cleared = len(secrets) < had
-	a.mu.Unlock()
-	a.p.learn(append(secrets, tokensIn(ans.body)...))
+	a.learn(seen)
 	return cleared, changed
 }
 
@@ -196,15 +248,16 @@ func tokensIn(body []byte) (out []string) {
 	return out
 }
 
-// normal records an endpoint that answered normally in session gen.
-func (a *actor) normal(k endpointKey, gen int) (now bool) {
+// normal records an endpoint that answered normally in session gen, and the
+// names of the request's parameters.
+func (a *actor) normal(k endpointKey, gen int, names []string) (now bool) {
 	if a.p.policy.AuthCheck == nil {
 		return true
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if gen == a.gen {
-		a.pending[k] = struct{}{}
+		a.pending.add(k, names)
 	}
 	return false
 }
@@ -225,11 +278,14 @@ func (a *actor) fetch(ctx context.Context, s *session, signingIn bool, method, p
 	if err != nil {
 		return nil, errNoAnswer
 	}
+	seen := tokensIn(ans.body)
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	s.absorb(ans, path, signingIn)
-	secrets := s.jar.secrets()
-	a.mu.Unlock()
-	a.p.learn(append(secrets, tokensIn(ans.body)...))
+	if signingIn {
+		seen = s.keep(seen)
+	}
+	a.learn(seen)
 	return ans, nil
 }
 
@@ -255,7 +311,7 @@ func (a *actor) follow(ctx context.Context, s *session, path string, ans *answer
 		if to.RawQuery != "" {
 			r.query = "?" + to.RawQuery
 		}
-		if !visible(r.path+r.query) || !r.allowed(scope) {
+		if !visible(r.path+r.query) || r.refused(scope) != "" {
 			break
 		}
 		next, err := a.fetch(ctx, s, true, "GET", r.path, r.query, "", nil)
@@ -271,6 +327,7 @@ func (a *actor) follow(ctx context.Context, s *session, path string, ans *answer
 func (a *actor) signIn(ctx context.Context) (*session, error) {
 	c, sec := a.cfg.Config, a.cfg.Secret
 	s := &session{jar: newJar(a.p.policy.Origin.Host)}
+	a.begin(s)
 	switch a.cfg.Kind {
 	case dast.CredHeader:
 		s.auth = &field{c.HeaderName, sec.Value}
@@ -317,13 +374,17 @@ func (a *actor) clientCredentials(ctx context.Context, s *session) error {
 	if json.Unmarshal(ans.body, &tok) != nil || !usableToken(tok.AccessToken) {
 		return errNoToken
 	}
+	a.mu.Lock()
+	over := s.jar.secrets()
 	s.jar = newJar(a.p.policy.Origin.Host) // the token is the session
+	s.tokens = append(s.tokens, tok.AccessToken)
+	a.learn(over)
+	a.mu.Unlock()
 	s.auth = &field{"Authorization", "Bearer " + tok.AccessToken}
 	if n, err := strconv.ParseInt(strings.Trim(string(tok.ExpiresIn), `"`), 10, 32); err == nil && n > 0 {
 		life := time.Duration(n) * time.Second
 		s.renew = time.Now().Add(max(life-time.Minute, life/2))
 	}
-	a.p.learn([]string{tok.AccessToken})
 	return nil
 }
 
@@ -402,7 +463,10 @@ func (a *actor) login(ctx context.Context, s *session) error {
 			return errNoToken
 		}
 		s.auth = &field{"Authorization", "Bearer " + token}
-		a.p.learn([]string{token})
+		a.mu.Lock()
+		s.tokens = append(s.tokens, token)
+		a.learn(nil)
+		a.mu.Unlock()
 		return nil
 	}
 	a.follow(ctx, s, l.Path, ans)
@@ -519,9 +583,8 @@ func (a *actor) establish(ctx context.Context) error {
 				switch a.check(ctx, s) {
 				case signedIn:
 					a.mu.Lock()
-					a.sess, a.state, a.checked, a.used = s, dast.AuthOK, start, false
-					a.gen++
-					clear(a.pending)
+					a.install(s)
+					a.state, a.checked, a.used, a.pending = dast.AuthOK, start, false, newPending()
 					a.mu.Unlock()
 					return nil
 				case signedOut:
@@ -548,9 +611,14 @@ func (a *actor) establish(ctx context.Context) error {
 func (a *actor) start(ctx context.Context) {
 	a.signing.Lock()
 	defer a.signing.Unlock()
-	err := errCheckOpen
-	if !a.p.checkOpen {
+	var err error
+	switch a.p.nobody {
+	case signedOut:
 		err = a.establish(ctx)
+	case signedIn:
+		err = errCheckOpen
+	default:
+		err = errNoAnswer
 	}
 	if ctx.Err() != nil {
 		return
@@ -581,7 +649,7 @@ func (a *actor) recheck(ctx context.Context, gen int, since time.Time) (ok, fres
 		return a.state == dast.AuthOK, a.gen != gen
 	}
 	s, pending := a.sess, a.pending
-	a.pending, a.used = map[endpointKey]struct{}{}, false
+	a.pending, a.used = newPending(), false
 	a.mu.Unlock()
 
 	start := time.Now()
@@ -594,7 +662,9 @@ func (a *actor) recheck(ctx context.Context, gen int, since time.Time) (ok, fres
 		return true, false
 	case unknown:
 		a.mu.Lock()
-		maps.Copy(a.pending, pending)
+		for k, names := range pending.m {
+			a.pending.add(k, names)
+		}
 		a.used = true
 		a.mu.Unlock()
 		return true, false
@@ -671,9 +741,8 @@ func (a *actor) renew(ctx context.Context, gen int) {
 	if s, err := a.signIn(ctx); err == nil {
 		a.mu.Lock()
 		if a.gen == gen && a.state == dast.AuthOK {
-			a.sess = s
+			a.install(s)
 			a.checked = time.Now()
-			a.gen++
 		}
 		a.mu.Unlock()
 	} else {

@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
@@ -37,46 +38,79 @@ const (
 type pattern struct {
 	text  string
 	whole bool // only between delimiters
+	rest  bool // and the characters of a token that follow
 }
+
+// seenPrefix is how much of a token that merely came by in an answer is
+// compared: the target makes those up, and long ones that differ only at their
+// end would cost it nothing and the proxy hours.
+const seenPrefix = 64
 
 type scrubber struct {
 	first   [256][]pattern
 	pair    [1024]uint64 // the first two bytes of every pattern
+	have    map[pattern]struct{}
 	longest int
 }
 
-func newScrubber(secrets []string) *scrubber {
-	s := &scrubber{}
-	add := s.add
-	for _, sec := range secrets {
-		add(sec, len(sec) < shortSecret)
-		if len(sec) < shortSecret {
-			add(base64.RawStdEncoding.EncodeToString([]byte(sec)), true)
-			continue
-		}
-		// The secret may stand anywhere in what was encoded: once per
-		// alignment, without the characters it shares with its neighbours.
-		for pad := range 3 {
-			std := base64.RawStdEncoding.EncodeToString(append(make([]byte, pad), sec...))
-			std = std[[3]int{0, 2, 3}[pad]:]
-			if (pad+len(sec))%3 != 0 {
-				std = std[:len(std)-1]
-			}
-			add(std, false)
-			add(strings.NewReplacer("+", "-", "/", "_").Replace(std), false)
-		}
-		h := hex.EncodeToString([]byte(sec))
-		add(h, false)
-		add(strings.ToUpper(h), false)
+// work bounds what searching one answer may cost.
+type work struct {
+	ctx  context.Context
+	left int // compared bytes, about
+}
+
+func (w *work) spend(n int) bool {
+	before := w.left
+	w.left -= n
+	if before>>20 != w.left>>20 && w.ctx != nil && w.ctx.Err() != nil {
+		w.left = 0
 	}
+	return w.left > 0
+}
+
+// newScrubber finds secrets whole, and tokens seen by their beginning.
+func newScrubber(secrets, seen []string) *scrubber {
+	s := &scrubber{have: map[pattern]struct{}{}}
+	for _, sec := range secrets {
+		s.forms(sec, false)
+	}
+	for _, t := range seen {
+		s.forms(t[:min(len(t), seenPrefix)], len(t) > seenPrefix)
+	}
+	s.have = nil
 	return s
 }
 
-func (s *scrubber) add(t string, whole bool) {
-	if len(t) < minSecret || slices.Contains(s.first[t[0]], pattern{t, whole}) {
+func (s *scrubber) forms(sec string, rest bool) {
+	add := func(t string, whole bool) { s.add(pattern{t, whole, rest}) }
+	add(sec, len(sec) < shortSecret)
+	if len(sec) < shortSecret {
+		add(base64.RawStdEncoding.EncodeToString([]byte(sec)), true)
 		return
 	}
-	s.first[t[0]] = append(s.first[t[0]], pattern{t, whole})
+	// The secret may stand anywhere in what was encoded: once per
+	// alignment, without the characters it shares with its neighbours.
+	for pad := range 3 {
+		std := base64.RawStdEncoding.EncodeToString(append(make([]byte, pad), sec...))
+		std = std[[3]int{0, 2, 3}[pad]:]
+		if (pad+len(sec))%3 != 0 {
+			std = std[:len(std)-1]
+		}
+		add(std, false)
+		add(strings.NewReplacer("+", "-", "/", "_").Replace(std), false)
+	}
+	h := hex.EncodeToString([]byte(sec))
+	add(h, false)
+	add(strings.ToUpper(h), false)
+}
+
+func (s *scrubber) add(p pattern) {
+	if _, have := s.have[p]; have || len(p.text) < minSecret {
+		return
+	}
+	s.have[p] = struct{}{}
+	t := p.text
+	s.first[t[0]] = append(s.first[t[0]], p)
 	k := uint16(t[0])<<8 | uint16(t[1])
 	s.pair[k/64] |= 1 << (k % 64)
 	s.longest = max(s.longest, len(t))
@@ -84,12 +118,14 @@ func (s *scrubber) add(t string, whole bool) {
 
 // folded finds the same in lower case: header names lose theirs.
 func (s *scrubber) folded() *scrubber {
-	f := &scrubber{}
+	f := &scrubber{have: map[pattern]struct{}{}}
 	for _, ps := range s.first {
 		for _, p := range ps {
-			f.add(strings.ToLower(p.text), p.whole)
+			p.text = strings.ToLower(p.text)
+			f.add(p)
 		}
 	}
+	f.have = nil
 	return f
 }
 
@@ -113,10 +149,11 @@ func secretForms(v string) []string {
 
 func plainByte(c byte) bool { return c != '%' && c != '\\' && c != '&' && c != '+' && c != 0 }
 
-// clean returns b without secrets; b itself when there are none.
-func (s *scrubber) clean(b []byte) []byte {
+// clean returns b without secrets; b itself when there are none. ok is false
+// when w was used up before the end.
+func (s *scrubber) clean(b []byte, w *work) (_ []byte, ok bool) {
 	if s.longest == 0 {
-		return b
+		return b, true
 	}
 	var out []byte
 	last := 0
@@ -129,8 +166,29 @@ func (s *scrubber) clean(b []byte) []byte {
 		}
 		end := 0
 		for _, u := range units(b, i) {
-			for _, p := range s.first[u.v[0]] {
-				if e := match(b, i, p.text); e > end && (!p.whole || delimited(b, i, e)) {
+			ps := s.first[u.v[0]]
+			if len(ps) == 0 {
+				continue
+			}
+			var next []unit // most patterns differ in the second character
+			if i+u.width < len(b) {
+				next = units(b, i+u.width)
+			}
+			for _, p := range ps {
+				if !w.spend(1) {
+					return nil, false
+				}
+				if len(p.text) > u.n && !slices.ContainsFunc(next, func(n unit) bool { return n.v[0] == p.text[u.n] }) {
+					continue
+				}
+				e := match(b, i, p.text, w)
+				if e > 0 && p.rest {
+					e = tokenEnd(b, e, w)
+				}
+				if w.left <= 0 {
+					return nil, false
+				}
+				if e > end && (!p.whole || delimited(b, i, e)) {
 					end = e
 				}
 			}
@@ -143,12 +201,42 @@ func (s *scrubber) clean(b []byte) []byte {
 		i, last = end, end
 	}
 	if last == 0 {
-		return b
+		return b, true
 	}
-	return append(out, b[last:]...)
+	return append(out, b[last:]...), true
 }
 
-func (s *scrubber) cleanString(v string) string { return string(s.clean([]byte(v))) }
+func (s *scrubber) cleanString(v string, w *work) (string, bool) {
+	b, ok := s.clean([]byte(v), w)
+	return string(b), ok
+}
+
+func tokenByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || strings.IndexByte("+/=_.~:|-", c) >= 0
+}
+
+// tokenEnd returns where the token that goes on at i ends, in whatever
+// spelling.
+func tokenEnd(b []byte, i int, w *work) int {
+	for i < len(b) && w.spend(1) {
+		if tokenByte(b[i]) && (i+1 == len(b) || b[i+1] != 0) {
+			i++
+			continue
+		}
+		w.spend(8)
+		width := 0
+		for _, u := range units(b, i) {
+			if u.n == 1 && tokenByte(u.v[0]) {
+				width = max(width, u.width)
+			}
+		}
+		if width == 0 {
+			break
+		}
+		i += width
+	}
+	return i
+}
 
 func delimited(b []byte, i, end int) bool {
 	return (i == 0 || strings.IndexByte("\"'=:>", b[i-1]) >= 0 || strings.HasSuffix(string(b[max(0, i-2):i]), ": ") || strings.HasSuffix(strings.ToLower(string(b[max(0, i-3):i])), "%3d")) &&
@@ -293,16 +381,19 @@ func units(b []byte, i int) []unit {
 }
 
 // match returns where text ends when b spells it from i on, else 0. The steps
-// are bounded, since a text of escape characters could be read in many ways.
-func match(b []byte, i int, text string) int {
+// are bounded, since a text of escape characters could be read in many ways,
+// and all calls together by w.
+func match(b []byte, i int, text string, w *work) int {
 	type at struct{ i, j int }
 	stack := append(make([]at, 0, 4), at{i, 0})
-	for steps := 16*len(text) + 64; len(stack) > 0 && steps > 0; steps-- {
+	for steps := 16*len(text) + 64; len(stack) > 0 && steps > 0 && w.spend(8); steps-- {
 		p := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
+		from := p.j
 		for p.j < len(text) && p.i+1 < len(b) && plainByte(b[p.i]) && b[p.i+1] != 0 && b[p.i] == text[p.j] {
 			p.i, p.j = p.i+1, p.j+1
 		}
+		w.spend(p.j - from)
 		if p.j == len(text) {
 			return p.i
 		}
@@ -331,7 +422,7 @@ func droppedAnswer(name string) bool {
 
 // cleanHeader copies the headers a scanner may see. names finds secrets in a
 // header's name, where upper and lower case are lost.
-func (s *scrubber) cleanHeader(h http.Header, names *scrubber) http.Header {
+func (s *scrubber) cleanHeader(h http.Header, names *scrubber, w *work) (_ http.Header, ok bool) {
 	out := http.Header{}
 	conn := map[string]bool{}
 	for _, v := range h["Connection"] {
@@ -341,14 +432,24 @@ func (s *scrubber) cleanHeader(h http.Header, names *scrubber) http.Header {
 	}
 	for name, vs := range h {
 		l := strings.ToLower(name)
-		if droppedAnswer(name) || conn[l] || !httpguts.ValidHeaderFieldName(name) || names.cleanString(l) != l {
+		if droppedAnswer(name) || conn[l] || !httpguts.ValidHeaderFieldName(name) {
+			continue
+		}
+		c, ok := names.cleanString(l, w)
+		if !ok {
+			return nil, false
+		}
+		if c != l {
 			continue
 		}
 		for _, v := range vs {
-			if v = s.cleanString(v); httpguts.ValidHeaderFieldValue(v) {
+			if v, ok = s.cleanString(v, w); !ok {
+				return nil, false
+			}
+			if httpguts.ValidHeaderFieldValue(v) {
 				out[name] = append(out[name], v)
 			}
 		}
 	}
-	return out
+	return out, true
 }

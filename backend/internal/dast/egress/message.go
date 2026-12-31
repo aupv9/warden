@@ -3,13 +3,9 @@ package egress
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
-	"mime"
-	"mime/multipart"
 	"net/http/httputil"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,6 +45,7 @@ type request struct {
 	length            int64 // -1: no Content-Length
 	auth              []string
 	body              []byte
+	names             []string // of its parameters, after readParams
 }
 
 func visible(s string) bool {
@@ -206,7 +203,7 @@ func (r *request) parseFields(lines []string) error {
 			r.auth = append(r.auth, value)
 		default:
 			if norm(name) == "content-type" {
-				types++ // methodParams reads the body by it
+				types++ // readParams reads the body by it
 			}
 			if !dropped(name) {
 				r.fields = append(r.fields, field{name, value})
@@ -292,104 +289,43 @@ func readCapped(r io.Reader, limit int, grow func() bool) (_ []byte, more bool, 
 	return b, false, err
 }
 
-// allowed checks method and path, and every other place a framework takes them
-// from: a POST with X-HTTP-Method-Override: DELETE is a DELETE.
-func (r *request) allowed(s dast.Scope) bool {
+// refused says why a request may not go out (a Block* reason), or "". It
+// checks method and path, and every other place a framework takes them from: a
+// POST with X-HTTP-Method-Override: DELETE is a DELETE.
+func (r *request) refused(s dast.Scope) string {
 	if !s.Allows(r.method, r.path) {
-		return false
+		return dast.BlockScope
 	}
-	method := func(m string) bool {
-		m = strings.ToUpper(strings.TrimSpace(m))
-		return m == "" || slices.Contains(s.Methods, m)
+	methods, err := r.readParams()
+	if err != nil {
+		return dast.BlockRequest
 	}
 	for _, f := range r.fields {
 		switch norm(f.name) {
 		case "x-http-method-override", "x-http-method", "x-method-override":
-			if !method(f.value) {
-				return false
-			}
+			methods = append(methods, f.value)
 		case "x-original-url", "x-rewrite-url", "x-original-uri", "x-rewrite-uri", "x-override-url":
 			p := f.value
 			if _, rest, ok := strings.Cut(p, "://"); ok {
 				i := strings.IndexByte(rest, '/')
 				if i < 0 {
-					return false
+					return dast.BlockScope
 				}
 				p = rest[i:]
 			}
 			p, _, _ = strings.Cut(p, "?")
 			if !s.Path(p) {
-				return false
+				return dast.BlockScope
 			}
 		}
 	}
-	for _, m := range r.methodParams() {
-		if !method(m) {
-			return false
+	for _, m := range methods {
+		m = strings.ToUpper(strings.TrimSpace(m))
+		if m != "" && !slices.Contains(s.Methods, m) {
+			return dast.BlockScope
 		}
 	}
-	return true
-}
-
-const methodParam = "_method"
-
-// methodParams are the values of _method in the query and the body, with
-// which Rails, Laravel and Symfony let a form send another method.
-func (r *request) methodParams() (out []string) {
-	pairs := func(s string) {
-		for _, p := range strings.FieldsFunc(s, func(c rune) bool { return c == '&' || c == ';' }) {
-			k, v, _ := strings.Cut(p, "=")
-			if strings.EqualFold(strings.TrimSpace(formDecode(k)), methodParam) {
-				out = append(out, formDecode(v))
-			}
-		}
-	}
-	pairs(strings.TrimPrefix(r.query, "?"))
-	if len(r.body) == 0 {
-		return out
-	}
-	ct := ""
-	for _, f := range r.fields {
-		if norm(f.name) == "content-type" {
-			ct = f.value
-		}
-	}
-	mt, params, _ := mime.ParseMediaType(ct)
-	switch {
-	case mt == "multipart/form-data" && params["boundary"] != "":
-		mr := multipart.NewReader(bytes.NewReader(r.body), params["boundary"])
-		for {
-			p, err := mr.NextRawPart()
-			if err != nil {
-				break
-			}
-			if strings.EqualFold(strings.TrimSpace(p.FormName()), methodParam) {
-				v, _ := io.ReadAll(io.LimitReader(p, 64))
-				out = append(out, string(v))
-			}
-		}
-	case strings.HasSuffix(mt, "json"):
-		var m map[string]json.RawMessage
-		if bytes.Contains(r.body, []byte("method")) && json.Unmarshal(r.body, &m) == nil {
-			for k, v := range m {
-				var s string
-				if strings.EqualFold(k, methodParam) && json.Unmarshal(v, &s) == nil {
-					out = append(out, s)
-				}
-			}
-		}
-	default:
-		pairs(string(r.body))
-	}
-	return out
-}
-
-func formDecode(s string) string {
-	d, err := url.QueryUnescape(s)
-	if err != nil {
-		return s
-	}
-	return d
+	return ""
 }
 
 // head writes the request for the target. fields are the client's after the

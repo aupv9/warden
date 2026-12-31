@@ -85,6 +85,13 @@ func New(cfg *config.Config, log *slog.Logger) *Addresses {
 	addURL("oidc.jwks_url", cfg.OIDC.JWKSURL, false, false)
 	add("smtp.host", cfg.SMTP.Host, false, false)
 	add("the Kubernetes API", os.Getenv("KUBERNETES_SERVICE_HOST"), false, false)
+	if cfg.Otel.Enabled { // host:port, or a URL
+		e := cfg.Otel.Endpoint
+		if _, rest, ok := strings.Cut(e, "://"); ok {
+			e = strings.TrimLeft(rest, "/") // gRPC also takes dns:///host:port
+		}
+		addURL("otel.endpoint", "//"+e, false, true) // a SaaS collector may share addresses
+	}
 	addURL("smtp.public_base_url", cfg.SMTP.PublicBaseURL, false, true)
 	addURL("storage.public_endpoint", cfg.Storage.PublicEndpoint, false, true)
 	return o

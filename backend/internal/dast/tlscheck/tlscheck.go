@@ -103,6 +103,7 @@ func Check(origin dast.Origin, info *dast.TLSInfo, now time.Time) engine.Output 
 		!selfSigned && slices.ContainsFunc(strings.Split(sig, "-"), func(p string) bool { return p == "MD2" || p == "MD5" || p == "SHA1" }),
 		line(info.Signature))
 
-	check(OldVersion, true, len(info.OldVersions) > 0, line("accepts "+strings.Join(info.OldVersions, ", ")))
+	// A probe that was cut off says nothing.
+	check(OldVersion, info.OldChecked || len(info.OldVersions) > 0, len(info.OldVersions) > 0, line("accepts "+strings.Join(info.OldVersions, ", ")))
 	return out
 }

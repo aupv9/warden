@@ -73,6 +73,38 @@ func TestOwnAddresses(t *testing.T) {
 	}
 }
 
+// The collector is one of the settings' hosts, but a public one may share its
+// address with a target.
+func TestTelemetryCollectorIsDenied(t *testing.T) {
+	for endpoint, want := range map[string]string{
+		"10.0.3.7:4317": "10.0.3.7/32", "http://collector:4318": "10.0.3.8/32", "collector:4317": "10.0.3.8/32", "collector": "10.0.3.8/32", "dns:///collector:4317": "10.0.3.8/32",
+		"[fd00::7]:4317": "fd00::7/128", "https://otel.example.com/v1": "", "off 10.0.3.7:4317": "",
+	} {
+		cfg := &config.Config{}
+		cfg.Otel.Endpoint, cfg.Otel.Enabled = strings.CutPrefix(endpoint, "off ")
+		cfg.Otel.Enabled = !cfg.Otel.Enabled
+		o := New(cfg, slog.New(slog.DiscardHandler))
+		o.interfaces = func() ([]net.Addr, error) { return nil, nil }
+		o.lookup = func(_ context.Context, h string) ([]netip.Addr, error) {
+			if h == "collector" {
+				return []netip.Addr{netip.MustParseAddr("10.0.3.8")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("8.8.4.4")}, nil
+		}
+		p, err := o.Resolve(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, d := range p.Deny {
+			got += d.String()
+		}
+		if got != want {
+			t.Errorf("%s: denied %q, want %q", endpoint, got, want)
+		}
+	}
+}
+
 // A target may name Warden's database by any name or address within the
 // allowed private range: the check doesn't connect to it, nor to anything while
 // the database's address is unknown.

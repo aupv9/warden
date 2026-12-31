@@ -17,6 +17,9 @@ type jar struct {
 	cookies []cookie
 	// session are the names (cookieKey) of cookies that carry the session.
 	session map[string]bool
+	// old are the session's last values that were replaced: requests sent with
+	// them may still be answered, and echoed.
+	old []string
 }
 
 type cookie struct {
@@ -28,6 +31,8 @@ const (
 	maxCookies     = 100
 	maxCookieValue = 8 << 10
 	maxCookieBytes = 32 << 10 // together; more wouldn't fit a request
+	maxOldValues   = 64
+	maxOldBytes    = 64 << 10
 )
 
 func newJar(host string) *jar { return &jar{host: host, session: map[string]bool{}} }
@@ -94,11 +99,29 @@ func (j *jar) set(line, reqPath string, signingIn bool, now time.Time) (hidden, 
 		old = j.cookies[i].value
 		j.cookies = slices.Delete(j.cookies, i, i+1)
 	}
+	changed = hidden && old != "" && (gone || old != n.value)
+	if changed {
+		j.retire(old)
+	}
 	if !gone {
 		j.cookies = append(j.cookies, n)
 		j.trim()
 	}
-	return hidden, hidden && old != "" && (gone || old != n.value)
+	return hidden, changed
+}
+
+func (j *jar) retire(v string) {
+	if v = strings.Trim(v, `"`); !worthHiding(v) {
+		return
+	}
+	j.old = append(slices.DeleteFunc(j.old, func(o string) bool { return o == v }), v)
+	size := 0
+	for i := len(j.old) - 1; i >= 0; i-- {
+		if size += len(j.old[i]); size > maxOldBytes || len(j.old)-i > maxOldValues {
+			j.old = slices.Clone(j.old[i+1:])
+			return
+		}
+	}
 }
 
 // trim forgets the oldest cookies over the limits, those of the session last.
@@ -156,11 +179,16 @@ func (j *jar) header(client []string, path string, now time.Time) string {
 	return strings.Join(append(out, own...), "; ")
 }
 
-// secrets are the values worth hiding: "1" or "en" are no session.
+// worthHiding: "1" or "en" are no session.
+func worthHiding(v string) bool {
+	return len(v) >= 16 || len(v) >= shortSecret && strings.ContainsAny(v, "0123456789")
+}
+
+// secrets are the session's values now.
 func (j *jar) secrets() (out []string) {
 	for _, c := range j.cookies {
 		v := strings.Trim(c.value, `"`)
-		if j.session[cookieKey(c.name)] && (len(v) >= 16 || len(v) >= shortSecret && strings.ContainsAny(v, "0123456789")) {
+		if j.session[cookieKey(c.name)] && worthHiding(v) {
 			out = append(out, v)
 		}
 	}

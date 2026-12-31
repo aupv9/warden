@@ -1,6 +1,8 @@
 package egress
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -484,7 +486,7 @@ func TestTokensAnAPIHandsOut(t *testing.T) {
 }
 
 func TestShortSecrets(t *testing.T) {
-	s := newScrubber([]string{"admin", "abc"})
+	s := newScrubber([]string{"admin", "abc"}, nil)
 	for in, want := range map[string]string{
 		`<a href="/admin/x">Administrator admin</a>`: "",
 		`{"password":"admin"}`:                       `{"password":"` + redacted + `"}`,
@@ -497,7 +499,7 @@ func TestShortSecrets(t *testing.T) {
 		if want == "" {
 			want = in
 		}
-		if got := s.cleanString(in); got != want {
+		if got, ok := s.cleanString(in, &work{left: 1 << 20}); got != want || !ok {
 			t.Errorf("%s: %s", in, got)
 		}
 	}
@@ -568,4 +570,155 @@ func TestBigAnswersDontBlockChecks(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// Laravel encrypts the session's cookie anew for every answer. Its long pages
+// must be seen whole, or nothing at their end ever is.
+func TestRotatingSessionCookie(t *testing.T) {
+	pass := secret()
+	a := newApp(t, map[string]string{"alice": pass})
+	page := strings.Repeat("0123456789abcdef", 20<<10) + "the end"
+	a.extra = func(w http.ResponseWriter, r *http.Request) {
+		c, _ := r.Cookie("sid")
+		user := a.sessions[c.Value]
+		delete(a.sessions, c.Value)
+		http.SetCookie(w, &http.Cookie{Name: "sid", Value: a.open(user), HttpOnly: true, Path: "/"})
+		fmt.Fprint(w, page)
+	}
+	r := startRig(t, appPolicy(t, a, loginActor("alice", "alice", pass)), hooks{}).ready()
+	r.auth("alice")
+	for i := range 4 {
+		if got := get(t, r.client([]string{"zap", "scenario+alice"}[i%2]), a.URL+"/page"); got.body != page {
+			t.Errorf("%d: %d of %d bytes", i, len(got.body), len(page))
+		}
+	}
+	for _, e := range r.report().Endpoints {
+		if !e.Normal {
+			t.Errorf("%+v", e)
+		}
+	}
+}
+
+// Pages full of tokens must not push the session out of what is hidden, not
+// even from the answer that brings them.
+func TestForeignTokensDontUncoverTheSession(t *testing.T) {
+	pass := secret()
+	random := func() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
+	for _, kind := range []string{"bearer", "oauth2", "cookie", "rotating cookie"} {
+		t.Run(kind, func(t *testing.T) {
+			a := newApp(t, map[string]string{"alice": pass})
+			var issued atomic.Value
+			issued.Store("")
+			a.extra = func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					id := a.open("alice")
+					fmt.Fprintf(w, `{"access_token":%q}`, id)
+					return
+				}
+				sent := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				if c, err := r.Cookie("sid"); err == nil {
+					sent = c.Value
+				}
+				now := sent
+				if kind == "rotating cookie" {
+					now = a.open(a.sessions[sent])
+					http.SetCookie(w, &http.Cookie{Name: "sid", Value: now, HttpOnly: true, Path: "/"})
+				}
+				issued.Store(issued.Load().(string) + " " + sent + " " + now)
+				dotted := make([]string, 200)
+				for i := range dotted {
+					dotted[i] = random()
+				}
+				for range 7 {
+					fmt.Fprintf(w, `{"token":%q}`, random())
+				}
+				fmt.Fprintf(w, `{"token":%q} you sent %s, now %s`, strings.Join(dotted, "."), sent, now)
+			}
+			act := loginActor("alice", "alice", pass)
+			switch kind {
+			case "bearer":
+				act.Config.Login.Path, act.Config.Login.Format, act.Config.Login.TokenPointer = "/api/login", "json", "/data/tokens/0/a~1b"
+			case "oauth2":
+				act = dast.EgressActor{Name: "alice", Kind: dast.CredOAuth2, Config: dast.CredentialConfig{TokenPath: "/token"}, Secret: dast.CredentialSecret{ClientID: "x", ClientSecret: secret()}}
+			}
+			r := startRig(t, appPolicy(t, a, act), hooks{}).ready()
+			if e := r.auth("alice"); e.State != dast.AuthOK {
+				t.Fatalf("%+v", e)
+			}
+			for i := range 25 {
+				got := get(t, r.client("zap"), a.URL+"/list")
+				if !strings.Contains(got.body, "you sent "+redacted+", now "+redacted) {
+					t.Fatalf("page %d: %s", i, got.body[strings.Index(got.body, " you sent "):])
+				}
+				if strings.Contains(got.body, `"token":"`) && strings.Count(got.body, `{"token":"`+redacted+`"}`) != 8 {
+					t.Fatalf("page %d: tokens in %s", i, got.body)
+				}
+				for _, id := range strings.Fields(issued.Load().(string)) {
+					if strings.Contains(got.body, id) {
+						t.Fatalf("page %d has the session %s", i, id)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Tokens a target makes up to be slow to search for cost seconds at the most.
+func TestSearchIsBounded(t *testing.T) {
+	const real = "warden-test-7f3a9c21" // made up here
+	p := &proxy{fixed: []string{real}, held: map[*actor][]string{}, ctx: t.Context()}
+	p.rebuild()
+	page := bytes.Repeat([]byte("a"), maxAnswer)
+	start := time.Now()
+	for _, same := range []int{maxTokenLen - 8, seenPrefix - 8} { // alike beyond the prefix, and within
+		var seen []string
+		for i := range maxSeen {
+			seen = append(seen, strings.Repeat("a", same)+fmt.Sprintf("%08d", i)+strings.Repeat("a", maxTokenLen-8-same))
+		}
+		p.learn(nil, nil, seen)
+		ans := &answer{status: 200, header: http.Header{}, body: page}
+		p.sanitize(ans)
+		if d := time.Since(start); d > 30*time.Second {
+			t.Fatalf("took %v", d)
+		}
+		if len(ans.body) > 100 || same < seenPrefix && !ans.withheld {
+			t.Errorf("%d bytes, withheld: %v", len(ans.body), ans.withheld)
+		}
+	}
+	// An ordinary page is still searched, for the real secret and for a token to its end.
+	tok := strings.Repeat("a", seenPrefix-8) + "00000005" + strings.Repeat("a", maxTokenLen-seenPrefix)
+	ans := &answer{status: 200, header: http.Header{"X-A": {real}}, body: []byte("<a href='/?t=" + strings.ReplaceAll(tok, "a", "%61") + "&x=1'>" + real + "</a>")}
+	if p.sanitize(ans); string(ans.body) != "<a href='/?t="+redacted+"&x=1'>"+redacted+"</a>" || ans.header.Get("X-A") != redacted || ans.withheld {
+		t.Errorf("%.300s %v", ans.body, ans.header)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	p.ctx = ctx
+	if ans = (&answer{status: 200, header: http.Header{}, body: page}); true {
+		if p.sanitize(ans); !ans.withheld {
+			t.Error("goes on after the end")
+		}
+	}
+}
+
+// Whether the check means anything must be known before it is believed.
+func TestOpenCheckIsAskedAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		fails int32
+		want  error
+	}{"cold": {1, errCheckOpen}, "slow": {signInTries, errNoAnswer}, "dead": {1 << 30, errNoAnswer}} {
+		var n atomic.Int32
+		target := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/me" && n.Add(1) <= c.fails {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		})
+		p := testPolicy(t, target.URL)
+		p.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200}
+		p.Actors = []dast.EgressActor{{Name: "alice", Kind: dast.CredBearer, Secret: dast.CredentialSecret{Value: "not" + secret()}}}
+		r := startRig(t, p, hooks{}).ready()
+		if e := r.auth("alice"); e.State != dast.AuthFailed || e.Reason != c.want.Error() {
+			t.Errorf("%s: %+v", name, e)
+		}
+	}
 }

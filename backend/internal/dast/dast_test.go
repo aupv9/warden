@@ -34,7 +34,7 @@ func TestParseBaseURL(t *testing.T) {
 
 func TestScope(t *testing.T) {
 	s := Scope{Include: []string{"/shop"}, Exclude: []string{"/shop/admin", "/shop/logout"}, Methods: []string{"GET"}}
-	for _, p := range []string{"/shop", "/shop/", "/shop/a%20b", "/shop/administrator", "/shop/100%", "/shop/x;v=1"} {
+	for _, p := range []string{"/shop", "/shop/", "/shop/a%20b", "/shop/administrator", "/shop/100%", "/shop/x;v=1", "/shop/%C3%A0%E0%A4%85%F0%9F%98%80", "/shop/%upper"} {
 		if !s.Allows("GET", p) {
 			t.Errorf("refused %s", p)
 		}
@@ -44,6 +44,9 @@ func TestScope(t *testing.T) {
 		"/shop/admin", "/shop/Admin/x", "/shop/%61dmin", "/shop/%2561dmin", "/shop//admin", "/shop/./admin", "/shop/x/../admin",
 		"/shop/admin;x=1/y", "/shop/a;/../admin", "/shop/%00", "/shop/%25252525252561",
 		"/shop/x%/%2e%2e/admin", "/shop/%zz/%61dmin/../../admin", "/shop/admin%3fx", "/shop/admin%23x", "/shop/admin.", "/shop/admin%20/x", "/shop/%zz%00",
+		// As IIS decodes them, and as lenient UTF-8 decoders do.
+		"/shop/%u0061dmin", "/shop/%U0061dmin", "/shop/%25u0061dmin", "/shop/%u002e%u002e/x", "/shop%u002f..%u002fadmin",
+		"/shop/%c0%ae%c0%ae/x", "/shop/%25c0%25ae./x", "/shop/%c1%a1dmin", "/shop/%c0%2f../x", "/shop/%e0%80%ae./x", "/shop/%f0%80%80%ae./x", "/shop/%fc%80%80%80%80%ae./x",
 	} {
 		if s.Allows("GET", p) {
 			t.Errorf("allowed %s", p)
@@ -60,6 +63,20 @@ func TestScope(t *testing.T) {
 	}
 	if got := (Config{IncludePaths: []string{"/"}, Methods: []string{"POST"}}).Scope(Passive); got.Allows("POST", "/") || !got.Allows("GET", "/") {
 		t.Error("a passive scan may only read")
+	}
+}
+
+// What Warden itself requests may be anywhere but under an exclusion.
+func TestExcludedPath(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/login": false, "/administrator": false, "/admin": true, "/Admin/purge": true, "/x/../admin": true, "/%61dmin/x": true, "/%u0061dmin": true, "/admin;x": true, "": true, "/%00": true,
+	} {
+		if got := ExcludedPath([]string{"/logout", "/admin/"}, p); got != want {
+			t.Errorf("%s: %v", p, got)
+		}
+	}
+	if ExcludedPath(nil, "/admin") {
+		t.Error("nothing was excluded")
 	}
 }
 

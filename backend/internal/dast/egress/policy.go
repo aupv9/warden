@@ -67,7 +67,7 @@ func checkPolicy(p *dast.EgressPolicy, now time.Time) error {
 			return errors.New("an actor's name is malformed or not unique")
 		}
 		actors[a.Name] = true
-		if err := checkActor(a); err != nil {
+		if err := checkActor(a, p.Scope.Exclude); err != nil {
 			return fmt.Errorf("actor %s: %w", a.Name, err)
 		}
 	}
@@ -88,8 +88,19 @@ func checkPolicy(p *dast.EgressPolicy, now time.Time) error {
 
 func value(s string) bool { return s != "" && httpguts.ValidHeaderFieldValue(s) }
 
-func checkActor(a *dast.EgressActor) error {
+// checkActor: exclude also holds for signing in, unlike methods and the
+// included paths, which a login is often outside of.
+func checkActor(a *dast.EgressActor, exclude []string) error {
 	c, s := a.Config, a.Secret
+	paths := []string{c.TokenPath}
+	if c.Login != nil {
+		paths = append(paths, c.Login.Path, c.Login.CSRFPath)
+	}
+	for _, p := range paths {
+		if p != "" && dast.ExcludedPath(exclude, p) {
+			return errors.New("signing in would request an excluded path")
+		}
+	}
 	switch a.Kind {
 	case dast.CredHeader:
 		if !httpguts.ValidHeaderFieldName(c.HeaderName) || dropped(c.HeaderName) || norm(c.HeaderName) == "cookie" {
