@@ -114,10 +114,11 @@ func (p Proof) Fixed(tool, rule, method, path, param string) bool {
 // part of the path too; nothing shows that, so such an issue stays open.
 func (p Proof) sent(k EndpointKey, rule, param string) bool {
 	if k.Tool == ToolZAP && rule == persistentXSS {
-		// Found on the page that shows the text, usually the form's own, with
-		// the parameter of the request that stored it.
+		// Found on the page that shows the text, with the parameter of the
+		// request that stored it. The alert doesn't tell where that went (POST
+		// /comments for GET /posts/7), so any endpoint counts.
 		for at, params := range p.Params {
-			if at.Tool == k.Tool && at.Path == k.Path && params[param] {
+			if at.Tool == k.Tool && params[param] {
 				return true
 			}
 		}

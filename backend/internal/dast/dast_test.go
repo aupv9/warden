@@ -240,12 +240,14 @@ func TestProofAndGate(t *testing.T) {
 	if p.Fixed(ToolZAP, "40012", "GET", "/a", "id") || !p.Fixed(ToolZAP, "40012", "GET", "/a", "") {
 		t.Error("the parameter doesn't count")
 	}
-	// Persistent XSS shows on GET what POST stored, but not from anywhere.
+	// Persistent XSS shows on one page what a request to another stored. The page
+	// must have answered, and it must have been the same tool's request.
 	p.Rules[ToolZAP]["40014"] = true
 	p.Params[EndpointKey{ToolZAP, "POST", "/a"}] = map[string]bool{"text": true}
 	p.Params[EndpointKey{ToolZAP, "POST", "/b"}] = map[string]bool{"other": true}
 	p.Params[EndpointKey{ToolNuclei, "POST", "/a"}] = map[string]bool{"nuclei": true}
-	if !p.Fixed(ToolZAP, "40014", "GET", "/a", "text") || p.Fixed(ToolZAP, "40014", "GET", "/a", "other") ||
+	if !p.Fixed(ToolZAP, "40014", "GET", "/a", "text") || !p.Fixed(ToolZAP, "40014", "GET", "/a", "other") ||
+		p.Fixed(ToolZAP, "40014", "GET", "/a", "never") || p.Fixed(ToolZAP, "40014", "GET", "/c", "text") || p.Fixed(ToolZAP, "40012", "GET", "/a", "other") ||
 		p.Fixed(ToolZAP, "40014", "GET", "/a", "nuclei") || p.Fixed(ToolZAP, "40012", "GET", "/a", "text") {
 		t.Error("persistent XSS: wrong request counts")
 	}

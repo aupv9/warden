@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/dast/apispec"
@@ -178,6 +179,9 @@ func TestPlans(t *testing.T) {
 		{"retest passive page", dast.Passive, nil, &engine.Retest{RuleID: "90022", Method: "GET", Path: "/broken"}, pre + "requestor passiveScan-wait report", ""},
 		{"retest a form", dast.Full, nil, &engine.Retest{RuleID: "40012", Method: "POST", Path: "/comment", Param: "text"}, pre + "spider " + active, ""},
 		{"retest a query", dast.Full, nil, &engine.Retest{RuleID: "40012", Method: "GET", Path: "/search", Param: "q"}, pre + "spider " + active, ""},
+		// Whatever stored the text has to be asked again, not only the page that shows it.
+		{"retest stored XSS", dast.Full, graph, &engine.Retest{RuleID: "40014", Method: "GET", Path: "/users/{id}", Param: "text"},
+			pre + "openapi graphql spider " + active, "GET /users/{id},POST /users"},
 	} {
 		in := input(t, "http://shop.test", c.profile)
 		in.Spec, in.Retest = c.spec, c.retest
@@ -198,7 +202,7 @@ func TestPlans(t *testing.T) {
 					t.Errorf("%s: rules not in the table are on", c.name)
 				}
 			case "activeScan":
-				if n := len(j.PolicyDefinition.Rules); j.PolicyDefinition.DefaultThreshold != "off" || c.retest == nil && n != len(rules.Active) || c.retest != nil && n != 1 {
+				if n := len(j.PolicyDefinition.Rules); j.PolicyDefinition.DefaultThreshold != "off" || c.retest == nil && n != len(rules.Active) || c.retest != nil && n != 1+len(needs[c.retest.RuleID]) {
 					t.Errorf("%s: %+v", c.name, j.PolicyDefinition)
 				}
 			case "spider":
@@ -510,8 +514,35 @@ func TestParseIsBounded(t *testing.T) {
 		t.Errorf("%v for %d bytes", d, len(body))
 	}
 
+	// Quotes that are found in each other's marks and make new ones.
+	is = nil
+	for n := range 5000 {
+		i := maps.Clone(one)
+		i["evidence"], i["attack"] = grow[n%len(grow)], grow[(n+1)%len(grow)]
+		is = append(is, i)
+	}
+	a = xss("http://shop.test/search?q=1")
+	a["desc"], a["instances"] = "[…", is
+	small, stopSmall := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stopSmall()
+	if _, err := parse(small, strings.NewReader(doc(a, nil)), in); err != nil {
+		t.Error("quotes in quotes:", err)
+	}
+	// As many different quotes as are held, on a text full of near misses.
+	held := make([]instance, maxHeld)
+	for n := range held {
+		held[n].Evidence, held[n].Attack = scalar(strings.Repeat("a", 90)+fmt.Sprint(n)), scalar(strings.Repeat("a", 4+n%report.MaxText))
+	}
+	start = time.Now()
+	if got, err := unquote(t.Context(), strings.Repeat("a", report.MaxText), held); got != "[…]" || err != nil || time.Since(start) > 20*time.Second {
+		t.Errorf("%.50q %v after %v", got, err, time.Since(start))
+	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+	if _, err := unquote(ctx, "text", held); !errors.Is(err, context.Canceled) {
+		t.Error("went on after the scan was stopped", err)
+	}
 	if out, err := parse(ctx, strings.NewReader(body), in); !errors.Is(err, context.Canceled) || len(out.Findings) > 0 {
 		t.Error("read on after the scan was stopped", err)
 	}
@@ -522,6 +553,39 @@ func TestParseIsBounded(t *testing.T) {
 	n := 0
 	if err := p.array(func() error { n++; cancel(); return p.skip() }); !errors.Is(err, context.Canceled) || n != 1 {
 		t.Errorf("%d items, %v", n, err)
+	}
+}
+
+// grow made a description double with each round when quotes were replaced in
+// turn: a mark holds the first one, and the last makes new marks.
+var grow = []string{"[…", "[…", "[…", "[…", "]]]]"}
+
+func TestUnquote(t *testing.T) {
+	quotes := func(qs ...string) (held []instance) {
+		for _, q := range qs {
+			held = append(held, instance{Evidence: scalar(q)})
+		}
+		return held
+	}
+	last := quotes(make([]string, maxHeld)...)
+	last[maxHeld-1].Attack = "hunter2"
+	for _, c := range []struct {
+		desc string
+		held []instance
+		want string
+	}{
+		{"The page has hunter2 in it, twice: hunter2.", quotes("hunter2"), "The page has […] in it, twice: […]."},
+		{"a hunter2", last, "a […]"},
+		{"key=hunter2;", quotes("hunter2;", "key=hunter2"), "[…]"}, // they overlap
+		{"key=hunter2;", quotes("key=", "hunter2"), "[…];"},
+		{"[x] is […] and […]", quotes("[…", "[…]]", "x] is"), "[[…] […]] and […]]"},
+		{"a = b", quotes("=", " = "), "a = b"},
+		{"pässwörd!", quotes("pässwörd"), "[…]!"},
+		{"", quotes("hunter2"), ""},
+	} {
+		if got, err := unquote(t.Context(), c.desc, c.held); got != c.want || err != nil {
+			t.Errorf("%q: %q, want %q, %v", c.desc, got, c.want, err)
+		}
 	}
 }
 
@@ -651,6 +715,13 @@ func FuzzParse(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add([]byte(doc(xss("http://shop.test/a?b#c"), nil)))
+	a := xss("http://shop.test/a")
+	var is []any
+	for n := range 60 {
+		is = append(is, map[string]any{"uri": "http://shop.test/a", "method": "GET", "evidence": grow[n%len(grow)]})
+	}
+	a["desc"], a["instances"] = "[…", is
+	f.Add([]byte(doc(a, nil)))
 	in := input(f, "http://shop.test", dast.Full)
 	f.Fuzz(func(t *testing.T, b []byte) {
 		out, err := parse(t.Context(), bytes.NewReader(b), in)
@@ -667,6 +738,35 @@ func FuzzParse(f *testing.F) {
 			}
 			if p, _ := rules.split(id); p == "" {
 				t.Errorf("rule %q proven", id)
+			}
+		}
+	})
+}
+
+// FuzzUnquote: whatever the quotes, however often they come, none is left in
+// the description, and it grows by a quarter at most (a mark for four bytes).
+func FuzzUnquote(f *testing.F) {
+	f.Add("[…", "[…", "]]]]", uint8(200))
+	f.Add("a […]…]]] b", "…]]]", "]…]…", uint8(9))
+	f.Add("The page has hunter2 in it", "hunter2", " in ", uint8(1))
+	f.Add("aaaaaaaaaaa", "aaaa", "aaaaa", uint8(1))
+	f.Fuzz(func(t *testing.T, desc, a, b string, times uint8) {
+		desc = report.Text(desc, report.MaxText)
+		held := []instance{}
+		for range times {
+			held = append(held, instance{Evidence: scalar(a)}, instance{Attack: scalar(a)}, instance{Evidence: scalar(b), Attack: scalar(a)})
+		}
+		got, err := unquote(t.Context(), desc, held)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) > len(desc)*5/4+1 || !utf8.ValidString(got) {
+			t.Fatalf("%d bytes became %d", len(desc), len(got))
+		}
+		for _, q := range []string{a, b} {
+			q = report.Text(q, report.MaxText)
+			if times > 0 && len(q) >= 4 && slices.ContainsFunc(strings.Split(got, "[…]"), func(s string) bool { return strings.Contains(s, q) }) {
+				t.Fatalf("%q still has %q", got, q)
 			}
 		}
 	})

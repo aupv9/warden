@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -220,6 +221,96 @@ func TestDASTHeartbeatDoesNotBlockRevocation(t *testing.T) {
 	}
 	if stop, err := g.poll(t.Context(), true); err != nil || stop == nil || !stop.cancelled {
 		t.Errorf("%+v %v", stop, err)
+	}
+}
+
+// holdProject locks the project's row, as storing a scan's results does, until
+// release is called.
+func (w *dynWorld) holdProject() (release func()) {
+	held, done, over := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		over <- db.WithOrg(context.Background(), ownerPool, w.org, func(tx pgx.Tx) error {
+			_, err := tx.Exec(context.Background(), `SELECT 1 FROM project WHERE id = $1 FOR UPDATE`, w.project)
+			close(held)
+			<-done
+			return err
+		})
+	}()
+	<-held
+	return sync.OnceFunc(func() {
+		close(done)
+		if err := <-over; err != nil {
+			w.t.Error(err)
+		}
+	})
+}
+
+// Another scan of the project that is being stored neither hides the kill
+// switch from a running one nor stops it.
+func TestDASTKillSwitchWhileStoring(t *testing.T) {
+	for code, press := range map[string]string{
+		dast.ErrPaused:      `UPDATE organization SET dast_paused = true WHERE id = '%[1]s'`,
+		dast.ErrNotVerified: `UPDATE dast_target SET verified_at = NULL, verified_method = NULL WHERE id = '%[2]s'`,
+	} {
+		t.Run(code, func(t *testing.T) {
+			w := newDynWorld(t)
+			w.env.DAST.Check = func(ctx context.Context, db DB, id uuid.UUID, now time.Time) (launch.Grant, error) {
+				return launch.Check(ctx, db, id, now)
+			}
+			blind := dastBlind
+			dastBlind = 500 * time.Millisecond
+			defer func() { dastBlind = blind }()
+			w.hold, w.started = true, make(chan string, 1)
+			id := w.queue("passive", allTools)
+			done := make(chan error, 1)
+			go func() { done <- w.env.RunDAST(context.Background(), RunDASTArgs{OrgID: w.org, ScanID: id}) }()
+			<-w.started
+			release := w.holdProject()
+			defer release()
+			select {
+			case <-w.procs[0].closed:
+				t.Fatal("stopped though nobody asked for it")
+			case <-time.After(time.Second):
+			}
+			owner(t, w.org, fmt.Sprintf(press, w.org, w.target))
+			select {
+			case <-w.procs[0].closed:
+			case <-time.After(20 * dastPoll):
+				t.Error("the traffic goes on")
+			}
+			release()
+			w.wait(done)
+			w.settled(id)
+			if status, got, _ := w.scanState(id); status != "failed" || got != code {
+				t.Errorf("%s %s", status, got)
+			}
+		})
+	}
+}
+
+// Nor does a new scan that waits for the project hold up the switch, which it
+// sees once it goes on.
+func TestDASTCreateDoesNotBlockPause(t *testing.T) {
+	w := newDynWorld(t)
+	release := w.holdProject()
+	defer release()
+	created := make(chan error, 1)
+	go func() { created <- w.create() }()
+	for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+		w.one(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FROM dast_target%')`, &waiting)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := db.WithOrg(ctx, ownerPool, w.org, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE organization SET dast_paused = true WHERE id = $1`, w.org)
+		return err
+	}); err != nil {
+		t.Error("the switch can't be pressed:", err)
+	}
+	release()
+	var le *launch.Error
+	if err := <-created; !errors.As(err, &le) || le.Code != dast.ErrPaused {
+		t.Error("the scan doesn't see the switch:", err)
 	}
 }
 

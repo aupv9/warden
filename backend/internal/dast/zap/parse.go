@@ -307,9 +307,13 @@ func (p *parser) alert() error {
 	p.lost = p.lost || over
 	// The group's texts are cleaned once, not for each kind: they can be long.
 	// Any of its instances may be the one they are about.
+	desc, err := unquote(p.ctx, report.Plain(string(a.desc)), held)
+	if err != nil {
+		return err
+	}
 	f := dast.Finding{
 		Tool: dast.ToolZAP, RuleID: string(a.plugin), Title: report.Line(report.Plain(string(a.name)), report.MaxTitle),
-		Description: unquote(report.Plain(string(a.desc)), held), Remediation: report.Plain(string(a.solution)), CWE: report.CWE(string(a.cwe)),
+		Description: desc, Remediation: report.Plain(string(a.solution)), CWE: report.CWE(string(a.cwe)),
 	}
 	for _, k := range kinds {
 		a.ref, a.confidence = k.ref, k.confidence
@@ -383,16 +387,47 @@ func (p *parser) add(f dast.Finding, a alert, held []instance, over bool) error 
 // unquote takes what the target sent out of a description: some rules write
 // their evidence into it. Evidence is the one field that is screened for
 // secrets later.
-func unquote(desc string, held []instance) string {
-	for _, i := range held[:min(len(held), 1000)] {
+//
+// Every text is looked for in the description as it came, and the result is
+// written once. Replacing them in turn would also find them in the marks, and in
+// what a mark and its surroundings make: a hostile report can grow without end
+// that way.
+func unquote(ctx context.Context, desc string, held []instance) (string, error) {
+	const mark = "[…]"
+	quoted, seen := make([]bool, len(desc)), map[string]bool{}
+	for _, i := range held {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		for _, q := range []scalar{i.Evidence, i.Attack} {
+			t := report.Text(string(q), report.MaxText)
 			// Shorter ones are operators and quotes, not secrets.
-			if t := report.Text(string(q), report.MaxText); len(t) >= 4 {
-				desc = strings.ReplaceAll(desc, t, "[…]")
+			if len(t) < 4 || seen[t] {
+				continue
+			}
+			seen[t] = true
+			for from := 0; ; from += len(t) {
+				n := strings.Index(desc[from:], t)
+				if n < 0 {
+					break
+				}
+				from += n
+				for k := range len(t) {
+					quoted[from+k] = true
+				}
 			}
 		}
 	}
-	return report.Text(desc, report.MaxText)
+	var b strings.Builder
+	for i := range len(desc) {
+		switch {
+		case !quoted[i]:
+			b.WriteByte(desc[i])
+		case i == 0 || !quoted[i-1]:
+			b.WriteString(mark)
+		}
+	}
+	return report.Text(b.String(), report.MaxText), nil
 }
 
 func risk(code scalar) severity.Severity {

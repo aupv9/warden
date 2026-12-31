@@ -1,12 +1,18 @@
 package egress
 
 import (
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	worker "github.com/aupv9/warden/backend/internal/dast/session"
@@ -70,4 +76,62 @@ func TestWithSession(t *testing.T) {
 		t.Error(err)
 	}
 	<-proc.done
+}
+
+// Without a client nobody gets through, but the proxy still looks at the
+// target's TLS, all of it, however soon the worker says stop (the retest of a
+// TLS issue), and signs an actor in (the test of a credential).
+func TestWithoutClients(t *testing.T) {
+	for old, minVersion := range map[string]uint16{"[TLS 1.0 TLS 1.1]": tls.VersionTLS10, "[]": tls.VersionTLS12} {
+		var hits atomic.Int32
+		target := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+		target.Listener = slowListener{target.Listener}
+		target.TLS = &tls.Config{MinVersion: minVersion}
+		target.StartTLS()
+		defer target.Close()
+		p := testPolicy(t, target.URL)
+		p.Clients, p.InsecureTLS = []dast.EgressClient{}, true
+		proc := newInProcess(t)
+		s, err := worker.Start(t.Context(), proc, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if old == "[]" { // the other one is stopped at once
+			r := &rig{t: t, addr: proc.addr}
+			for _, auth := range []string{"", proxyAuth("zap"), "Proxy-Authorization: Basic Og==\r\n"} { // ":"
+				if got := r.raw("CONNECT " + target.Listener.Addr().String() + " HTTP/1.1\r\nHost: x\r\n" + auth + "\r\n"); got.status != http.StatusProxyAuthRequired {
+					t.Errorf("%q: %+v", auth, got)
+				}
+			}
+		}
+		r := s.Stop(t.Context())
+		if r.Halted != "" || r.TLS == nil || r.TLS.VerifyError != "untrusted" || fmt.Sprint(r.TLS.OldVersions) != old || !r.TLS.OldChecked || r.Requests != 0 || hits.Load() != 0 {
+			t.Errorf("%+v %+v, %d requests", r, r.TLS, hits.Load())
+		}
+		<-proc.done
+	}
+
+	pass := secret()
+	a := newApp(t, map[string]string{"alice": pass})
+	for given, want := range map[string]dast.AuthState{pass: dast.AuthOK, "not" + pass: dast.AuthFailed} {
+		p := appPolicy(t, a, loginActor("alice", "alice", given))
+		p.Clients = nil
+		s, err := worker.Start(t.Context(), newInProcess(t), p)
+		var e *worker.Error
+		if want == dast.AuthOK && (err != nil || s.Auth()["alice"] != want) || want == dast.AuthFailed && (!errors.As(err, &e) || e.Code != dast.ErrAuthFailed) {
+			t.Errorf("%s: %v", want, err)
+		}
+		if err == nil {
+			s.Kill()
+		}
+	}
+}
+
+// slowListener is a target that isn't next door.
+type slowListener struct{ net.Listener }
+
+func (l slowListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	time.Sleep(50 * time.Millisecond)
+	return c, err
 }
