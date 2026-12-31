@@ -1448,7 +1448,8 @@ rules:
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
               # const u = new URL(target), and a test of u.hostname further down
               - patterns:
                   - pattern: new URL($X, ...)
@@ -1503,7 +1504,8 @@ rules:
                               if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
           - pattern: $X
       # An allow-list or a full-match test of the value
       - by-side-effect: true
@@ -1768,7 +1770,8 @@ rules:
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
               # const u = new URL(target), and a test of u.hostname further down
               - patterns:
                   - pattern: new URL($X, ...)
@@ -1823,7 +1826,8 @@ rules:
                               if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|assert|ensure|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed|origin|path)\w*$
           - pattern: $X
       # An allow-list or a full-match test of the value
       - by-side-effect: true

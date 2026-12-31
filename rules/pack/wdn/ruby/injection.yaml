@@ -1440,7 +1440,8 @@ rules:
           - pattern: $OBJ.$CHECK($X)
           - metavariable-regex:
               metavariable: $CHECK
-              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+              # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+              regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(has|valid|allow|allowed|permitted|known|supported)\w*\?$
           - focus-metavariable: $X
       # The whole value matches a pattern (^ and $ would be one line's)
       - by-side-effect: true
@@ -1602,7 +1603,8 @@ rules:
                       - pattern: $M.$CHECK($X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
               # uri = URI.parse(url), and a test of uri.host further down
               - patterns:
                   - pattern-either:
@@ -1677,7 +1679,8 @@ rules:
                               end
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1798,7 +1801,8 @@ rules:
           - pattern: $OBJ.$CHECK($X)
           - metavariable-regex:
               metavariable: $CHECK
-              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+              # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+              regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(has|valid|allow|allowed|permitted|known|supported)\w*\?$
           - focus-metavariable: $X
       # The whole value matches a pattern (^ and $ would be one line's)
       - by-side-effect: true
@@ -1960,7 +1964,8 @@ rules:
                       - pattern: $M.$CHECK($X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
               # uri = URI.parse(url), and a test of uri.host further down
               - patterns:
                   - pattern-either:
@@ -2036,7 +2041,8 @@ rules:
                               end
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
           - pattern: $X
       - pattern: url_from(...)
       - pattern: request.fullpath

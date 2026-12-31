@@ -129,4 +129,40 @@ class ReportsController < ApplicationController
     # ruleid: unsafe-deserialization
     Marshal.load(params[:data])
   end
+
+  # "Is this a URL at all?" says nothing about where it leads.
+  def fetch_syntax
+    target = params[:url]
+    return unless valid_url?(target)
+    # ruleid: ssrf
+    HTTParty.get(target)
+  end
+
+  def fetch_syntax_call
+    target = params[:url]
+    validate_url(target)
+    # ruleid: ssrf
+    HTTParty.get(target)
+  end
+
+  def fetch_allowed
+    target = params[:url]
+    return unless allowed_host?(target)
+    # ok: ssrf
+    HTTParty.get(target)
+  end
+
+  def go_syntax
+    target = params[:next]
+    return unless valid_url?(target)
+    # ruleid: open-redirect
+    redirect_to target, allow_other_host: true
+  end
+
+  def go_safe
+    target = params[:next]
+    return unless safe_url?(target)
+    # ok: open-redirect
+    redirect_to target, allow_other_host: true
+  end
 end

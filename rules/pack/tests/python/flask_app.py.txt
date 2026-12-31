@@ -233,3 +233,48 @@ def no_parents():
     file = (Path("/srv/files") / request.args["name"]).resolve()
     # ruleid: path-traversal
     return send_file(file)
+
+
+# "Is this a URL at all?" says nothing about where it leads.
+@app.route("/fetch-syntax")
+def fetch_syntax():
+    target = request.args["url"]
+    if not is_valid_url(target):
+        abort(400)
+    # ruleid: ssrf
+    requests.get(target)
+
+
+@app.route("/fetch-syntax-call")
+def fetch_syntax_call():
+    target = request.args["url"]
+    validate_url(target)
+    # ruleid: ssrf
+    requests.get(target)
+
+
+@app.route("/fetch-allowed")
+def fetch_allowed():
+    target = request.args["url"]
+    if not is_allowed_host(target):
+        abort(400)
+    # ok: ssrf
+    requests.get(target)
+
+
+@app.route("/go-syntax")
+def go_syntax():
+    target = request.args["next"]
+    if not is_valid_url(target):
+        abort(400)
+    # ruleid: open-redirect
+    return redirect(target)
+
+
+@app.route("/go-safe")
+def go_safe():
+    target = request.args["next"]
+    if not is_safe_url(target):
+        abort(400)
+    # ok: open-redirect
+    return redirect(target)

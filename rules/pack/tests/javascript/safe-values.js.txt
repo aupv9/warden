@@ -143,3 +143,61 @@ app.post('/login-present', async (req, res) => {
   // ruleid: nosql-injection
   await User.findOne({ email: req.body.email });
 });
+
+// "Is this a URL at all?" says nothing about where it leads.
+app.get('/syntax-early', async (req, res) => {
+  const target = req.query.url;
+  if (!isValidUrl(target)) return res.sendStatus(400);
+  // ruleid: ssrf
+  await axios.get(target);
+});
+
+app.get('/syntax-inside', async (req, res) => {
+  const target = req.query.url;
+  if (validator.isUrl(target)) {
+    // ruleid: ssrf
+    await axios.get(target);
+  }
+});
+
+app.get('/syntax-call', async (req, res) => {
+  const target = req.query.url;
+  checkUrl(target);
+  // ruleid: ssrf
+  await axios.get(target);
+});
+
+app.get('/allowed-host', async (req, res) => {
+  const target = req.query.url;
+  if (!isAllowedHost(target)) return res.sendStatus(400);
+  // ok: ssrf
+  await axios.get(target);
+});
+
+app.get('/safe-url', async (req, res) => {
+  const target = req.query.url;
+  assertSafeUrl(target);
+  // ok: ssrf
+  await axios.get(target);
+});
+
+app.get('/go-syntax', (req, res) => {
+  const target = req.query.next;
+  if (!isValidUrl(target)) return res.sendStatus(400);
+  // ruleid: open-redirect
+  res.redirect(target);
+});
+
+app.get('/go-local', (req, res) => {
+  const target = req.query.next;
+  if (!isLocalUrl(target)) return res.sendStatus(400);
+  // ok: open-redirect
+  res.redirect(target);
+});
+
+app.get('/go-valid-redirect', (req, res) => {
+  const target = req.query.next;
+  if (!isValidRedirect(target)) return res.sendStatus(400);
+  // ok: open-redirect
+  res.redirect(target);
+});
