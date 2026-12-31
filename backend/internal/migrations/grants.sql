@@ -42,7 +42,7 @@ DO $$ BEGIN
     REVOKE UPDATE, DELETE, TRUNCATE ON dast_approval FROM warden_app;
     GRANT UPDATE (status, decided_by, decided_at, note) ON dast_approval TO warden_app;
     REVOKE UPDATE, TRUNCATE ON dast_credential FROM warden_app;
-    GRANT UPDATE (is_default, kind, config, secret_enc, key_id, updated_at, last_used_at, last_error) ON dast_credential TO warden_app;
+    GRANT UPDATE (is_default, kind, config, identity, secret_enc, key_id, updated_at, last_used_at, last_error) ON dast_credential TO warden_app;
     REVOKE UPDATE, DELETE, TRUNCATE ON dast_scenario FROM warden_app;
     GRANT UPDATE (title, severity, enabled, current_version, updated_at, deleted_at) ON dast_scenario TO warden_app;
     REVOKE UPDATE, DELETE, TRUNCATE ON dast_scenario_version FROM warden_app;

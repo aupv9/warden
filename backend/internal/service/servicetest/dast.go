@@ -186,7 +186,7 @@ func (f *Fake) InsertDASTVersion(_ context.Context, v service.NewDASTVersion) er
 	actors := []service.DASTActor{}
 	for _, c := range f.st.dast.creds {
 		if c.TargetID == v.TargetID {
-			actors = append(actors, service.DASTActor{Name: c.Actor, Kind: c.Kind, IsDefault: c.IsDefault})
+			actors = append(actors, service.DASTActor{Name: c.Actor, Kind: c.Kind, IsDefault: c.IsDefault, Identity: c.Identity})
 		}
 	}
 	slices.SortFunc(actors, func(a, b service.DASTActor) int { return strings.Compare(a.Name, b.Name) })
@@ -474,7 +474,7 @@ func (f *Fake) UpdateDASTCredential(_ context.Context, c service.DASTCredentialR
 	}
 	old.IsDefault, old.Kind, old.Config, old.UpdatedAt = c.IsDefault, c.Kind, c.Config, c.UpdatedAt
 	if c.SecretEnc != nil {
-		old.SecretEnc, old.KeyID, old.LastError = c.SecretEnc, c.KeyID, nil
+		old.SecretEnc, old.KeyID, old.Identity, old.LastError = c.SecretEnc, c.KeyID, c.Identity, nil
 	}
 	if err := f.oneDefault(old); err != nil {
 		return err

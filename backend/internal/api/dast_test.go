@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/apispec"
 	"github.com/aupv9/warden/backend/internal/dast/verify"
 	"github.com/aupv9/warden/backend/internal/notify"
 	"github.com/aupv9/warden/backend/internal/service"
@@ -102,11 +104,17 @@ const reason = "the monthly test of the shop before its release"
 // approve requests as the owner and approves as the lead.
 func (e *dastEnv) approve(path string, window any) string {
 	e.t.Helper()
-	r := e.do("POST", path+"/approvals", owner, map[string]any{"reason": reason, "expires_in_days": 30, "window": window})
+	r := e.do("POST", path+"/approvals", owner, map[string]any{"version": e.version(path), "reason": reason, "expires_in_days": 30, "window": window})
 	e.expect(r, 201, "")
 	id := r.obj()["id"].(string)
 	e.expect(e.do("POST", "/dast/approvals/"+id+"/decision", lead, map[string]any{"decision": "approve"}), 200, "")
 	return id
+}
+
+// version is the target's current one, as the owner reads it.
+func (e *dastEnv) version(path string) any {
+	e.t.Helper()
+	return e.do("GET", path, owner, nil).obj()["version"]
 }
 
 func (e *dastEnv) scan(path, email, profile string) resp {
@@ -248,16 +256,16 @@ func TestDASTApprovals(t *testing.T) {
 	e := newDASTEnv(t)
 	_, path := e.target(e.web, "shop", "production")
 	window := map[string]any{"days": []int{1}, "start": "10:00", "end": "14:00", "timezone": "UTC"}
-	ask := map[string]any{"reason": reason, "expires_in_days": 30, "window": window}
+	ask := map[string]any{"version": 1, "reason": reason, "expires_in_days": 30, "window": window}
 	e.expect(e.do("POST", path+"/approvals", owner, ask), 409, "DAST_NOT_VERIFIED")
 	e.f.SetDASTVerified(uuid.MustParse(path[len(path)-36:]))
 	e.expect(e.do("POST", path+"/approvals", dev, ask), 403, "FORBIDDEN")
 	r := e.do("POST", path+"/approvals", owner, map[string]any{"reason": "short", "expires_in_days": 181, "window": nil})
-	if e.expect(r, 422, "VALIDATION_FAILED"); len(fields(r)) != 3 {
+	if e.expect(r, 422, "VALIDATION_FAILED"); len(fields(r)) != 4 || fields(r)["version"] == nil {
 		t.Fatal(r.body)
 	}
 	bad := map[string]any{"days": []int{1, 1}, "start": "10:00", "end": "10:00", "timezone": "Nowhere"}
-	e.expect(e.do("POST", path+"/approvals", owner, map[string]any{"reason": reason, "expires_in_days": 1, "window": bad}), 422, "VALIDATION_FAILED")
+	e.expect(e.do("POST", path+"/approvals", owner, map[string]any{"version": 1, "reason": reason, "expires_in_days": 1, "window": bad}), 422, "VALIDATION_FAILED")
 
 	decide := func(id, email, decision, note string) resp {
 		return e.do("POST", "/dast/approvals/"+id+"/decision", email, map[string]any{"decision": decision, "note": note})
@@ -304,6 +312,13 @@ func TestDASTApprovals(t *testing.T) {
 	if n := e.do("GET", "/dast", lead2, nil).obj()["pending_approvals"]; n != 0.0 {
 		t.Fatal(n)
 	}
+	// A request is about the version its author read. Else the lead, who changed
+	// the target a moment ago, would approve what only they have seen.
+	r = e.do("POST", path+"/approvals", owner, ask)
+	if e.expect(r, 409, "VERSION_CONFLICT"); len(e.do("GET", path+"/approvals", viewer, nil).items()) != 1 {
+		t.Fatal("a request about another version was made")
+	}
+	ask["version"] = 2
 	r = e.do("POST", path+"/approvals", owner, ask) // the outdated one isn't in the way
 	e.expect(r, 201, "")
 	id = r.obj()["id"].(string)
@@ -447,7 +462,8 @@ func TestDASTCredentials(t *testing.T) {
 }
 
 // An approval covers the actors its approver saw: whatever changes who signs in
-// makes a new version, which nobody has approved; a rotated secret doesn't.
+// makes a new version, which nobody has approved. Only another password for the
+// same account doesn't.
 func TestDASTCredentialVersions(t *testing.T) {
 	e := newDASTEnv(t, func(c *service.Config) { c.DAST.RateLimitPerHour = 0 })
 	type m = map[string]any
@@ -469,7 +485,7 @@ func TestDASTCredentialVersions(t *testing.T) {
 	approve := func(actors string) {
 		t.Helper()
 		approval = e.approve(path, nil)
-		a := e.do("GET", path+"/approvals", viewer, nil).items()[0].(m)
+		a := e.do("GET", path+"/approvals", lead, nil).items()[0].(m)
 		conforms(t, "DastApproval", a)
 		if a["id"] != approval || fmt.Sprint(a["actors"]) != actors || a["version"] != float64(version) || a["current"] != true {
 			t.Fatalf("%v, want actors %s of version %d", a, actors, version)
@@ -483,7 +499,15 @@ func TestDASTCredentialVersions(t *testing.T) {
 	approve("[]")
 
 	var alice, bob string
-	const both = "[map[is_default:false kind:bearer name:alice] map[is_default:true kind:basic name:bob]]"
+	const both = "[map[identity:<nil> is_default:false kind:bearer name:alice] map[identity:bob is_default:true kind:basic name:bob]]"
+	bobs := func(user, password string) func() resp {
+		return func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"username": user, "password": password}})
+		}
+	}
+	only := func(kind, identity string) string {
+		return fmt.Sprintf("[map[identity:%s is_default:true kind:%s name:bob]]", identity, kind)
+	}
 	for _, c := range []struct {
 		name   string
 		change func() resp
@@ -493,26 +517,53 @@ func TestDASTCredentialVersions(t *testing.T) {
 			r := e.do("POST", creds, owner, m{"actor": "alice", "kind": "header", "config": m{"header_name": "X-Key"}, "secret": m{"value": dastSecret}})
 			alice = r.obj()["id"].(string)
 			return r
-		}, "[map[is_default:true kind:header name:alice]]"},
+		}, "[map[identity:<nil> is_default:true kind:header name:alice]]"},
 		{"config", func() resp {
 			return e.do("PATCH", creds+"/"+alice, owner, m{"config": m{"header_name": "X-Other"}, "secret": m{"value": dastSecret}})
-		}, "[map[is_default:true kind:header name:alice]]"},
+		}, "[map[identity:<nil> is_default:true kind:header name:alice]]"},
 		{"kind", func() resp {
 			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "secret": m{"value": dastSecret}})
-		}, "[map[is_default:true kind:bearer name:alice]]"},
-		{"rotate", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"secret": m{"value": dastSecret + "2"}}) }, ""},
+		}, "[map[identity:<nil> is_default:true kind:bearer name:alice]]"},
+		{"another token, of anyone", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"secret": m{"value": dastSecret + "2"}}) },
+			"[map[identity:<nil> is_default:true kind:bearer name:alice]]"},
+		{"the same token", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"secret": m{"value": dastSecret + "2"}}) },
+			"[map[identity:<nil> is_default:true kind:bearer name:alice]]"},
 		{"nothing new", func() resp {
-			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "is_default": true, "config": m{}, "secret": m{"value": dastSecret}})
+			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "is_default": true, "config": m{}})
 		}, ""},
 		{"refused", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "basic"}) }, ""},
 		{"add another", func() resp {
 			r := e.do("POST", creds, owner, m{"actor": "bob", "kind": "basic", "is_default": true, "config": m{}, "secret": m{"username": "bob", "password": dastSecret}})
 			bob = r.obj()["id"].(string)
+			conforms(t, "DastCredential", r.obj())
+			if r.obj()["identity"] != "bob" {
+				t.Fatal(r.body)
+			}
 			return r
 		}, both},
 		{"default", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"is_default": true}) },
-			"[map[is_default:true kind:bearer name:alice] map[is_default:false kind:basic name:bob]]"},
-		{"delete", func() resp { return e.do("DELETE", creds+"/"+alice, owner, nil) }, "[map[is_default:true kind:basic name:bob]]"},
+			"[map[identity:<nil> is_default:true kind:bearer name:alice] map[identity:bob is_default:false kind:basic name:bob]]"},
+		{"delete", func() resp { return e.do("DELETE", creds+"/"+alice, owner, nil) }, only("basic", "bob")},
+		{"password", bobs("bob", dastSecret+"3"), ""},
+		{"user name", bobs("admin", dastSecret), only("basic", "admin")},
+		{"key as the user name", bobs(dastSecret+strings.Repeat("a1B", 9), dastSecret), only("basic", "<nil>")},
+		{"password behind a key", bobs(dastSecret+strings.Repeat("a1B", 9), dastSecret+"3"), only("basic", "<nil>")},
+		{"password as the user name", bobs(dastSecret, dastSecret), only("basic", "<nil>")},
+		{"client", func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"kind": "oauth2_client_credentials", "config": m{"token_path": "/token"}, "secret": m{"client_id": "c1", "client_secret": dastSecret}})
+		}, only("oauth2_client_credentials", "c1")},
+		{"client secret", func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"client_id": "c1", "client_secret": dastSecret + "2"}})
+		}, ""},
+		{"client id", func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"client_id": "c2", "client_secret": dastSecret}})
+		}, only("oauth2_client_credentials", "c2")},
+		{"login", func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"kind": "login", "config": m{"login": m{"path": "/login", "format": "json", "fields": m{"p": "{password}"}}}, "secret": m{"password": dastSecret}})
+		}, only("login", "<nil>")},
+		{"login by password alone", func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"password": dastSecret + "2"}})
+		}, only("login", "<nil>")},
 	} {
 		if state()["approval"] != "approved" {
 			t.Fatal(c.name, "starts without an approval")
@@ -541,9 +592,20 @@ func TestDASTCredentialVersions(t *testing.T) {
 	if v["version"] != float64(version) || !strings.Contains(fmt.Sprint(v["actors"]), "bob") {
 		t.Fatal(v)
 	}
+	conforms(t, "DastActor", v["actors"].([]any)[0].(m))
+
+	// Whose accounts they are is for who manages the target or approves.
+	e.f.AddProjectMember(e.web, e.u[outsider], "viewer")
+	for who, sees := range map[string]bool{lead: true, admin: true, owner: true, dev: false, viewer: false, outsider: false} {
+		for _, p := range []string{path + "/versions", path + "/approvals", "/dast/approvals"} {
+			if r := e.do("GET", p, who, nil); r.code != 200 || strings.Contains(r.body, `"identity":"c2"`) != sees || !strings.Contains(r.body, `"name":"bob"`) {
+				t.Errorf("%s as %.5s: %d %.300s", p, who, r.code, r.body)
+			}
+		}
+	}
 
 	// A request made before the change can't be approved after it.
-	r := e.do("POST", path+"/approvals", owner, m{"reason": reason, "expires_in_days": 30, "window": nil})
+	r := e.do("POST", path+"/approvals", owner, m{"version": version, "reason": reason, "expires_in_days": 30, "window": nil})
 	e.expect(r, 201, "")
 	e.expect(e.do("DELETE", creds+"/"+bob, owner, nil), 204, "")
 	e.expect(e.do("POST", "/dast/approvals/"+r.obj()["id"].(string)+"/decision", lead, m{"decision": "approve"}), 409, "CONFLICT")
@@ -553,7 +615,7 @@ func TestDASTCredentialVersions(t *testing.T) {
 			audits++
 		}
 	}
-	if audits != 7 {
+	if audits != 17 {
 		t.Errorf("%d audit entries name the new version", audits)
 	}
 }
@@ -625,6 +687,135 @@ func TestDASTCredentialValidation(t *testing.T) {
 		l["csrf_path"], l["csrf_field"], l["token_pointer"] = "/login", "csrf", "/data/access~1token"
 	})
 	e.expect(e.do("POST", path+"/credentials", owner, ok), 201, "")
+}
+
+// A sign-in is a POST nobody approved: it stays out of what the target excludes,
+// whichever of the two is set first.
+func TestDASTSignInOutsideExcludedPaths(t *testing.T) {
+	e := newDASTEnv(t)
+	type m = map[string]any
+	_, path := e.target(e.web, "shop", "production")
+	cfg := e.do("GET", path, owner, nil).obj()["config"].(m)
+	exclude := func(version int, paths ...string) resp {
+		cfg["exclude_paths"], cfg["include_paths"] = paths, []string{"/shop"}
+		return e.do("PATCH", path, owner, m{"config": cfg, "version": version})
+	}
+	e.expect(exclude(1, "/admin", "/logout"), 200, "")
+	creds := path + "/credentials"
+	login := func(actor, path, csrf string) m {
+		l := m{"path": path, "format": "json", "fields": m{"confirm": "yes", "pw": "{password}"}}
+		if csrf != "" {
+			l["csrf_path"], l["csrf_field"] = csrf, "csrf"
+		}
+		return m{"actor": actor, "kind": "login", "config": m{"login": l}, "secret": m{"password": dastSecret}}
+	}
+	oauth := func(path string) m {
+		return m{"actor": "api", "kind": "oauth2_client_credentials", "config": m{"token_path": path}, "secret": m{"client_id": "c", "client_secret": dastSecret}}
+	}
+	for _, c := range []struct {
+		body  m
+		field string
+	}{
+		{login("a", "/admin/purge", ""), "config.login.path"},
+		{login("a", "/ADMIN", ""), "config.login.path"},
+		{login("a", "/login", "/logout/"), "config.login.csrf_path"},
+		{oauth("/admin/token"), "config.token_path"},
+	} {
+		if r := e.do("POST", creds, owner, c.body); r.code != 422 || fields(r)[c.field] == nil {
+			t.Errorf("%v: %d %s", c.body["config"], r.code, r.body)
+		}
+	}
+	// Outside include_paths is where a login often is.
+	r := e.do("POST", creds, owner, login("clerk", "/login", "/login/page"))
+	e.expect(r, 201, "")
+	id := r.obj()["id"].(string)
+	e.expect(e.do("POST", creds, owner, oauth("/oauth/token")), 201, "")
+	moved := login("clerk", "/admin/purge", "")
+	if r = e.do("PATCH", creds+"/"+id, owner, m{"config": moved["config"], "secret": moved["secret"]}); fields(r)["config.login.path"] == nil {
+		t.Fatal(r.body)
+	}
+	for _, p := range []string{"/login", "/Login/Page", "/oauth"} {
+		if r = exclude(4, "/admin", p); r.code != 422 || fields(r)["config.exclude_paths"] == nil {
+			t.Errorf("%s: %d %s", p, r.code, r.body)
+		}
+	}
+	if v := e.version(path); v != 4.0 {
+		t.Fatal(v)
+	}
+	e.expect(exclude(4, "/admin", "/loginx"), 200, "")
+}
+
+// Reading an API description takes seconds of a core at worst: not for whoever
+// may not save it, not while a transaction is open, and not many at once.
+func TestDASTSpecIsParsedApart(t *testing.T) {
+	var calls atomic.Int32
+	parse := make(chan func(), 1)
+	e := newDASTEnv(t, func(c *service.Config) {
+		c.DAST.ParseSpec = func(b []byte) (*apispec.API, []apispec.Problem) {
+			calls.Add(1)
+			select {
+			case f := <-parse:
+				f()
+			default:
+			}
+			return apispec.Parse(b)
+		}
+	})
+	const spec = `{"openapi":"3.0.0","info":{"title":"Shop"},"paths":{"/a":{"get":{}}}}`
+	_, path := e.target(e.web, "shop", "staging")
+	body := targetBody("blog", "staging")
+	body["api_spec"] = spec
+	change := map[string]any{"api_spec": spec, "version": 1}
+	e.expect(e.do("POST", e.targets(e.web), dev, body), 403, "FORBIDDEN")
+	e.expect(e.do("PATCH", path, dev, change), 403, "FORBIDDEN")
+	e.expect(e.do("PATCH", path, outsider, change), 404, "NOT_FOUND")
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("parsed %d times for people who may not save it", n)
+	}
+	// The fake database runs one transaction at a time, so this ends only if
+	// none is open while the description is parsed. What it finds then is
+	// checked again: someone else's change isn't overwritten.
+	open := make(chan int, 1)
+	parse <- func() {
+		done := make(chan int, 1)
+		go func() {
+			done <- e.env.do("PATCH", path, lead, map[string]any{"environment": "ephemeral", "version": 1}).code
+		}()
+		select {
+		case code := <-done:
+			open <- code
+		case <-time.After(5 * time.Second):
+			open <- 0
+		}
+	}
+	r := e.do("PATCH", path, owner, change)
+	if code := <-open; code != 200 {
+		t.Fatalf("a transaction was open during the parse (%d)", code)
+	}
+	e.expect(r, 409, "VERSION_CONFLICT")
+	change["version"] = 2
+	r = e.do("PATCH", path, owner, change)
+	if e.expect(r, 200, ""); r.obj()["api_spec"].(map[string]any)["title"] != "Shop" {
+		t.Fatal(r.body)
+	}
+
+	// Two at a time; the third is told to come back instead of waiting.
+	release, busy := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	for range 2 {
+		parse <- func() { busy <- struct{}{}; <-release }
+		wg.Go(func() { e.env.do("PATCH", path, owner, change) })
+		<-busy
+	}
+	start := time.Now()
+	r = e.do("POST", e.targets(e.web), owner, body)
+	if e.expect(r, 429, "RATE_LIMITED"); r.header.Get("Retry-After") == "" || time.Since(start) > 10*time.Second {
+		t.Fatal(r.header, time.Since(start))
+	}
+	e.expect(e.do("GET", path, viewer, nil), 200, "") // the rest goes on
+	close(release)
+	wg.Wait()
+	e.expect(e.do("POST", e.targets(e.web), owner, body), 201, "")
 }
 
 func TestDASTWithoutAKey(t *testing.T) {

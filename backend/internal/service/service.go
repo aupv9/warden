@@ -65,6 +65,8 @@ type Service struct {
 	metrics *ttlCache
 	// scenarios: what lists show of scenarios' bodies (dast_scenarios.go).
 	scenarios scenarioCache
+	// specSlots bounds the API descriptions read at once (dast_targets.go).
+	specSlots chan struct{}
 }
 
 func New(db DB, objects ObjectStore, cfg Config, log *slog.Logger) *Service {
@@ -74,7 +76,8 @@ func New(db DB, objects ObjectStore, cfg Config, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, objects: objects, cfg: cfg, log: log, now: time.Now, metrics: &ttlCache{}}
+	return &Service{db: db, objects: objects, cfg: cfg, log: log, now: time.Now, metrics: &ttlCache{},
+		specSlots: make(chan struct{}, maxSpecParses)}
 }
 
 // SetClock replaces the clock (tests).

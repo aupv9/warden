@@ -118,7 +118,7 @@ func (r *Repo) DecideDASTApproval(ctx context.Context, d service.DASTDecision) e
 }
 
 func (r *Repo) DASTCredentials(ctx context.Context, targetID uuid.UUID) ([]service.DASTCredential, error) {
-	rows, _ := r.tx.Query(ctx, `SELECT c.id, c.actor, c.is_default, c.kind, c.config, u.id, u.email::text, u.display_name,
+	rows, _ := r.tx.Query(ctx, `SELECT c.id, c.actor, c.is_default, c.kind, c.config, c.identity, u.id, u.email::text, u.display_name,
 			c.created_at, c.updated_at, c.last_used_at, c.last_error
 		FROM dast_credential c JOIN app_user u ON u.id = c.created_by WHERE c.target_id = $1 ORDER BY c.created_at, c.id`, targetID)
 	return collect(rows, func(row pgx.CollectableRow) (service.DASTCredential, error) {
@@ -126,7 +126,7 @@ func (r *Repo) DASTCredentials(ctx context.Context, targetID uuid.UUID) ([]servi
 			c      service.DASTCredential
 			config []byte
 		)
-		if err := row.Scan(&c.ID, &c.Actor, &c.IsDefault, &c.Kind, &config, &c.CreatedBy.ID, &c.CreatedBy.Email, &c.CreatedBy.DisplayName,
+		if err := row.Scan(&c.ID, &c.Actor, &c.IsDefault, &c.Kind, &config, &c.Identity, &c.CreatedBy.ID, &c.CreatedBy.Email, &c.CreatedBy.DisplayName,
 			&c.CreatedAt, &c.UpdatedAt, &c.LastUsedAt, &c.LastError); err != nil {
 			return c, err
 		}
@@ -140,9 +140,9 @@ func (r *Repo) InsertDASTCredential(ctx context.Context, c service.DASTCredentia
 		return err
 	}
 	_, err = r.tx.Exec(ctx, `INSERT INTO dast_credential (id, org_id, target_id, actor, is_default, kind, config, secret_enc, key_id,
-			created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		c.ID, c.OrgID, c.TargetID, c.Actor, c.IsDefault, c.Kind, config, c.SecretEnc, c.KeyID, c.CreatedBy.ID, c.CreatedAt.T(), c.UpdatedAt.T())
+			created_by, created_at, updated_at, identity)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		c.ID, c.OrgID, c.TargetID, c.Actor, c.IsDefault, c.Kind, config, c.SecretEnc, c.KeyID, c.CreatedBy.ID, c.CreatedAt.T(), c.UpdatedAt.T(), c.Identity)
 	return mapErr(err)
 }
 
@@ -154,8 +154,9 @@ func (r *Repo) UpdateDASTCredential(ctx context.Context, c service.DASTCredentia
 	// The outcome of the last sign-in stays when only the default moved.
 	_, err = r.tx.Exec(ctx, `UPDATE dast_credential SET is_default = $2, kind = $3, config = $4, updated_at = $5,
 			secret_enc = coalesce($6, secret_enc), key_id = CASE WHEN $6::bytea IS NULL THEN key_id ELSE $7 END,
-			last_error = CASE WHEN $6::bytea IS NULL THEN last_error END
-		WHERE id = $1`, c.ID, c.IsDefault, c.Kind, config, c.UpdatedAt.T(), c.SecretEnc, c.KeyID)
+			last_error = CASE WHEN $6::bytea IS NULL THEN last_error END,
+			identity = CASE WHEN $6::bytea IS NULL THEN identity ELSE $8 END
+		WHERE id = $1`, c.ID, c.IsDefault, c.Kind, config, c.UpdatedAt.T(), c.SecretEnc, c.KeyID, c.Identity)
 	return mapErr(err)
 }
 

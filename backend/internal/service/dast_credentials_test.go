@@ -41,11 +41,12 @@ func FuzzDASTCredentialHeader(f *testing.F) {
 	})
 }
 
-// A sign-in that is accepted goes to the target, sends the secrets only as
+// A sign-in that is accepted goes to the target but not where nothing may, sends the secrets only as
 // whole values, and shows none of them in its config.
 func FuzzDASTCredentialLogin(f *testing.F) {
 	f.Add("/login", "user", "{username}", "", "")
 	f.Add("//evil.example/x", "password", "abc{password}", "/login", "csrf")
+	f.Add("/Admin/purge", "confirm", "yes", "/admin", "csrf")
 	f.Add("/login?next=", "a", "{password}{totp}", "/../x", "pw")
 	f.Fuzz(func(t *testing.T, path, field, value, csrfPath, csrfField string) {
 		l := &dast.Login{Path: path, Format: "form", Fields: map[string]string{"pw": "{password}", field: value}, CSRFPath: csrfPath, CSRFField: csrfField}
@@ -54,11 +55,16 @@ func FuzzDASTCredentialLogin(f *testing.F) {
 			sec.Username = "u"
 		}
 		fe := fieldErrors{}
-		validDASTCredential(fe, dast.CredLogin, dast.CredentialConfig{Login: l}, sec)
+		cfg := dast.CredentialConfig{Login: l}
+		validDASTCredential(fe, dast.CredLogin, cfg, sec)
+		signInExcluded(fe, cfg, []string{"/admin"})
 		if len(fe) > 0 {
 			return
 		}
 		for _, p := range []string{path, csrfPath} {
+			if first, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/"); strings.EqualFold(first, "admin") {
+				t.Fatalf("path %q is excluded", p)
+			}
 			r, err := http.NewRequest("GET", "https://shop.example"+p, nil)
 			if err != nil || r.URL.Host != "shop.example" || r.URL.RawQuery != "" || strings.HasPrefix(p, "//") {
 				t.Fatalf("path %q leaves the target: %v", p, err)

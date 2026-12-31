@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -63,7 +64,7 @@ func dastTarget(t *testing.T, svc *service.Service, w *world, f orgFixture, key,
 
 func approveDAST(t *testing.T, svc *service.Service, owner, lead *service.Actor, project, target uuid.UUID) uuid.UUID {
 	t.Helper()
-	a := must(svc.RequestDASTApproval(ctx, owner, project, target, service.CreateDASTApprovalInput{Reason: dastReason, ExpiresInDays: 180}))
+	a := must(svc.RequestDASTApproval(ctx, owner, project, target, service.CreateDASTApprovalInput{Version: ptr(must(svc.DASTTarget(ctx, owner, project, target)).Version), Reason: dastReason, ExpiresInDays: 180}))
 	must(svc.DecideDASTApproval(ctx, lead, a.ID, service.DASTDecisionInput{Decision: "approve"}))
 	return a.ID
 }
@@ -120,9 +121,14 @@ func TestDASTTargetsAgainstSchema(t *testing.T) {
 		t.Fatalf("%+v", vs)
 	}
 
-	// Approvals.
+	// Approvals: of the version that was read.
 	window := &dast.Window{Days: []int{1, 2, 3, 4, 5, 6, 7}, Start: "00:00", End: "23:59", Timezone: "UTC"}
-	ask := service.CreateDASTApprovalInput{Reason: dastReason, ExpiresInDays: 180, Window: window}
+	ask := service.CreateDASTApprovalInput{Version: &x.Version, Reason: dastReason, ExpiresInDays: 180, Window: window}
+	stale := ask
+	stale.Version = ptr(2)
+	if _, err := svc.RequestDASTApproval(ctx, owner, f.project, x.ID, stale); code(err) != "VERSION_CONFLICT" {
+		t.Fatal(err)
+	}
 	ap := must(svc.RequestDASTApproval(ctx, owner, f.project, x.ID, ask))
 	if ap.Window == nil || !slices.Equal(ap.Window.Days, window.Days) || ap.Version != 3 || !ap.Current || ap.Status != "pending" {
 		t.Fatalf("%+v", ap)
@@ -344,6 +350,13 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 	}
 
 	bob := must(svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: "bob", IsDefault: true, Kind: dast.CredBearer, Secret: *secret}))
+	basic := func(user, password string) func() error {
+		return func() error {
+			_, err := svc.UpdateDASTCredential(ctx, owner, f.project, x.ID, bob.ID, service.UpdateDASTCredentialInput{Kind: ptr(dast.CredBasic),
+				Secret: &dast.CredentialSecret{Username: user, Password: password}})
+			return err
+		}
+	}
 	steps := []struct {
 		name   string
 		change func() error
@@ -355,10 +368,16 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 				Config: dast.CredentialConfig{HeaderName: "X-Key"}, Secret: *secret})
 			return err
 		}, true, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
-		{"secret", func() error {
+		{"token", func() error {
 			_, err := svc.UpdateDASTCredential(ctx, owner, f.project, x.ID, bob.ID, service.UpdateDASTCredentialInput{Secret: secret})
 			return err
-		}, false, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
+		}, true, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
+		{"kind", basic("bob@shop.example", secret.Value), true,
+			[]service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "basic", IsDefault: true, Identity: ptr("bob@shop.example")}}},
+		{"password", basic("bob@shop.example", secret.Value+"2"), false,
+			[]service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "basic", IsDefault: true, Identity: ptr("bob@shop.example")}}},
+		{"account", basic("root@shop.example", secret.Value+"2"), true,
+			[]service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "basic", IsDefault: true, Identity: ptr("root@shop.example")}}},
 		{"delete", func() error { return svc.DeleteDASTCredential(ctx, owner, f.project, x.ID, bob.ID) }, true,
 			[]service.DASTActor{{Name: "alice", Kind: "header", IsDefault: true}}},
 	}
@@ -384,9 +403,23 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 		}
 		a := must(svc.DASTTargetApprovals(ctx, owner, f.project, x.ID)).Items[0]
 		v := must(svc.DASTVersions(ctx, owner, f.project, x.ID, service.PageParams{})).Items[0]
-		if v.Version != after.Version || !slices.Equal(v.Actors, s.actors) || !slices.Equal(a.Actors, s.actors) || v.Config.AuthCheck == nil {
+		if v.Version != after.Version || !reflect.DeepEqual(v.Actors, s.actors) || !reflect.DeepEqual(a.Actors, s.actors) || v.Config.AuthCheck == nil {
 			t.Fatalf("%s: %+v %+v", s.name, a.Actors, v)
 		}
+	}
+	// Moving the default, which writes no secret, keeps whose it is.
+	bob = must(svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: "bob", Kind: dast.CredBasic,
+		Secret: dast.CredentialSecret{Username: "bob", Password: secret.Value}}))
+	if c := must(svc.UpdateDASTCredential(ctx, owner, f.project, x.ID, bob.ID, service.UpdateDASTCredentialInput{IsDefault: ptr(true)})); c.Identity == nil || *c.Identity != "bob" {
+		t.Fatalf("%+v", c)
+	}
+	// As many and as long as they may be, they fit the version's row.
+	for i := range 18 {
+		must(svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: fmt.Sprintf("a%031d", i), Kind: dast.CredOAuth2,
+			Config: dast.CredentialConfig{TokenPath: "/token"}, Secret: dast.CredentialSecret{ClientID: strings.Repeat("\U0001F511", 512), ClientSecret: secret.Value}}))
+	}
+	if v := must(svc.DASTVersions(ctx, owner, f.project, x.ID, service.PageParams{Limit: "1"})).Items[0]; len(v.Actors) != 20 {
+		t.Fatal(len(v.Actors))
 	}
 	// The approver of the first version still sees the actors it had: none.
 	if all := must(svc.DASTTargetApprovals(ctx, owner, f.project, x.ID)).Items; len(all[len(all)-1].Actors) != 0 {
@@ -641,7 +674,7 @@ func TestDASTIsolationAndGrants(t *testing.T) {
 		"delete":  func() error { return svc.DeleteDASTCredential(ctx, intruder, b.project, x.ID, c.ID) },
 		"verify":  func() error { _, err := svc.VerifyDASTTarget(ctx, intruder, b.project, x.ID); return err },
 		"approval": func() error {
-			_, err := svc.RequestDASTApproval(ctx, intruder, b.project, x.ID, service.CreateDASTApprovalInput{Reason: dastReason, ExpiresInDays: 1})
+			_, err := svc.RequestDASTApproval(ctx, intruder, b.project, x.ID, service.CreateDASTApprovalInput{Version: &x.Version, Reason: dastReason, ExpiresInDays: 1})
 			return err
 		},
 		"scan": func() error {
