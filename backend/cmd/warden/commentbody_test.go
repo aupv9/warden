@@ -169,8 +169,22 @@ func checkBody(t *testing.T, c client, body string) {
 			rows++
 		case strings.HasPrefix(line, "[Scan in Warden](<https://warden.example/orgs/"), strings.HasPrefix(line, "### Warden: "),
 			line == "|---|---|---|---|---|":
-		case strings.HasPrefix(line, "The scan ended "):
-			checkEscapedText(t, strings.TrimSuffix(strings.TrimPrefix(line, "The scan ended "), "."))
+		case strings.HasPrefix(line, "The scan ended "), strings.HasPrefix(line, "The scan can't pass: "),
+			strings.HasPrefix(line, "Cut short: "):
+			line = strings.NewReplacer("The scan ended ", "", "The scan can't pass: ", "", "Cut short: ", "").Replace(line)
+			checkEscapedText(t, strings.TrimSuffix(line, "."))
+		case strings.HasPrefix(line, "Dynamic scan of target "):
+			_, auth, _ := strings.Cut(line, " answered; ")
+			checkEscapedText(t, strings.TrimSuffix(auth, "."))
+		case strings.HasPrefix(line, "- Inconclusive: "):
+			// A code span (the key), then escaped text (the reason).
+			line = strings.TrimPrefix(line, "- Inconclusive: ")
+			if fence := line[:len(line)-len(strings.TrimLeft(line, "`"))]; fence != "" {
+				i := strings.Index(line[len(fence):], fence) + 2*len(fence)
+				checkCode(t, line[:i])
+				line = line[i:]
+			}
+			checkEscapedText(t, strings.TrimPrefix(strings.TrimPrefix(line, "- "), " "))
 		case strings.ContainsAny(line, "<>@#![]`|&~$%") && !strings.HasPrefix(line, "|"):
 			t.Fatalf("unexpected markup outside the table: %q", line)
 		}

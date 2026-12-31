@@ -3,6 +3,11 @@
 // never fetch a description, follow a reference or see a server URL from it.
 package apispec
 
+import (
+	"bytes"
+	"unicode/utf8"
+)
+
 // MaxBody bounds a description as submitted, MaxStored as rendered.
 const (
 	MaxBody   = 900 << 10
@@ -56,7 +61,33 @@ type Schema struct {
 // Parse reads a description; problems is empty exactly when it is valid. The
 // result is what is stored (as its JSON, dast_target_version.api_spec).
 func Parse(body []byte) (*API, []Problem) {
-	return nil, []Problem{{Message: "apispec: not implemented"}}
+	return parse(body, MaxBody)
+}
+
+func parse(body []byte, limit int) (*API, []Problem) {
+	p := &problems{}
+	body = bytes.TrimPrefix(body, []byte("\xef\xbb\xbf"))
+	switch {
+	case len(body) > limit:
+		p.add(0, 0, "the description is larger than %d KiB", limit>>10)
+		return nil, p.list
+	case !utf8.Valid(body):
+		p.add(0, 0, "the description is not valid UTF-8")
+		return nil, p.list
+	case len(bytes.TrimSpace(body)) == 0:
+		p.add(0, 0, "the description is empty")
+		return nil, p.list
+	}
+	var api *API
+	if isSDL(body) {
+		api = parseGraphQL(p, body)
+	} else {
+		api = parseOpenAPI(p, body, MaxStored)
+	}
+	if len(p.list) > 0 {
+		return nil, p.list
+	}
+	return api, nil
 }
 
 // Templates are the operations' paths, for dast.Template.
@@ -70,6 +101,3 @@ func (a *API) Templates() []string {
 	}
 	return out
 }
-
-// OpenAPI renders an OpenAPI 3.0 document whose only server is origin.
-func (a *API) OpenAPI(origin string) ([]byte, error) { return nil, nil }
