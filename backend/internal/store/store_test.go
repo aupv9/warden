@@ -102,11 +102,11 @@ func TestBuildIssueList(t *testing.T) {
 	}{
 		{service.IssueQuery{AssigneeNone: true, KeyProject: "WEB", KeyNumber: 4, Sort: service.SortSeverity,
 			After: &service.IssueCursor{Sort: service.SortSeverity, Severity: "high", ID: uuid.New()}},
-			[]string{"i.assignee_id IS NULL", "p.key = ", "i.number = ", "(i.severity, i.id) > (", "ORDER BY i.severity ASC"}},
+			[]string{"i.assignee_id IS NULL", "p.key = ", "i.number = ", "(i.severity, (coalesce(i.code_context, 'app') <> 'app'), i.id) > (", "ORDER BY i.severity ASC"}},
 		{service.IssueQuery{Sort: service.SortUpdatedAt, After: &service.IssueCursor{Sort: service.SortUpdatedAt, UpdatedAt: now, ID: uuid.New()}},
 			[]string{"(i.updated_at, i.id) < (", "ORDER BY i.updated_at DESC"}},
 		{service.IssueQuery{Sort: service.SortDueAt, After: &service.IssueCursor{Sort: service.SortDueAt, ID: uuid.New()}},
-			[]string{"(i.due_at IS NULL AND i.id > "}},
+			[]string{"(i.due_at IS NULL AND ((coalesce(i.code_context, 'app') <> 'app'), i.id) > ("}},
 		{service.IssueQuery{Sort: service.SortEPSS, After: &service.IssueCursor{Sort: service.SortEPSS, EPSS: fptr(0.5), ID: uuid.New()}},
 			[]string{"(vi.epss < $", "OR vi.epss IS NULL OR (vi.epss = $", "ORDER BY vi.epss DESC NULLS LAST, i.id DESC", "LEFT JOIN LATERAL"}},
 		{service.IssueQuery{Sort: service.SortEPSS, After: &service.IssueCursor{Sort: service.SortEPSS, ID: uuid.New()}},
@@ -117,6 +117,8 @@ func TestBuildIssueList(t *testing.T) {
 			[]string{"i.tool = 'trivy' AND i.rule_id LIKE 'malicious:%'", "i.license_category"}},
 		{service.IssueQuery{Kind: service.KindLicense, Source: "image", Target: "ghcr.io/acme/api"},
 			[]string{"i.tool = 'trivy' AND i.rule_id LIKE 'license:%'", "i.target <> ''", "i.target = $"}},
+		{service.IssueQuery{CodeContexts: []string{"app"}, Text: "sqli"},
+			[]string{"coalesce(i.code_context, 'app') = ANY($", "FROM unnest(i.also_rules) also WHERE also ILIKE $"}},
 		// Imports: source=import is tool external, and image leaves them out.
 		{service.IssueQuery{Source: "import", Tool: service.ToolExternal, ExternalTool: "codeql"},
 			[]string{"i.tool = $", "i.external_tool = $", "i.license_category, i.external_tool"}},

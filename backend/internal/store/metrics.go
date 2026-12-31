@@ -84,7 +84,7 @@ func (r *Repo) Metrics(ctx context.Context, q service.MetricsQuery) (service.Met
 	sql = `SELECT ` + utcDay("e.created_at") + `, count(*)::int
 		FROM issue_event e JOIN issue i ON i.id = e.issue_id JOIN project p ON p.id = i.project_id
 		WHERE ` + metricsScope(&a, q.Vis, q.ProjectID) + ` AND e.org_id = p.org_id
-		AND e.type = 'status_changed' AND e.to_value = 'fixed'
+		AND e.type = 'status_changed' AND e.to_value = 'fixed' AND i.duplicate_of IS NULL
 		AND e.created_at >= ` + a.add(q.Start) + ` AND e.created_at <= ` + a.add(q.Now) + `
 		GROUP BY 1`
 	if d.Fixed, err = r.dayCounts(ctx, sql, a); err != nil {
@@ -92,12 +92,14 @@ func (r *Repo) Metrics(ctx context.Context, q service.MetricsQuery) (service.Met
 	}
 
 	// MTTR and SLA compliance over issues whose FIRST fix falls in the window.
+	// An issue closed as a duplicate was never fixed: its flaw goes on in
+	// another one.
 	a = nil
 	sql = `WITH first_fix AS (
 			SELECT i.id, i.severity, i.created_at, i.due_at, min(e.created_at) AS fixed_at
 			FROM issue i JOIN project p ON p.id = i.project_id JOIN issue_event e ON e.issue_id = i.id
 			WHERE ` + metricsScope(&a, q.Vis, q.ProjectID) + ` AND e.org_id = p.org_id
-			AND e.type = 'status_changed' AND e.to_value IN ('fixed', 'verified')
+			AND e.type = 'status_changed' AND e.to_value IN ('fixed', 'verified') AND i.duplicate_of IS NULL
 			GROUP BY i.id)
 		SELECT severity::text, avg(extract(epoch FROM fixed_at - created_at))::float8 / 3600,
 			count(*) FILTER (WHERE due_at IS NOT NULL AND fixed_at <= due_at)::int,

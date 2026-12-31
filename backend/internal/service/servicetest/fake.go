@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/ids"
 	"github.com/aupv9/warden/backend/internal/service"
@@ -75,7 +76,12 @@ type IssueRow struct {
 	Confidence   *string
 	// Dependency and Reachability, "" for none.
 	Dependency, Reachability string
+	CodeContext              string // "" is app
+	AlsoRules                []string
+	DuplicateOf              *uuid.UUID
 }
+
+func (i IssueRow) context() string { return cmp.Or(i.CodeContext, codecontext.App) }
 
 type eventRow struct {
 	service.NewEvent
@@ -824,7 +830,8 @@ func (f *Fake) summary(id uuid.UUID, now time.Time) service.IssueSummary {
 	i := f.st.Issues[id]
 	out := service.IssueSummary{ID: id, Key: f.st.Projects[i.ProjectID].Key + "-" + itoa(i.Number), ProjectID: i.ProjectID,
 		Title: i.Title, Severity: i.Severity, Status: i.Status, Tool: i.Tool, RuleID: i.RuleID, FilePath: i.FilePath,
-		Assignee: f.refp(i.AssigneeID), UpdatedAt: service.Time(i.UpdatedAt), Target: i.Target, ExternalTool: i.ExternalTool, Confidence: i.Confidence}
+		Assignee: f.refp(i.AssigneeID), UpdatedAt: service.Time(i.UpdatedAt), Target: i.Target, ExternalTool: i.ExternalTool, Confidence: i.Confidence,
+		CodeContext: i.context(), AlsoRules: append([]string{}, i.AlsoRules...)}
 	if i.Dependency != "" {
 		out.Dependency = &i.Dependency
 	}
@@ -839,6 +846,16 @@ func (f *Fake) summary(id uuid.UUID, now time.Time) service.IssueSummary {
 		out.PastSLA = i.DueAt.Before(now) && active(i.Status)
 	}
 	return out
+}
+
+func appFirst(a, b service.IssueSummary) int {
+	other := func(i service.IssueSummary) int {
+		if i.CodeContext == codecontext.App {
+			return 0
+		}
+		return 1
+	}
+	return cmp.Compare(other(a), other(b))
 }
 
 func itoa(n int) string {
@@ -863,7 +880,8 @@ func (f *Fake) match(q service.IssueQuery, id uuid.UUID, i IssueRow) bool {
 		!f.matchIntel(q, i),
 		!matchDependency(q, i),
 		!matchCompliance(q, i),
-		q.Text != "" && !strings.Contains(strings.ToLower(i.Title+" "+i.RuleID), strings.ToLower(q.Text)):
+		len(q.CodeContexts) > 0 && !slices.Contains(q.CodeContexts, i.context()),
+		q.Text != "" && !strings.Contains(strings.ToLower(i.Title+" "+i.RuleID+" "+strings.Join(i.AlsoRules, " ")), strings.ToLower(q.Text)):
 		return false
 	}
 	return true
@@ -882,13 +900,13 @@ func (f *Fake) Issues(_ context.Context, q service.IssueQuery) ([]service.IssueS
 	slices.SortFunc(out, func(a, b service.IssueSummary) int {
 		switch q.Sort {
 		case service.SortSeverity:
-			return cmp.Or(cmp.Compare(sevRank[a.Severity], sevRank[b.Severity]), cmp.Compare(a.ID.String(), b.ID.String()))
+			return cmp.Or(cmp.Compare(sevRank[a.Severity], sevRank[b.Severity]), appFirst(a, b), cmp.Compare(a.ID.String(), b.ID.String()))
 		case service.SortUpdatedAt:
 			return cmp.Or(b.UpdatedAt.T().Compare(a.UpdatedAt.T()), cmp.Compare(b.ID.String(), a.ID.String()))
 		case service.SortEPSS:
 			return cmp.Or(compareEPSS(a.EPSS, b.EPSS), cmp.Compare(b.ID.String(), a.ID.String()))
 		}
-		return cmp.Compare(a.ID.String(), b.ID.String())
+		return cmp.Or(appFirst(a, b), cmp.Compare(a.ID.String(), b.ID.String()))
 	})
 	if q.After != nil {
 		for k, s := range out {
@@ -933,6 +951,9 @@ func (f *Fake) Issue(_ context.Context, id uuid.UUID, _ bool, now time.Time) (se
 	if in.KEVAdded != nil {
 		d := in.KEVAdded.Format(time.DateOnly)
 		out.KEVAdded = &d
+	}
+	if i.DuplicateOf != nil && !active(i.Status) {
+		out.DuplicateOf = &service.IssueRef{ID: *i.DuplicateOf, Key: f.summary(*i.DuplicateOf, now).Key}
 	}
 	return out, nil
 }

@@ -177,6 +177,8 @@ type ScanStats struct {
 	Fixed    int `json:"fixed"`
 	Reopened int `json:"reopened"`
 	Total    int `json:"total"`
+	// Merged: issues closed because another one stands for the same flaw.
+	Merged int `json:"merged"`
 }
 
 type ToolRun struct {
@@ -318,6 +320,11 @@ type IssueSummary struct {
 	// describe a vulnerable package. Like KEV and EPSS they only rank issues.
 	Dependency   *string `json:"dependency"`
 	Reachability *string `json:"reachability"`
+	// CodeContext is where the code is: app, test, vendored or generated
+	// (domain/codecontext). It only labels, filters and ranks.
+	CodeContext string `json:"code_context"`
+	// AlsoRules are the other rules that report the same flaw.
+	AlsoRules []string `json:"also_rules"`
 }
 
 // FlowStep is one step of an issue's data flow (sarif.FlowStep).
@@ -368,6 +375,13 @@ type Issue struct {
 	DataFlow []FlowStep `json:"data_flow"`
 	// DependencyPath is the chain of packages that brings PackageName in.
 	DependencyPath []string `json:"dependency_path"`
+	// DuplicateOf: the issue was closed because this one stands for its flaw.
+	DuplicateOf *IssueRef `json:"duplicate_of"`
+}
+
+type IssueRef struct {
+	ID  uuid.UUID `json:"id"`
+	Key string    `json:"key"`
 }
 
 type IssueImageLayer struct {

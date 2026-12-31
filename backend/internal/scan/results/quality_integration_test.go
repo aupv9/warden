@@ -27,6 +27,9 @@ func TestConfidenceAndDataFlowAreStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := range fs {
+		fs[i].Place = nil // several rules find the same flaw here; look at each
+	}
 	if _, err := f.process(f.scan("opengrep"), ok("opengrep"), map[string][]sarif.Finding{"opengrep": fs}); err != nil {
 		t.Fatal(err)
 	}

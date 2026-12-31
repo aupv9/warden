@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,6 +47,9 @@ const (
 	EventSeenAgain       = "seen_again"
 	EventSeverityChanged = "severity_changed"
 	EventAssigned        = "assigned"
+	// EventMerged: other rules of the same flaw joined the issue or left it.
+	// to_value are the rules it now stands for besides its own.
+	EventMerged = "merged"
 )
 
 // ReopenNote is the note of the status_changed event a scan writes when it
@@ -53,6 +57,13 @@ const (
 // (store.ScanNewIssues): issue_event has no scan column, and the note names
 // the scan exactly.
 func ReopenNote(scanID uuid.UUID) string { return "found again in scan " + scanID.String() }
+
+// WorseNote is the note of the severity_changed event of an issue that a rule
+// joined in this scan which rates it higher than before. Without merging that
+// would be a new issue, so blocking_new counts it as one (store.ScanNewIssues).
+func WorseNote(scanID uuid.UUID) string {
+	return "another rule rates it higher in scan " + scanID.String()
+}
 
 type Input struct {
 	OrgID, ProjectID, ScanID uuid.UUID
@@ -185,8 +196,8 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 		return Plan{}, fmt.Errorf("scan %s is %s: %w", in.ScanID, status, ErrScanNotRunning)
 	}
 	// Serializes processors of the same project (issue numbers, dedupe).
-	var seq int
-	if err := db.QueryRow(ctx, `SELECT issue_seq FROM project WHERE id = $1 FOR UPDATE`, in.ProjectID).Scan(&seq); err != nil {
+	var projectKey string
+	if err := db.QueryRow(ctx, `SELECT key FROM project WHERE id = $1 FOR UPDATE`, in.ProjectID).Scan(&projectKey); err != nil {
 		return Plan{}, fmt.Errorf("lock project: %w", err)
 	}
 	var rawSLA, rawPolicy []byte
@@ -246,7 +257,7 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 		return Plan{}, err
 	}
 	plan.OrgRules = refs
-	a := applier{db: db, in: in, sla: sla}
+	a := applier{db: db, in: in, sla: sla, projectKey: projectKey}
 	if len(plan.New) > 0 {
 		if a.rules, a.eligible, err = loadAssignRules(ctx, db, in.ProjectID); err != nil {
 			return Plan{}, err
@@ -292,7 +303,20 @@ func checkImport(in Input) error {
 // only the external issues of its import tool: the target ('(import) <tool>
 // [<category>]') already names it, and the filter makes sure.
 func loadIssues(ctx context.Context, db DB, projectID uuid.UUID, target string, imp *Import) ([]ExistingIssue, error) {
-	q := `SELECT id, fingerprint, tool, rule_id, coalesce(file_path, ''), status, severity, severity_overridden, last_seen_scan_id
+	// Opengrep's issues are locked first: whether one is a false positive, or
+	// about to be (a pending exception), decides which rules may join it, so
+	// that mustn't change under the plan. Everything that decides on an issue
+	// locks its row.
+	if imp == nil {
+		if _, err := db.Exec(ctx, `SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool = 'opengrep' ORDER BY id FOR UPDATE`,
+			projectID, target); err != nil {
+			return nil, fmt.Errorf("lock issues: %w", err)
+		}
+	}
+	q := `SELECT id, fingerprint, tool, rule_id, coalesce(file_path, ''), status, severity, severity_overridden, last_seen_scan_id,
+		number, cwe, rule_fingerprints, duplicate_of, assignee_id IS NOT NULL,
+		tool = 'opengrep' AND EXISTS (SELECT 1 FROM comment c WHERE c.issue_id = issue.id),
+		tool = 'opengrep' AND EXISTS (SELECT 1 FROM exception_request x WHERE x.issue_id = issue.id AND x.status = 'pending')
 		FROM issue WHERE project_id = $1 AND target = $2`
 	args := []any{projectID, target}
 	if imp != nil {
@@ -306,8 +330,13 @@ func loadIssues(ctx context.Context, db DB, projectID uuid.UUID, target string, 
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ExistingIssue, error) {
 		var e ExistingIssue
 		var st, sev string
-		err := r.Scan(&e.ID, &e.Fingerprint, &e.Tool, &e.RuleID, &e.FilePath, &st, &sev, &e.SeverityOverridden, &e.LastSeenScanID)
+		var rules []byte
+		err := r.Scan(&e.ID, &e.Fingerprint, &e.Tool, &e.RuleID, &e.FilePath, &st, &sev, &e.SeverityOverridden, &e.LastSeenScanID,
+			&e.Number, &e.CWE, &rules, &e.DuplicateOf, &e.Assigned, &e.Commented, &e.PendingException)
 		e.Status, e.Severity = issuestate.Status(st), severity.Severity(sev)
+		if err == nil && rules != nil {
+			err = json.Unmarshal(rules, &e.Rules)
+		}
 		return e, err
 	})
 	if err != nil {
@@ -320,6 +349,8 @@ type applier struct {
 	db  DB
 	in  Input
 	sla SLA
+	// projectKey starts issue keys in notes ("WEB-41").
+	projectKey string
 	// Auto-assign rules and the users they may assign to: current project
 	// members who are active users and still in the org.
 	rules    []autoassign.Rule
@@ -410,6 +441,11 @@ func (a applier) apply(ctx context.Context, p Plan) error {
 	}
 	for _, s := range p.Seen {
 		if err := a.sighting(ctx, s, now); err != nil {
+			return err
+		}
+	}
+	for _, d := range p.Duplicates {
+		if err := a.duplicate(ctx, d); err != nil {
 			return err
 		}
 	}
@@ -542,19 +578,24 @@ func (a applier) create(ctx context.Context, number int, n NewIssue, now time.Ti
 	if err != nil {
 		return err
 	}
+	rules, err := ruleSet(n.Rules)
+	if err != nil {
+		return err
+	}
 	_, err = a.db.Exec(ctx, `INSERT INTO issue (id, org_id, project_id, number, fingerprint, tool, rule_id, title,
 		description, remediation, severity, status, file_path, start_line, end_line, snippet, cwe, cve,
 		package_name, package_version, fixed_version, first_seen_scan_id, last_seen_scan_id, due_at, created_at, updated_at, assignee_id, target,
 		license_category, commit_sha, committed_at, commit_count, image_layer_digest, image_layer_index, image_layer_count, external_tool,
-		confidence, data_flow, dependency, dependency_path, reachability)
+		confidence, data_flow, dependency, dependency_path, reachability, code_context, also_rules, rule_fingerprints)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $24, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $21, $22, $23, $23, $25, $26,
-		$27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39)`,
+		$27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42)`,
 		id, a.in.OrgID, a.in.ProjectID, number, n.Fingerprint, f.Tool, f.RuleID, f.Title,
 		nullable(f.Description), nullable(f.Remediation), string(f.Severity), nullable(f.FilePath), f.StartLine, f.EndLine,
 		nullable(f.Snippet), f.CWE, f.CVE, nullable(f.PackageName), nullable(f.PackageVersion), nullable(f.FixedVersion),
 		a.in.ScanID, a.sla.DueAt(f.Severity, now), now, string(status), assignee, a.in.Target, nullable(f.LicenseCategory),
 		sha, committed, commits, layer, layerIndex, layers, external,
-		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability))
+		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability),
+		CodeContext(f, a.in.Target), f.AlsoRules, rules)
 	if err != nil {
 		return fmt.Errorf("create issue: %w", err)
 	}
@@ -592,10 +633,12 @@ func (a applier) sighting(ctx context.Context, s Sighting, now time.Time) error 
 	if _, err := a.db.Exec(ctx, `UPDATE issue SET last_seen_scan_id = $2, file_path = $3, start_line = $4, end_line = $5,
 		snippet = $6, license_category = $7, commit_sha = $8, committed_at = $9, commit_count = $10,
 		image_layer_digest = $11, image_layer_index = $12, image_layer_count = $13,
-		confidence = $14, data_flow = $15, dependency = $16, dependency_path = $17, reachability = $18 WHERE id = $1`,
+		confidence = $14, data_flow = $15, dependency = $16, dependency_path = $17, reachability = $18,
+		code_context = $19 WHERE id = $1`,
 		id, a.in.ScanID, nullable(f.FilePath), f.StartLine, f.EndLine,
 		nullable(f.Snippet), nullable(f.LicenseCategory), sha, committed, commits, layer, layerIndex, layers,
-		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability)); err != nil {
+		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability),
+		CodeContext(f, a.in.Target)); err != nil {
 		return fmt.Errorf("update issue: %w", err)
 	}
 	sev := s.Issue.Severity
@@ -604,16 +647,30 @@ func (a applier) sighting(ctx context.Context, s Sighting, now time.Time) error 
 			id, string(s.NewSeverity), now); err != nil {
 			return fmt.Errorf("update severity: %w", err)
 		}
-		if err := a.event(ctx, id, EventSeverityChanged, ptr(string(sev)), ptr(string(s.NewSeverity)), ""); err != nil {
+		note := ""
+		if s.Merge != nil && s.Merge.Worse {
+			note = WorseNote(a.in.ScanID)
+		}
+		if err := a.event(ctx, id, EventSeverityChanged, ptr(string(sev)), ptr(string(s.NewSeverity)), note); err != nil {
 			return err
 		}
 		sev = s.NewSeverity
+	}
+	if s.Merge != nil {
+		if err := a.merge(ctx, s, sev, now); err != nil {
+			return err
+		}
 	}
 	if s.Reopen {
 		due := a.sla.DueAt(sev, now)
 		changed, err := a.transition(ctx, s.Issue, issuestate.Reopened, due, ReopenNote(a.in.ScanID))
 		if err != nil {
 			return err
+		}
+		if changed && s.Issue.DuplicateOf != nil {
+			if _, err := a.db.Exec(ctx, `UPDATE issue SET duplicate_of = NULL WHERE id = $1`, id); err != nil {
+				return fmt.Errorf("reopen duplicate: %w", err)
+			}
 		}
 		if changed {
 			if err := a.outbox(ctx, notify.IssueReopened, notify.Payload{IssueID: notify.ID(id)}); err != nil {
@@ -627,6 +684,65 @@ func (a applier) sighting(ctx context.Context, s Sighting, now time.Time) error 
 		}
 	}
 	return a.occurrence(ctx, id, f)
+}
+
+// ruleSet is issue.rule_fingerprints: nil when the issue's rule_id and
+// fingerprint say it all.
+func ruleSet(rules map[string]string) ([]byte, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(rules)
+}
+
+// merge records which rules an issue now stands for, and says so in its
+// history. When another rule names it from now on, its text comes along.
+func (a applier) merge(ctx context.Context, s Sighting, sev severity.Severity, now time.Time) error {
+	id, m, f := s.Issue.ID, s.Merge, s.Finding
+	rules, err := ruleSet(m.Rules)
+	if err != nil {
+		return err
+	}
+	if _, err := a.db.Exec(ctx, `UPDATE issue SET also_rules = $2, rule_fingerprints = $3, cwe = $4, version = version + 1, updated_at = $5
+		WHERE id = $1`, id, m.AlsoRules, rules, f.CWE, now); err != nil {
+		return fmt.Errorf("merge rules: %w", err)
+	}
+	note := ""
+	if m.Renamed != "" {
+		if _, err := a.db.Exec(ctx, `UPDATE issue SET rule_id = $2, title = $3, description = $4, remediation = $5 WHERE id = $1`,
+			id, f.RuleID, f.Title, nullable(f.Description), nullable(f.Remediation)); err != nil {
+			return fmt.Errorf("rename issue: %w", err)
+		}
+		note = "rule " + m.Renamed + " no longer reports it, " + f.RuleID + " does"
+	}
+	// A rule that joins with a worse severity mustn't be due later than the
+	// issue it would have opened.
+	if len(m.Added) > 0 {
+		if _, err := a.db.Exec(ctx, `UPDATE issue SET due_at = least(due_at, $2) WHERE id = $1`, id, a.sla.DueAt(sev, now)); err != nil {
+			return fmt.Errorf("merge due date: %w", err)
+		}
+	}
+	return a.event(ctx, id, EventMerged, ptr(strings.Join(s.Issue.alsoRules(), " ")), ptr(strings.Join(m.AlsoRules, " ")), note)
+}
+
+// duplicate closes an open issue of a flaw that another issue stands for. It is
+// fixed for the workflow, since nothing is left to do on it, and duplicate_of
+// says why. The other one is due when the first of them was.
+func (a applier) duplicate(ctx context.Context, d Duplicate) error {
+	key := a.projectKey + "-" + strconv.Itoa(d.Of.Number)
+	changed, err := a.transition(ctx, d.Issue, issuestate.Fixed, nil,
+		"the same flaw as "+key+", which goes on (merged by scan "+a.in.ScanID.String()+")")
+	if err != nil || !changed {
+		return err
+	}
+	if _, err := a.db.Exec(ctx, `UPDATE issue SET duplicate_of = $2 WHERE id = $1`, d.Issue.ID, d.Of.ID); err != nil {
+		return fmt.Errorf("mark duplicate: %w", err)
+	}
+	if _, err := a.db.Exec(ctx, `UPDATE issue SET due_at = least(issue.due_at, d.due_at) FROM issue d WHERE issue.id = $1 AND d.id = $2`,
+		d.Of.ID, d.Issue.ID); err != nil {
+		return fmt.Errorf("merge due date: %w", err)
+	}
+	return nil
 }
 
 // transition moves an issue as the System actor. The status guard in WHERE

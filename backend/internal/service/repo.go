@@ -106,7 +106,11 @@ type IssueCursor struct {
 	Severity  string     `json:"v,omitempty"`
 	UpdatedAt time.Time  `json:"u,omitzero"`
 	EPSS      *float64   `json:"e,omitempty"`
-	ID        uuid.UUID  `json:"id"`
+	// Other: the issue isn't in the application's own code (NotApp). Cursors
+	// from before 0.8 don't have it and read as app: such a page may repeat an
+	// issue, never skip one.
+	Other bool      `json:"o,omitempty"`
+	ID    uuid.UUID `json:"id"`
 }
 
 // IssueQuery is a validated issue filter.
@@ -140,7 +144,8 @@ type IssueQuery struct {
 	// Dependency and Reachability: vulnerable packages with this value.
 	Dependency   string
 	Reachability string
-	// Text search (title, rule_id, file_path), or an issue key.
+	CodeContexts []string
+	// Text search (title, rule_id, also_rules, file_path), or an issue key.
 	Text       string
 	KeyProject string
 	KeyNumber  int

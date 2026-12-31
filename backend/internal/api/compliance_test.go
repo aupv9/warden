@@ -155,8 +155,8 @@ func TestIssueQualityFilters(t *testing.T) {
 	// The export: same filters, the new columns last, recorded in the audit log.
 	rows := readCSV(t, e.export("?confidence=high&owasp=A03:2021", lead))
 	n := len(exportColumns)
-	if !slices.Equal(exportColumns[n-3:], []string{"updated_at", "confidence", "owasp"}) || len(rows) != 1 ||
-		!slices.Equal(rows[0][n-2:], []string{"high", "A03:2021"}) {
+	if !slices.Equal(exportColumns[n-4:], []string{"updated_at", "confidence", "owasp", "code_context"}) || len(rows) != 1 ||
+		!slices.Equal(rows[0][n-3:], []string{"high", "A03:2021", "app"}) {
 		t.Fatal(rows)
 	}
 	a := e.f.AuditLog()
@@ -164,7 +164,7 @@ func TestIssueQualityFilters(t *testing.T) {
 		t.Fatal(d)
 	}
 	for _, row := range readCSV(t, e.export("?tool=gitleaks", lead)) {
-		if !slices.Equal(row[n-2:], []string{"", "A07:2021"}) {
+		if !slices.Equal(row[n-3:], []string{"", "A07:2021", "app"}) {
 			t.Fatal(row)
 		}
 	}
@@ -178,7 +178,7 @@ func TestExportQualityCellsAreDefused(t *testing.T) {
 	w := e.export("?severity=high", lead)
 	rows := readCSV(t, w)
 	n := len(exportColumns)
-	if len(rows) != 1 || rows[0][n-2] != "'"+strings.ReplaceAll(evil, "\n", " ") || rows[0][n-1] != "A03:2021 A10:2021" {
+	if len(rows) != 1 || rows[0][n-3] != "'"+strings.ReplaceAll(evil, "\n", " ") || rows[0][n-2] != "A03:2021 A10:2021" {
 		t.Fatalf("%q", rows)
 	}
 }

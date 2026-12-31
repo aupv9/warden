@@ -72,7 +72,7 @@ func (f *Fake) ExportIssues(ctx context.Context, q service.IssueQuery, fn func(s
 		e := service.IssueExportRow{Key: s.Key, ProjectName: f.st.Projects[s.ProjectID].Name, Title: s.Title, Severity: s.Severity,
 			Status: s.Status, Tool: s.Tool, ExternalTool: s.ExternalTool, RuleID: s.RuleID, FilePath: s.FilePath, Line: s.StartLine, Target: s.Target, CVE: i.CVE,
 			KEV: s.KEV, EPSS: s.EPSS, DueAt: s.DueAt, CreatedAt: s.UpdatedAt, UpdatedAt: s.UpdatedAt,
-			Confidence: s.Confidence, CWE: i.CWE}
+			Confidence: s.Confidence, CWE: i.CWE, CodeContext: s.CodeContext}
 		if s.Assignee != nil {
 			e.Assignee = &s.Assignee.Email
 		}

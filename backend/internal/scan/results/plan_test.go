@@ -32,7 +32,7 @@ func runs(st map[string]sandbox.ToolStatus) []sandbox.ToolRun {
 }
 
 func existing(f sarif.Finding, st issuestate.Status, lastSeen uuid.UUID) ExistingIssue {
-	return ExistingIssue{ID: uuid.New(), Fingerprint: fpOf(f), Tool: f.Tool, Status: st, Severity: f.Severity, LastSeenScanID: lastSeen}
+	return ExistingIssue{ID: uuid.New(), Fingerprint: fpOf(f), Tool: f.Tool, RuleID: f.RuleID, FilePath: f.FilePath, Status: st, Severity: f.Severity, LastSeenScanID: lastSeen}
 }
 
 var (
