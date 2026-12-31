@@ -173,9 +173,10 @@ jobs:
           sudo /usr/local/bin/runsc install
           sudo systemctl restart docker
           docker info -f '{{json .Runtimes}}' | grep -q '"runsc"'
-      - name: Production compose (app.env=prod, Caddy with an internal CA, worker on runsc)
+      - name: Production compose (app.env=prod, Caddy with an internal CA, both workers on runsc)
         env:
           SMOKE_SCANNER: "1"
+          SMOKE_DAST: "1"
           SMOKE_SCRATCH: /srv/warden/scratch
           SMOKE_MIRROR: /srv/warden/mirror
         run: |

@@ -8,6 +8,8 @@
 # Usage: compose-smoke.sh IMAGE   (needs docker compose, curl, jq, openssl)
 # SMOKE_SCANNER=1 also runs the worker: the Docker daemon needs runsc, and
 # SMOKE_SCRATCH / SMOKE_MIRROR must be directories owned by 65532.
+# SMOKE_DAST=1 on top of it turns dynamic scans on and runs worker-dast, whose
+# preflight starts a proxy and a scanner on gVisor and checks their networks.
 set -euo pipefail
 IMAGE="${1:?usage: $0 IMAGE}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,6 +23,7 @@ compose() {
 }
 profiles=(--profile core --profile s3)
 [ "${SMOKE_SCANNER:-}" = 1 ] && profiles+=(--profile scanner)
+[ "${SMOKE_DAST:-}" = 1 ] && profiles+=(--profile dast)
 cleanup() {
   status=$?
   if [ "$status" != 0 ]; then
@@ -63,6 +66,13 @@ if [ "${SMOKE_SCANNER:-}" = 1 ]; then
   # worker's preflight refuses to start without every image present.
   "$ROOT/scripts/scanner-images.sh" "$SMOKE_DIR/.env" >/dev/null
 fi
+if [ "${SMOKE_DAST:-}" = 1 ]; then
+  set_env WARDEN_DAST__ENABLED true
+  "$ROOT/scripts/scanner-images.sh" --dast "$SMOKE_DIR/.env" >/dev/null
+  # By default the warden image itself, which in production has a digest; one
+  # that was just built only has an id.
+  set_env WARDEN_DAST__IMAGES__EGRESS "$(docker image inspect -f '{{.Id}}' "$IMAGE")"
+fi
 
 echo "==> compose up (${profiles[*]})"
 compose up -d --wait --wait-timeout 300
@@ -97,5 +107,9 @@ if [ "${SMOKE_SCANNER:-}" = 1 ]; then
   echo "==> worker healthy, docker CLI reaches the daemon"
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q worker)")" = healthy ] || fail "worker not healthy"
   compose exec -T worker docker info -f '{{json .Runtimes}}' | grep -q '"runsc"' || fail "worker: no runsc"
+fi
+if [ "${SMOKE_DAST:-}" = 1 ]; then
+  echo "==> worker-dast healthy, on its own queue"
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q worker-dast)")" = healthy ] || fail "worker-dast not healthy"
 fi
 echo "compose smoke OK"

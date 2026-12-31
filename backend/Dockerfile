@@ -54,7 +54,7 @@ RUN set -eu; \
     tar -xzf /tmp/docker.tgz -C /tmp docker/docker; \
     mkdir -p /out && install -m 0555 /tmp/docker/docker /out/docker
 
-# No shell, no package manager: four static binaries, the docker CLI and the CA bundle.
+# No shell, no package manager: static binaries, the docker CLI and the CA bundle.
 # warden-sandbox-io is not run here: with scan.sandbox_backend=kubernetes this
 # image is also scan.kube.io_image, whose containers in each scanner Pod move
 # the input in and the reports out over the exec API.
