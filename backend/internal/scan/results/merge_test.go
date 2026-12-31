@@ -49,7 +49,10 @@ func (r *repo) get(id uuid.UUID) *ExistingIssue {
 
 func (r *repo) scan(in PlanInput, fs ...sarif.Finding) Plan {
 	r.t.Helper()
-	in.ScanID, in.GuardRatio, in.Findings = uuid.New(), 1, map[string][]sarif.Finding{"opengrep": fs}
+	in.ScanID, in.GuardRatio, in.Findings = uuid.New(), 1, map[string][]sarif.Finding{}
+	for _, f := range fs {
+		in.Findings[f.Tool] = append(in.Findings[f.Tool], f)
+	}
 	if in.Runs == nil {
 		in.Runs = allOK
 	}
@@ -89,7 +92,7 @@ func (r *repo) apply(in PlanInput, p Plan) {
 		if m := s.Merge; m != nil {
 			e.Rules, e.CWE = m.Rules, s.Finding.CWE
 			if m.Renamed != "" {
-				e.RuleID = s.Finding.RuleID
+				e.RuleID, e.Tool = s.Finding.RuleID, s.Finding.Tool
 			}
 		}
 	}
@@ -433,6 +436,7 @@ func FuzzMergeHidesNothing(f *testing.F) {
 				}
 			}
 			in := ranRules(loaded...)
+			in.Runs = allOK
 			if b[1]&1 == 1 {
 				in.Unscanned = map[string]map[string][]string{"opengrep": {"a.py": {all[b[1]>>4%3].RuleID}}}
 			}

@@ -6,6 +6,7 @@ package results
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/google/uuid"
@@ -29,7 +30,7 @@ type ExistingIssue struct {
 	Severity           severity.Severity
 	SeverityOverridden bool
 	LastSeenScanID     uuid.UUID
-	// The rest is read for Opengrep's issues only: what merging needs (merge.go).
+	// The rest is read for Opengrep's and Joern's issues only: what merging needs (merge.go).
 	Number int
 	CWE    []string
 	// Rules are the rules whose findings the issue stands for, RuleID among
@@ -52,6 +53,17 @@ func (e ExistingIssue) rules() map[string]string {
 	return map[string]string{e.RuleID: e.Fingerprint}
 }
 
+// tools are those of e's rules, e's own first.
+func (e ExistingIssue) tools() []string {
+	out := []string{sarif.RuleTool(e.Tool, e.RuleID)}
+	for _, rule := range slices.Sorted(maps.Keys(e.Rules)) {
+		if t := sarif.RuleTool(e.Tool, rule); !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 type PlanInput struct {
 	ScanID     uuid.UUID
 	Runs       []sandbox.ToolRun // final tool statuses of this scan
@@ -72,6 +84,10 @@ type PlanInput struct {
 	// that gave up on them (none listed: all). Their issues there stay open for
 	// the same reason.
 	Unscanned map[string]map[string][]string
+	// Unfinished: by tool, the loaded rules that didn't look everywhere (Joern's,
+	// see sarif.FlowReport). Theirs isn't a matter of single files: a flow is
+	// lost with any file on its way, not only with the one the issue is in.
+	Unfinished map[string]map[string]bool
 	// Import: the scan imports another tool's results (kind import). It
 	// matches, reopens and fixes only issues of tool external; any other
 	// scan only issues of other tools. Targets keep them apart already
@@ -93,9 +109,9 @@ var retiredRules = map[string]bool{
 	"warden.rls-setting-not-fail-closed": true,
 }
 
-// looked reports whether e's tool looked for it in this scan with every rule
-// that e stands for, so that not finding it means it is gone. (Whether the tool
-// succeeded and an org rule ran is checked apart.)
+// looked reports whether every rule that e stands for looked for it in this
+// scan, so that not finding it means it is gone. (Whether an org rule ran is
+// checked apart.)
 func (in PlanInput) looked(e ExistingIssue) bool {
 	for rule := range e.rules() {
 		if !in.ruleLooked(e, rule) {
@@ -105,19 +121,28 @@ func (in PlanInput) looked(e ExistingIssue) bool {
 	return true
 }
 
-// ruleLooked reports whether rule ran and saw e's file to the end.
+// ruleLooked reports whether rule ran and saw e's file to the end: its tool,
+// which may be another than e's, left results, loaded the rule and finished it.
 func (in PlanInput) ruleLooked(e ExistingIssue, rule string) bool {
-	if !in.ruleLoaded(e.Tool, rule) {
+	tool := sarif.RuleTool(e.Tool, rule)
+	if !in.hasResults(tool) || !in.ruleLoaded(e.Tool, rule) || in.Unfinished[tool][rule] {
 		return false
 	}
-	if e.Tool == "opengrep" && retiredRules[rule] {
+	if tool == "opengrep" && retiredRules[rule] {
 		return true
 	}
-	gaveUp, ok := in.Unscanned[e.Tool][e.FilePath]
+	gaveUp, ok := in.Unscanned[tool][e.FilePath]
 	return !ok || len(gaveUp) > 0 && !slices.Contains(gaveUp, rule)
 }
 
-func (in PlanInput) ruleLoaded(tool, rule string) bool {
+func (in PlanInput) hasResults(tool string) bool {
+	return slices.ContainsFunc(in.Runs, func(r sandbox.ToolRun) bool { return r.Tool == tool && withResults(r) })
+}
+
+// ruleLoaded reports whether rule, of an issue of issueTool, is one that its
+// tool loaded.
+func (in PlanInput) ruleLoaded(issueTool, rule string) bool {
+	tool := sarif.RuleTool(issueTool, rule)
 	if tool == "opengrep" && retiredRules[rule] {
 		return true
 	}
@@ -143,6 +168,10 @@ type Sighting struct {
 	NewSeverity severity.Severity // set when the scanner's severity changed and nobody overrode it
 	// Merge is set when what the issue stands for changed (merge.go).
 	Merge *MergeChange
+	// KeepFlow: Finding has no data flow, but a rule of the issue that didn't
+	// look may be the one that showed it, so the issue keeps the one it has as
+	// long as its place is the same.
+	KeepFlow bool
 }
 
 type Stats struct {
@@ -163,8 +192,10 @@ type Plan struct {
 	Duplicates []Duplicate
 	// NeedsConfirmation: the auto-fix guard tripped, so nothing was fixed.
 	NeedsConfirmation bool
-	ToolCounts        map[string]int // findings per tool with results
-	Stats             Stats
+	// ToolCounts are the issues each tool with results reported. One that two
+	// tools report counts for both, and once in Stats.Total.
+	ToolCounts map[string]int
+	Stats      Stats
 	// Components: how the component inventory changed; nil when it was kept
 	// (Trivy didn't succeed).
 	Components *ComponentStats
@@ -180,12 +211,14 @@ type Plan struct {
 func ToolsWithResults(runs []sandbox.ToolRun) map[string]bool {
 	ok := map[string]bool{}
 	for _, r := range runs {
-		if r.Status == sandbox.Succeeded || r.Partial {
+		if withResults(r) {
 			ok[r.Tool] = true
 		}
 	}
 	return ok
 }
+
+func withResults(r sandbox.ToolRun) bool { return r.Status == sandbox.Succeeded || r.Partial }
 
 // Fingerprints assigns fingerprints tool by tool (in a stable order).
 func Fingerprints(findings map[string][]sarif.Finding, tools map[string]bool) []fingerprint.Fingerprinted[sarif.Finding] {
@@ -280,9 +313,10 @@ func BuildPlan(in PlanInput) (Plan, error) {
 			}
 			p.Seen = append(p.Seen, s)
 		}
-		n := len(res.fresh) + len(res.seen)
-		p.ToolCounts[g[0].Finding.Tool] += n
-		p.Stats.Total += n
+		for tool, n := range res.tools {
+			p.ToolCounts[tool] += n
+		}
+		p.Stats.Total += len(res.fresh) + len(res.seen)
 	}
 	for _, d := range p.Duplicates {
 		if _, err := issuestate.Check(d.Issue.Status, issuestate.Fixed, issuestate.System); err != nil {
@@ -292,7 +326,7 @@ func BuildPlan(in PlanInput) (Plan, error) {
 
 	var candidates []ExistingIssue
 	for _, e := range in.Existing {
-		if !e.active() || touched[e.ID] || !succeeded[e.Tool] {
+		if !e.active() || touched[e.ID] {
 			continue
 		}
 		if sarif.IsOrgRule(e.Tool, e.RuleID) && !in.OrgRulesRun[RuleRun{e.Tool, e.RuleID}] {

@@ -41,7 +41,7 @@ func newWorld() world {
 			{Prefix: "SELECT status FROM scan WHERE id = $1 AND project_id = $2 FOR UPDATE", Rows: row("running")},
 			{Prefix: "SELECT key FROM project WHERE id = $1 FOR UPDATE", Rows: row("WEB")},
 			{Prefix: "SELECT sla_days, license_policy FROM organization", Rows: row([]byte(`{"critical":7,"high":30,"medium":90,"low":180}`), []byte(`{}`))},
-			{Prefix: "SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool = 'opengrep' ORDER BY id FOR UPDATE"},
+			{Prefix: "SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool IN ('opengrep', 'joern') ORDER BY id FOR UPDATE"},
 			{Prefix: "SELECT id, fingerprint", Rows: [][]any{
 				{uuid.New(), fpOf(a), "opengrep", a.RuleID, a.FilePath, "open", "low", false, prev, 1, nil, nil, nil, false, false, false},
 				{uuid.New(), fpOf(b), "opengrep", b.RuleID, b.FilePath, "fixed", "high", false, prev, 2, nil, nil, nil, false, false, false},

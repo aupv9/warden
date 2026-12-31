@@ -102,6 +102,8 @@ type Input struct {
 	// reach, by tool (PlanInput).
 	RulesLoaded map[string]map[string]bool
 	Unscanned   map[string]map[string][]string
+	// Unfinished: by tool, the loaded rules that didn't look everywhere (PlanInput).
+	Unfinished map[string]map[string]bool
 	// Coverage is recorded on the scan (scan.coverage); nil when unknown.
 	Coverage *coverage.Report
 }
@@ -252,7 +254,7 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 	}
 	refs, ran := orgRulesRun(in)
 	plan, err := BuildPlan(PlanInput{ScanID: in.ScanID, Runs: in.Runs, Findings: findings, Existing: existing, GuardRatio: in.GuardRatio,
-		OrgRulesRun: ran, RulesLoaded: in.RulesLoaded, Unscanned: in.Unscanned, Import: in.Import != nil})
+		OrgRulesRun: ran, RulesLoaded: in.RulesLoaded, Unscanned: in.Unscanned, Unfinished: in.Unfinished, Import: in.Import != nil})
 	if err != nil {
 		return Plan{}, err
 	}
@@ -303,20 +305,20 @@ func checkImport(in Input) error {
 // only the external issues of its import tool: the target ('(import) <tool>
 // [<category>]') already names it, and the filter makes sure.
 func loadIssues(ctx context.Context, db DB, projectID uuid.UUID, target string, imp *Import) ([]ExistingIssue, error) {
-	// Opengrep's issues are locked first: whether one is a false positive, or
+	// Opengrep's and Joern's issues are locked first: whether one is a false positive, or
 	// about to be (a pending exception), decides which rules may join it, so
 	// that mustn't change under the plan. Everything that decides on an issue
 	// locks its row.
 	if imp == nil {
-		if _, err := db.Exec(ctx, `SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool = 'opengrep' ORDER BY id FOR UPDATE`,
+		if _, err := db.Exec(ctx, `SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool IN ('opengrep', 'joern') ORDER BY id FOR UPDATE`,
 			projectID, target); err != nil {
 			return nil, fmt.Errorf("lock issues: %w", err)
 		}
 	}
 	q := `SELECT id, fingerprint, tool, rule_id, coalesce(file_path, ''), status, severity, severity_overridden, last_seen_scan_id,
 		number, cwe, rule_fingerprints, duplicate_of, assignee_id IS NOT NULL,
-		tool = 'opengrep' AND EXISTS (SELECT 1 FROM comment c WHERE c.issue_id = issue.id),
-		tool = 'opengrep' AND EXISTS (SELECT 1 FROM exception_request x WHERE x.issue_id = issue.id AND x.status = 'pending')
+		tool IN ('opengrep', 'joern') AND EXISTS (SELECT 1 FROM comment c WHERE c.issue_id = issue.id),
+		tool IN ('opengrep', 'joern') AND EXISTS (SELECT 1 FROM exception_request x WHERE x.issue_id = issue.id AND x.status = 'pending')
 		FROM issue WHERE project_id = $1 AND target = $2`
 	args := []any{projectID, target}
 	if imp != nil {
@@ -450,7 +452,7 @@ func (a applier) apply(ctx context.Context, p Plan) error {
 		}
 	}
 	for _, e := range p.Fix {
-		if _, err := a.transition(ctx, e, issuestate.Fixed, nil, "not found by "+e.Tool+" in scan "+a.in.ScanID.String()); err != nil {
+		if _, err := a.transition(ctx, e, issuestate.Fixed, nil, "not found by "+strings.Join(e.tools(), " and ")+" in scan "+a.in.ScanID.String()); err != nil {
 			return err
 		}
 	}
@@ -633,12 +635,13 @@ func (a applier) sighting(ctx context.Context, s Sighting, now time.Time) error 
 	if _, err := a.db.Exec(ctx, `UPDATE issue SET last_seen_scan_id = $2, file_path = $3, start_line = $4, end_line = $5,
 		snippet = $6, license_category = $7, commit_sha = $8, committed_at = $9, commit_count = $10,
 		image_layer_digest = $11, image_layer_index = $12, image_layer_count = $13,
-		confidence = $14, data_flow = $15, dependency = $16, dependency_path = $17, reachability = $18,
+		confidence = $14, data_flow = CASE WHEN $20 AND file_path IS NOT DISTINCT FROM $3 AND start_line IS NOT DISTINCT FROM $4
+			THEN data_flow ELSE $15 END, dependency = $16, dependency_path = $17, reachability = $18,
 		code_context = $19 WHERE id = $1`,
 		id, a.in.ScanID, nullable(f.FilePath), f.StartLine, f.EndLine,
 		nullable(f.Snippet), nullable(f.LicenseCategory), sha, committed, commits, layer, layerIndex, layers,
 		nullable(f.Confidence), flow, nullable(f.Dependency), f.DependencyPath, nullable(f.Reachability),
-		CodeContext(f, a.in.Target)); err != nil {
+		CodeContext(f, a.in.Target), s.KeepFlow); err != nil {
 		return fmt.Errorf("update issue: %w", err)
 	}
 	sev := s.Issue.Severity
@@ -709,11 +712,14 @@ func (a applier) merge(ctx context.Context, s Sighting, sev severity.Severity, n
 	}
 	note := ""
 	if m.Renamed != "" {
-		if _, err := a.db.Exec(ctx, `UPDATE issue SET rule_id = $2, title = $3, description = $4, remediation = $5 WHERE id = $1`,
-			id, f.RuleID, f.Title, nullable(f.Description), nullable(f.Remediation)); err != nil {
+		if _, err := a.db.Exec(ctx, `UPDATE issue SET rule_id = $2, title = $3, description = $4, remediation = $5, tool = $6 WHERE id = $1`,
+			id, f.RuleID, f.Title, nullable(f.Description), nullable(f.Remediation), f.Tool); err != nil {
 			return fmt.Errorf("rename issue: %w", err)
 		}
 		note = "rule " + m.Renamed + " no longer reports it, " + f.RuleID + " does"
+		if f.Tool == "opengrep" && sarif.RuleTool(s.Issue.Tool, m.Renamed) == sarif.ToolJoern {
+			note = "rule " + f.RuleID + " reports it and names it from now on" // whether or not Joern still does
+		}
 	}
 	// A rule that joins with a worse severity mustn't be due later than the
 	// issue it would have opened.
