@@ -92,6 +92,9 @@ the rules, and a labelled finding that is gone from one is left out of the score
   aren't comparable with those of tools that ran the whole set or tuned rules for it.
 - An OWASP case is a whole file: a finding for the wrong line but the right CWE still counts. In
   BenchmarkPython every handler sets a cookie, so one cookie rule flags all `securecookie` cases.
+- `owasp-python` counts 29 findings of `wdn.python.path-prefix-check` as false positives of `pathtraver`. They
+  are right about the line (a directory compared as text, without "/" at its end), which isn't the flaw that the case is
+  about. The other false positives there and in `xpathi` are mostly a list whose tainted element is dropped before use.
 - Warden's corpus is small. A language's number says whether a class is covered at all, and a point
   of difference between two languages means nothing.
 - Flows across files are out of reach for Opengrep. `warden-interfile` shows that limit; a hit there
@@ -104,14 +107,14 @@ the rules, and a labelled finding that is gone from one is left out of the score
 ## Results
 
 <!-- results:begin (written by warden-bench -update) -->
-2026-12-31, Opengrep 1.30.2, rules 692f0b87b5763807ffc232b7398c8af3010096f3d80ffc912ef997a8d62e1e73 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
+2026-12-31, Opengrep 1.30.2, rules 332310ff1538e96d284a831c85d9f2211fdda65016da74c9fa8d5fad11333ae8 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
 
 Opengrep reported no timeouts or errors.
 
 | Corpus | TP | FN | FP | TN | Recall | FPR | Precision | Youden | Youden, mean of classes |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | owasp-java | 651 | 59 | 153 | 513 | 92% | 23% | 81% | 69% | 68% |
-| owasp-python | 193 | 259 | 133 | 645 | 43% | 17% | 59% | 26% | 25% |
+| owasp-python | 212 | 240 | 181 | 597 | 47% | 23% | 54% | 24% | 25% |
 | warden-interfile/csharp (not gated) | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% | 0% |
 | warden-interfile/go (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
 | warden-interfile/java (not gated) | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% | 0% |
@@ -147,13 +150,13 @@ Opengrep reported no timeouts or errors.
 | owasp-python | deserialization | 18 | 0 | 12 | 24 | 100% | 33% | 60% | 67% |
 | owasp-python | hash | 54 | 17 | 0 | 80 | 76% | 0% | 100% | 76% |
 | owasp-python | ldapi | 7 | 9 | 0 | 13 | 44% | 0% | 100% | 44% |
-| owasp-python | pathtraver | 17 | 48 | 12 | 91 | 26% | 12% | 59% | 14% |
+| owasp-python | pathtraver | 27 | 38 | 38 | 65 | 42% | 37% | 42% | 5% |
 | owasp-python | redirect | 9 | 4 | 3 | 18 | 69% | 14% | 75% | 55% |
 | owasp-python | securecookie | 24 | 0 | 15 | 0 | 100% | 100% | 62% | 0% |
 | owasp-python | sqli | 5 | 0 | 0 | 11 | 100% | 0% | 100% | 100% |
 | owasp-python | trustbound | 0 | 18 | 0 | 19 | 0% | 0% | - | 0% |
 | owasp-python | weakrand | 0 | 99 | 0 | 227 | 0% | 0% | - | 0% |
-| owasp-python | xpathi | 18 | 33 | 15 | 120 | 35% | 11% | 54% | 24% |
+| owasp-python | xpathi | 27 | 24 | 37 | 98 | 53% | 27% | 42% | 26% |
 | owasp-python | xss | 0 | 31 | 16 | 42 | 0% | 28% | 0% | -28% |
 | owasp-python | xxe | 8 | 0 | 20 | 0 | 100% | 100% | 29% | 0% |
 <!-- results:end -->
@@ -228,26 +231,26 @@ followed into other files only as far as needed to choose. Use the counts, and c
 before building on it.
 
 <!-- cve-results:begin (written by warden-bench -update) -->
-2026-12-31, Opengrep 1.30.2, rules 692f0b87b5763807ffc232b7398c8af3010096f3d80ffc912ef997a8d62e1e73 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
+2026-12-31, Opengrep 1.30.2, rules 332310ff1538e96d284a831c85d9f2211fdda65016da74c9fa8d5fad11333ae8 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
 
-Opengrep reported: cve-python: Shorter analysis ×2. **Some findings were lost to timeouts or errors of this run: the recall is a lower bound.**
+Opengrep reported: cve-python: Shorter analysis ×2; fresh-python: Timeout ×1. **Some findings were lost to timeouts or errors of this run: the recall is a lower bound.**
 
 | Data set | CWE | CVEs | Found | Found, High or above | Right function, any CWE | Fixed versions | Still flagged | Recall | Precision |
 |---|---|--:|--:|--:|--:|--:|--:|--:|--:|
-| cve-java | 22 | 53 | 11 | 11 | 11 | 50 | 3 | 21% | 79% |
+| cve-java | 22 | 53 | 19 | 13 | 19 | 50 | 8 | 36% | 70% |
 | cve-java | 78 | 13 | 1 | 0 | 2 | 13 | 0 | 8% | 100% |
-| cve-java | 79 | 29 | 1 | 1 | 2 | 28 | 1 | 3% | 50% |
+| cve-java | 79 | 29 | 1 | 1 | 3 | 28 | 2 | 3% | 33% |
 | cve-java | 94 | 18 | 3 | 0 | 4 | 16 | 3 | 17% | 50% |
-| cve-java | all | 113 | 16 | 12 | 19 | 107 | 7 | 14% | 70% |
-| cve-python | 22 | 29 | 11 | 11 | 12 | 28 | 0 | 38% | 100% |
-| cve-python | 77 | 8 | 8 | 0 | 8 | 6 | 5 | 100% | 62% |
-| cve-python | 78 | 9 | 7 | 1 | 8 | 9 | 4 | 78% | 64% |
-| cve-python | 79 | 22 | 6 | 1 | 6 | 22 | 4 | 27% | 60% |
-| cve-python | 89 | 10 | 1 | 0 | 2 | 9 | 1 | 10% | 50% |
+| cve-java | all | 113 | 24 | 14 | 28 | 107 | 13 | 21% | 65% |
+| cve-python | 22 | 29 | 14 | 14 | 15 | 28 | 6 | 48% | 70% |
+| cve-python | 77 | 8 | 8 | 3 | 8 | 6 | 5 | 100% | 62% |
+| cve-python | 78 | 9 | 7 | 2 | 8 | 9 | 4 | 78% | 64% |
+| cve-python | 79 | 22 | 8 | 4 | 8 | 22 | 5 | 36% | 62% |
+| cve-python | 89 | 10 | 2 | 0 | 3 | 9 | 1 | 20% | 67% |
 | cve-python | 94 | 20 | 13 | 2 | 19 | 19 | 3 | 65% | 81% |
 | cve-python | 502 | 10 | 7 | 0 | 8 | 7 | 5 | 70% | 58% |
-| cve-python | all | 108 | 53 | 15 | 63 | 100 | 22 | 49% | 71% |
-| fresh-java | 22 | 11 | 0 | 0 | 1 | 11 | 1 | 0% | 0% |
+| cve-python | all | 108 | 59 | 25 | 69 | 100 | 29 | 55% | 67% |
+| fresh-java | 22 | 11 | 2 | 1 | 3 | 11 | 1 | 18% | 67% |
 | fresh-java | 77 | 1 | 0 | 0 | 0 | 1 | 0 | 0% | - |
 | fresh-java | 78 | 2 | 0 | 0 | 1 | 2 | 0 | 0% | - |
 | fresh-java | 79 | 14 | 0 | 0 | 0 | 14 | 0 | 0% | - |
@@ -256,9 +259,9 @@ Opengrep reported: cve-python: Shorter analysis ×2. **Some findings were lost t
 | fresh-java | 502 | 9 | 5 | 0 | 6 | 9 | 3 | 56% | 62% |
 | fresh-java | 611 | 8 | 3 | 3 | 3 | 8 | 2 | 38% | 60% |
 | fresh-java | 918 | 3 | 0 | 0 | 0 | 3 | 0 | 0% | - |
-| fresh-java | all | 60 | 9 | 4 | 13 | 60 | 6 | 15% | 60% |
-| fresh-python | 22 | 20 | 0 | 0 | 3 | 20 | 0 | 0% | - |
-| fresh-python | 77 | 2 | 1 | 0 | 2 | 2 | 1 | 50% | 50% |
+| fresh-java | all | 60 | 11 | 5 | 15 | 60 | 6 | 18% | 65% |
+| fresh-python | 22 | 20 | 3 | 1 | 5 | 20 | 1 | 15% | 75% |
+| fresh-python | 77 | 2 | 1 | 1 | 2 | 2 | 1 | 50% | 50% |
 | fresh-python | 78 | 4 | 0 | 0 | 0 | 4 | 0 | 0% | - |
 | fresh-python | 79 | 8 | 0 | 0 | 0 | 8 | 0 | 0% | - |
 | fresh-python | 89 | 4 | 2 | 1 | 2 | 4 | 0 | 50% | 100% |
@@ -266,7 +269,7 @@ Opengrep reported: cve-python: Shorter analysis ×2. **Some findings were lost t
 | fresh-python | 502 | 7 | 3 | 0 | 3 | 7 | 2 | 43% | 60% |
 | fresh-python | 918 | 10 | 0 | 0 | 2 | 10 | 0 | 0% | - |
 | fresh-python | 1336 | 1 | 0 | 0 | 1 | 1 | 0 | 0% | - |
-| fresh-python | all | 60 | 7 | 1 | 14 | 60 | 4 | 12% | 64% |
+| fresh-python | all | 60 | 10 | 3 | 16 | 60 | 5 | 17% | 67% |
 
 cve-java: 120 CVEs, 7 left out (the data set labels no function: 5; the vulnerable version has none of the labelled files: 2). 6 of the scored ones have no fixed version.
 In 3 the vulnerable version has none of the labelled functions, so no finding can count.
@@ -281,10 +284,10 @@ fresh-python: 60 CVEs, 0 left out. 0 of the scored ones have no fixed version.
 | Why a CVE is missed | cve-java | cve-python |
 |---|--:|--:|
 | Opengrep gave up on a rule or a part of a labelled file | 0 | 0 |
-| `cross-file`: the input and the dangerous call are in different files of the project | 18 | 15 |
-| `source-sink`: both are in one file, and the rules don't know the source or the call | 11 | 20 |
+| `cross-file`: the input and the dangerous call are in different files of the project | 16 | 13 |
+| `source-sink`: both are in one file, and the rules don't know the source or the call | 10 | 16 |
 | `library`: the input is an argument of the library's own public API, so no source is in the project | 7 | 9 |
-| `weak-check`: there is a check or an escape, and the flaw is in it | 36 | 1 |
+| `weak-check`: there is a check or an escape, and the flaw is in it | 31 | 1 |
 | `logic`: no flow into a dangerous call: a missing permission, a design or configuration flaw | 15 | 2 |
 | `template`: the output is in a template or in browser code | 3 | 3 |
 | `cwe`: a rule reports the place with a CWE of another class | 1 | 5 |
@@ -346,7 +349,10 @@ What the rules left, from the dumps of 2026-12-31 (their SHA-256 is in the list)
 
 The results stand in the table above. How to read them:
 
-- 60 CVEs per language are few. A recall of 15% has a 95% interval of about 8 to 26%, and a class with a handful of CVEs says
+- The rules for broken checks and the wider Java and Python sources, written without a look at the CVEs of any set (only the shares of the reasons above decided what to write), brought 2 more
+  CVEs in Java and 3 in Python (9 to 11 and 7 to 10), and lost none. In the older sets it was 8 and 6, and none lost. Of
+  these 19, the fixed version of 16 has no finding.
+- 60 CVEs per language are few. A recall of 18% has a 95% interval of about 11 to 30%, and a class with a handful of CVEs says
   nothing. Compare two versions of the rules by the CVEs that changed, not by the percentages.
 - Both sets are scored like the older one of their language: in Java any step of a flow counts, in Python only the line of the finding.
 - The labels hold up against labels made with care. On 87 fix commits of `cve-java` the same method gives 280

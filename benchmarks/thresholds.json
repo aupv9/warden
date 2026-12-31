@@ -1,7 +1,7 @@
 {
   "cve-java": {
-    "min_recall_pct": 11,
-    "max_fpr_pct": 10,
+    "min_recall_pct": 18,
+    "max_fpr_pct": 16,
     "classes": {
       "cmdi": {
         "min_recall_pct": 2,
@@ -12,18 +12,18 @@
         "max_fpr_pct": 24
       },
       "pathtraver": {
-        "min_recall_pct": 15,
-        "max_fpr_pct": 11
+        "min_recall_pct": 30,
+        "max_fpr_pct": 21
       },
       "xss": {
         "min_recall_pct": 0,
-        "max_fpr_pct": 9
+        "max_fpr_pct": 13
       }
     }
   },
   "cve-python": {
-    "min_recall_pct": 46,
-    "max_fpr_pct": 25,
+    "min_recall_pct": 51,
+    "max_fpr_pct": 32,
     "classes": {
       "cmdi": {
         "min_recall_pct": 83,
@@ -34,21 +34,21 @@
         "max_fpr_pct": 21
       },
       "pathtraver": {
-        "min_recall_pct": 32,
-        "max_fpr_pct": 5
+        "min_recall_pct": 43,
+        "max_fpr_pct": 27
       },
       "xss": {
-        "min_recall_pct": 22,
-        "max_fpr_pct": 24
+        "min_recall_pct": 31,
+        "max_fpr_pct": 28
       }
     }
   },
   "fresh-java": {
-    "min_recall_pct": 12,
+    "min_recall_pct": 15,
     "max_fpr_pct": 13,
     "classes": {
       "pathtraver": {
-        "min_recall_pct": 0,
+        "min_recall_pct": 13,
         "max_fpr_pct": 15
       },
       "xss": {
@@ -58,12 +58,12 @@
     }
   },
   "fresh-python": {
-    "min_recall_pct": 8,
-    "max_fpr_pct": 10,
+    "min_recall_pct": 13,
+    "max_fpr_pct": 12,
     "classes": {
       "pathtraver": {
-        "min_recall_pct": 0,
-        "max_fpr_pct": 5
+        "min_recall_pct": 10,
+        "max_fpr_pct": 10
       },
       "ssrf": {
         "min_recall_pct": 0,
@@ -118,8 +118,8 @@
     }
   },
   "owasp-python": {
-    "min_recall_pct": 39,
-    "max_fpr_pct": 21,
+    "min_recall_pct": 43,
+    "max_fpr_pct": 27,
     "classes": {
       "codeinj": {
         "min_recall_pct": 95,
@@ -138,8 +138,8 @@
         "max_fpr_pct": 5
       },
       "pathtraver": {
-        "min_recall_pct": 21,
-        "max_fpr_pct": 17
+        "min_recall_pct": 36,
+        "max_fpr_pct": 42
       },
       "redirect": {
         "min_recall_pct": 64,
@@ -158,8 +158,8 @@
         "max_fpr_pct": 5
       },
       "xpathi": {
-        "min_recall_pct": 30,
-        "max_fpr_pct": 17
+        "min_recall_pct": 47,
+        "max_fpr_pct": 33
       },
       "xss": {
         "min_recall_pct": 0,
