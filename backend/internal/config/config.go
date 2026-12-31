@@ -158,7 +158,9 @@ func (c *Config) checkDAST() error {
 		if !slices.Contains(DASTImages, k) {
 			return fmt.Errorf("config: dast.images: unknown image %q", k)
 		}
-		if ref != "" && !digestPinned.MatchString(ref) {
+		// Only once they are used: the compose file sets egress to WARDEN_IMAGE,
+		// which an installation without dynamic scans may name by tag.
+		if c.DAST.Enabled && ref != "" && !digestPinned.MatchString(ref) {
 			return fmt.Errorf("config: dast.images.%s must be pinned by digest (name@sha256:… or sha256:…)", k)
 		}
 	}

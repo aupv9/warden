@@ -258,3 +258,17 @@ func TestMissingImages(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The production compose file sets the egress image to WARDEN_IMAGE whether or
+// not dynamic scans are on, and that may be a tag.
+func TestDASTImagePinningOnlyWhenEnabled(t *testing.T) {
+	c := validProd()
+	c.DAST.Images = map[string]string{"egress": "ghcr.io/aupv9/warden:v0.7.0"}
+	if err := c.checkDAST(); err != nil {
+		t.Fatalf("dynamic scans off: %v", err)
+	}
+	c.DAST.Enabled = true
+	if err := c.checkDAST(); err == nil || !strings.Contains(err.Error(), "pinned by digest") {
+		t.Fatalf("dynamic scans on: %v", err)
+	}
+}
