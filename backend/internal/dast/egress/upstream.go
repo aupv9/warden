@@ -335,22 +335,31 @@ func short(s string) string {
 	return strings.ToValidUTF8(s[:min(len(s), 512)], "")
 }
 
+const oldTries = 3
+
 // oldVersions asks whether the target still speaks TLS 1.0 and 1.1. A probe
-// that was cut off is repeated; if it stays without an answer, so does the
+// without a clear answer is repeated; if it stays without one, so does the
 // question (TLSInfo.OldChecked).
+//
+// Some servers refuse a version by hanging up, which a rate limit does too. It
+// is taken for an answer when it happens every time while a handshake with a
+// newer version, right after it, works every time.
 func (u *upstream) oldVersions(ctx context.Context, retry time.Duration) {
 	clear := true
 	for _, v := range []uint16{tls.VersionTLS10, tls.VersionTLS11} {
-		var speaks, answered bool
-		for try := 0; try < 3 && !answered; try++ {
+		var got probed
+		dropped := 0
+		for try := 0; try < oldTries && got != speaks && got != refuses; try++ {
 			if try > 0 && sleep(ctx, retry) != nil || !enter(ctx, u.slots) {
 				return
 			}
-			speaks, answered = u.probe(ctx, v)
+			if got = u.probe(ctx, v, v); got == hangsUp && u.probe(ctx, tls.VersionTLS12, 0) == speaks {
+				dropped++
+			}
 			<-u.slots
 		}
-		clear = clear && answered
-		if speaks {
+		clear = clear && (got == speaks || got == refuses || dropped == oldTries)
+		if got == speaks {
 			u.mu.Lock()
 			u.old = append(u.old, tls.VersionName(v))
 			u.mu.Unlock()
@@ -361,27 +370,41 @@ func (u *upstream) oldVersions(ctx context.Context, retry time.Duration) {
 	u.mu.Unlock()
 }
 
-// probe: answered means the target completed the handshake or refused it in
-// TLS's own words. A reset or silence may be a rate limit's.
-func (u *upstream) probe(ctx context.Context, v uint16) (speaks, answered bool) {
-	cfg := &tls.Config{MinVersion: v, MaxVersion: v, CipherSuites: allCiphers(), InsecureSkipVerify: true} // sends nothing
+type probed int
+
+const (
+	silent  probed = iota // no connection, or no answer in time
+	hangsUp               // the connection ended, or the answer isn't about the version
+	refuses               // in TLS's own words
+	speaks
+)
+
+// probe tries a handshake with the versions from low to high (0: the newest).
+func (u *upstream) probe(ctx context.Context, low, high uint16) probed {
+	cfg := &tls.Config{MinVersion: low, MaxVersion: high, CipherSuites: allCiphers(), InsecureSkipVerify: true} // sends nothing
 	if _, err := netip.ParseAddr(u.origin.Host); err != nil {
 		cfg.ServerName = u.origin.Host
 	}
 	raw, err := u.dial(ctx)
 	if err != nil {
-		return false, false
+		return silent
 	}
 	defer raw.Close()
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	if err = tls.Client(raw, cfg).HandshakeContext(ctx); err == nil {
-		return true, true
+		return speaks
+	}
+	if ctx.Err() != nil {
+		return silent
 	}
 	const handshakeFailure, protocolVersion = tls.AlertError(40), tls.AlertError(70)
 	var alert *net.OpError // crypto/tls has no exported type for an alert it got
-	return false, errors.As(err, &alert) && alert.Op == "remote error" &&
-		(alert.Err.Error() == handshakeFailure.Error() || alert.Err.Error() == protocolVersion.Error())
+	if errors.As(err, &alert) && alert.Op == "remote error" &&
+		(alert.Err.Error() == handshakeFailure.Error() || alert.Err.Error() == protocolVersion.Error()) {
+		return refuses
+	}
+	return hangsUp // other alerts too: "internal error" may be an overloaded server's
 }
 
 func (u *upstream) tlsInfo() *dast.TLSInfo {
@@ -414,6 +437,9 @@ type answer struct {
 	cut      bool // the body is only the beginning
 	withheld bool // the body is in an encoding we can't read
 }
+
+// partial: what isn't in the body may still have been in the answer.
+func (a *answer) partial() bool { return a.cut || a.withheld }
 
 // send does one request: raw is its head, body its body. The slot is taken
 // before; ctx ends everything, connections included.

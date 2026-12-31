@@ -57,13 +57,14 @@ func visible(s string) bool {
 	return true
 }
 
-// readHead returns the bytes up to and including the empty line.
+// readHead returns the bytes up to and including the empty line, or those before
+// what is wrong.
 func readHead(br *bufio.Reader) ([]byte, error) {
 	var head []byte
 	for {
 		line, err := br.ReadSlice('\n')
 		if len(head)+len(line) > maxHead {
-			return nil, errTooBig
+			return head, errTooBig
 		}
 		head = append(head, line...)
 		if errors.Is(err, bufio.ErrBufferFull) {
@@ -73,7 +74,7 @@ func readHead(br *bufio.Reader) ([]byte, error) {
 			return nil, err
 		}
 		if len(line) < 2 || line[len(line)-2] != '\r' {
-			return nil, errRequest
+			return head, errRequest
 		}
 		if len(line) == 2 {
 			if len(head) == 2 { // one empty line may precede a request (RFC 9112 2.2)
@@ -292,40 +293,52 @@ func readCapped(r io.Reader, limit int, grow func() bool) (_ []byte, more bool, 
 // refused says why a request may not go out (a Block* reason), or "". It
 // checks method and path, and every other place a framework takes them from: a
 // POST with X-HTTP-Method-Override: DELETE is a DELETE.
-func (r *request) refused(s dast.Scope) string {
+//
+// lost: the method and path were fine, so a scanner may have meant to attack a
+// parameter there, and that attack never arrived.
+func (r *request) refused(s dast.Scope) (why string, lost bool) {
 	if !s.Allows(r.method, r.path) {
-		return dast.BlockScope
+		return dast.BlockScope, false
 	}
-	methods, err := r.readParams()
+	params, err := r.readParams()
 	if err != nil {
-		return dast.BlockRequest
+		return dast.BlockRequest, true
 	}
 	for _, f := range r.fields {
-		switch norm(f.name) {
-		case "x-http-method-override", "x-http-method", "x-method-override":
-			methods = append(methods, f.value)
-		case "x-original-url", "x-rewrite-url", "x-original-uri", "x-rewrite-uri", "x-override-url":
-			p := f.value
-			if _, rest, ok := strings.Cut(p, "://"); ok {
-				i := strings.IndexByte(rest, '/')
-				if i < 0 {
-					return dast.BlockScope
-				}
-				p = rest[i:]
-			}
-			p, _, _ = strings.Cut(p, "?")
-			if !s.Path(p) {
-				return dast.BlockScope
-			}
+		if dast.OverrideName(f.name) && !urlAllowed(s, f.value) && !methodAllowed(s, f.value) {
+			return dast.BlockScope, true
 		}
 	}
-	for _, m := range methods {
-		m = strings.ToUpper(strings.TrimSpace(m))
-		if m != "" && !slices.Contains(s.Methods, m) {
-			return dast.BlockScope
+	for _, v := range params {
+		if !methodAllowed(s, v) {
+			why = dast.BlockScope
+			// In Rails and Laravel, forms have a _method, which scanners attack
+			// like the rest. Who writes nonsense there tests only that.
+			lost = lost || slices.Contains(httpMethods, strings.ToUpper(strings.TrimSpace(v)))
 		}
 	}
-	return ""
+	return why, lost
+}
+
+var httpMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
+
+func methodAllowed(s dast.Scope, v string) bool {
+	v = strings.ToUpper(strings.TrimSpace(v))
+	return v == "" || slices.Contains(s.Methods, v)
+}
+
+// urlAllowed: v is a path in scope, or a URL with one.
+func urlAllowed(s dast.Scope, v string) bool {
+	v = strings.TrimSpace(v)
+	if _, rest, ok := strings.Cut(v, "://"); ok {
+		i := strings.IndexByte(rest, '/')
+		if i < 0 {
+			return false
+		}
+		v = rest[i:]
+	}
+	v, _, _ = strings.Cut(v, "?")
+	return s.Path(v)
 }
 
 // head writes the request for the target. fields are the client's after the

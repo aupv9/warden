@@ -18,6 +18,12 @@ type coverage struct {
 	seed    maphash.Seed
 	over    map[uint64]struct{} // endpoints dropped, as hashes
 	dropped int64
+	// lost are endpoints for which a request was refused that the scanner
+	// thinks it sent. If it was the attack that once found a problem, the
+	// harmless requests that did arrive prove nothing.
+	lost      map[endpointKey]struct{}
+	lostBytes int
+	lostAll   bool // too many to tell apart
 }
 
 type endpointKey struct{ client, method, path string }
@@ -32,7 +38,7 @@ const (
 )
 
 func newCoverage() *coverage {
-	return &coverage{m: map[endpointKey]*dast.Endpoint{}, seed: maphash.MakeSeed(), over: map[uint64]struct{}{}}
+	return &coverage{m: map[endpointKey]*dast.Endpoint{}, seed: maphash.MakeSeed(), over: map[uint64]struct{}{}, lost: map[endpointKey]struct{}{}}
 }
 
 func normal(status int) bool {
@@ -65,6 +71,21 @@ func (c *coverage) add(k endpointKey, status int, isNormal bool, names []string)
 	if isNormal {
 		c.works(e, names)
 	}
+}
+
+// lose makes the report say nothing about the parameters of k.
+func (c *coverage) lose(k endpointKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, have := c.lost[k]; have || c.lostAll {
+		return
+	}
+	c.lostBytes += len(k.method) + len(k.path)
+	if len(c.lost) >= dast.MaxEndpoints || c.lostBytes > maxPathBytes {
+		c.lost, c.lostAll = nil, true
+		return
+	}
+	c.lost[k] = struct{}{}
 }
 
 // works needs c.mu.
@@ -115,10 +136,10 @@ func (c *coverage) report() ([]dast.Endpoint, int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := make([]dast.Endpoint, 0, len(c.m))
-	for _, e := range c.m {
+	for k, e := range c.m {
 		o := *e
 		o.Params = slices.Sorted(slices.Values(e.Params))
-		if o.Params == nil {
+		if _, lost := c.lost[k]; lost || c.lostAll || o.Params == nil {
 			o.Params = []string{}
 		}
 		out = append(out, o)

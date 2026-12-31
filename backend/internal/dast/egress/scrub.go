@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -46,17 +47,26 @@ type pattern struct {
 // end would cost it nothing and the proxy hours.
 const seenPrefix = 64
 
+// scrubber holds its patterns sorted, so those that begin alike are compared
+// as one: what a search costs depends on the page and not on their number. An
+// application that makes a new session cookie for every answer has hundreds,
+// all with the same beginning.
 type scrubber struct {
-	first   [256][]pattern
+	pats    []pattern
 	pair    [1024]uint64 // the first two bytes of every pattern
-	have    map[pattern]struct{}
 	longest int
 }
+
+// perByte is the work for each byte of an answer. An ordinary page needs less
+// than ten: most characters begin no pattern, and most that do fail at the next
+// few. Only a page and tokens that both repeat themselves, made for each other,
+// need more than this.
+const perByte = 32
 
 // work bounds what searching one answer may cost.
 type work struct {
 	ctx  context.Context
-	left int // compared bytes, about
+	left int // characters looked at, about
 }
 
 func (w *work) spend(n int) bool {
@@ -70,19 +80,33 @@ func (w *work) spend(n int) bool {
 
 // newScrubber finds secrets whole, and tokens seen by their beginning.
 func newScrubber(secrets, seen []string) *scrubber {
-	s := &scrubber{have: map[pattern]struct{}{}}
+	s := &scrubber{}
 	for _, sec := range secrets {
 		s.forms(sec, false)
 	}
 	for _, t := range seen {
 		s.forms(t[:min(len(t), seenPrefix)], len(t) > seenPrefix)
 	}
-	s.have = nil
+	s.sort()
 	return s
 }
 
+func (s *scrubber) sort() {
+	slices.SortFunc(s.pats, func(a, b pattern) int { return strings.Compare(a.text, b.text) })
+	s.pats = slices.Compact(s.pats)
+	for _, p := range s.pats {
+		k := uint16(p.text[0])<<8 | uint16(p.text[1])
+		s.pair[k/64] |= 1 << (k % 64)
+		s.longest = max(s.longest, len(p.text))
+	}
+}
+
 func (s *scrubber) forms(sec string, rest bool) {
-	add := func(t string, whole bool) { s.add(pattern{t, whole, rest}) }
+	add := func(t string, whole bool) {
+		if len(t) >= minSecret {
+			s.pats = append(s.pats, pattern{t, whole, rest})
+		}
+	}
 	add(sec, len(sec) < shortSecret)
 	if len(sec) < shortSecret {
 		add(base64.RawStdEncoding.EncodeToString([]byte(sec)), true)
@@ -104,28 +128,13 @@ func (s *scrubber) forms(sec string, rest bool) {
 	add(strings.ToUpper(h), false)
 }
 
-func (s *scrubber) add(p pattern) {
-	if _, have := s.have[p]; have || len(p.text) < minSecret {
-		return
-	}
-	s.have[p] = struct{}{}
-	t := p.text
-	s.first[t[0]] = append(s.first[t[0]], p)
-	k := uint16(t[0])<<8 | uint16(t[1])
-	s.pair[k/64] |= 1 << (k % 64)
-	s.longest = max(s.longest, len(t))
-}
-
 // folded finds the same in lower case: header names lose theirs.
 func (s *scrubber) folded() *scrubber {
-	f := &scrubber{have: map[pattern]struct{}{}}
-	for _, ps := range s.first {
-		for _, p := range ps {
-			p.text = strings.ToLower(p.text)
-			f.add(p)
-		}
+	f := &scrubber{pats: slices.Clone(s.pats)}
+	for i := range f.pats {
+		f.pats[i].text = strings.ToLower(f.pats[i].text)
 	}
-	f.have = nil
+	f.sort()
 	return f
 }
 
@@ -164,34 +173,9 @@ func (s *scrubber) clean(b []byte, w *work) (_ []byte, ok bool) {
 				continue
 			}
 		}
-		end := 0
-		for _, u := range units(b, i) {
-			ps := s.first[u.v[0]]
-			if len(ps) == 0 {
-				continue
-			}
-			var next []unit // most patterns differ in the second character
-			if i+u.width < len(b) {
-				next = units(b, i+u.width)
-			}
-			for _, p := range ps {
-				if !w.spend(1) {
-					return nil, false
-				}
-				if len(p.text) > u.n && !slices.ContainsFunc(next, func(n unit) bool { return n.v[0] == p.text[u.n] }) {
-					continue
-				}
-				e := match(b, i, p.text, w)
-				if e > 0 && p.rest {
-					e = tokenEnd(b, e, w)
-				}
-				if w.left <= 0 {
-					return nil, false
-				}
-				if e > end && (!p.whole || delimited(b, i, e)) {
-					end = e
-				}
-			}
+		end, ok := s.find(b, i, w)
+		if !ok {
+			return nil, false
 		}
 		if end == 0 {
 			i++
@@ -206,6 +190,78 @@ func (s *scrubber) clean(b []byte, w *work) (_ []byte, ok bool) {
 	return append(out, b[last:]...), true
 }
 
+// find returns where the longest pattern ends that b spells from i on, else 0.
+// ok is false when w was used up.
+func (s *scrubber) find(b []byte, i int, w *work) (end int, ok bool) {
+	// pats[lo:hi] all begin with the first n bytes read, up to b[i].
+	type at struct{ i, lo, hi, n int }
+	var more [8]at
+	var buf [4]unit
+	for stack := append(more[:0], at{i, 0, len(s.pats), 0}); len(stack) > 0; {
+		p := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for p.lo < p.hi {
+			if t := s.pats[p.lo]; len(t.text) == p.n {
+				e := p.i
+				if t.rest {
+					e = tokenEnd(b, e, w)
+				}
+				if e > end && (!t.whole || delimited(b, i, e)) {
+					end = e
+				}
+				p.lo++
+				continue
+			}
+			if p.i >= len(b) {
+				break
+			}
+			if !w.spend(1) {
+				return 0, false
+			}
+			// As long as the first and the last go on alike, so do all between.
+			x, y := s.pats[p.lo].text, s.pats[p.hi-1].text
+			from := p.n
+			for p.n < min(len(x), len(y)) && p.i+1 < len(b) && plainByte(b[p.i]) && b[p.i+1] != 0 && x[p.n] == b[p.i] && y[p.n] == b[p.i] {
+				p.i, p.n = p.i+1, p.n+1
+			}
+			if p.n > from {
+				w.spend(p.n - from)
+				continue
+			}
+			if plainByte(b[p.i]) && (p.i+1 == len(b) || b[p.i+1] != 0) {
+				p.lo, p.hi = s.narrow(p.lo, p.hi, p.n, b[p.i])
+				p.i, p.n = p.i+1, p.n+1
+				continue
+			}
+			w.spend(3)
+			for _, u := range units(buf[:0], b, p.i) {
+				q := at{p.i + u.width, p.lo, p.hi, p.n}
+				for _, c := range u.v[:u.n] {
+					for q.lo < q.hi && len(s.pats[q.lo].text) == q.n {
+						q.lo++
+					}
+					q.lo, q.hi = s.narrow(q.lo, q.hi, q.n, c)
+					q.n++
+				}
+				if q.lo < q.hi {
+					stack = append(stack, q)
+				}
+			}
+			break
+		}
+	}
+	return end, w.left > 0
+}
+
+// narrow returns which of pats[lo:hi], all longer than n, go on with c.
+func (s *scrubber) narrow(lo, hi, n int, c byte) (int, int) {
+	if lo == hi || s.pats[lo].text[n] == c && s.pats[hi-1].text[n] == c {
+		return lo, hi
+	}
+	lo += sort.Search(hi-lo, func(i int) bool { return s.pats[lo+i].text[n] >= c })
+	return lo, lo + sort.Search(hi-lo, func(i int) bool { return s.pats[lo+i].text[n] > c })
+}
+
 func (s *scrubber) cleanString(v string, w *work) (string, bool) {
 	b, ok := s.clean([]byte(v), w)
 	return string(b), ok
@@ -218,14 +274,15 @@ func tokenByte(c byte) bool {
 // tokenEnd returns where the token that goes on at i ends, in whatever
 // spelling.
 func tokenEnd(b []byte, i int, w *work) int {
+	var buf [4]unit
 	for i < len(b) && w.spend(1) {
 		if tokenByte(b[i]) && (i+1 == len(b) || b[i+1] != 0) {
 			i++
 			continue
 		}
-		w.spend(8)
+		w.spend(3)
 		width := 0
-		for _, u := range units(b, i) {
+		for _, u := range units(buf[:0], b, i) {
 			if u.n == 1 && tokenByte(u.v[0]) {
 				width = max(width, u.width)
 			}
@@ -269,8 +326,9 @@ func isDigit(c byte, base int) bool {
 
 var entities = map[string]byte{"amp": '&', "lt": '<', "gt": '>', "quot": '"', "apos": '\'', "plus": '+', "equals": '=', "sol": '/', "colon": ':', "period": '.', "percnt": '%'}
 
-func units(b []byte, i int) []unit {
-	out := append(make([]unit, 0, 3), byteUnit(b[i], 1))
+// units appends to out the ways to read the character at b[i].
+func units(out []unit, b []byte, i int) []unit {
+	out = append(out, byteUnit(b[i], 1))
 	rest := b[i+1:]
 	switch b[i] {
 	case '+':
@@ -378,35 +436,6 @@ func units(b []byte, i int) []unit {
 		}
 	}
 	return out
-}
-
-// match returns where text ends when b spells it from i on, else 0. The steps
-// are bounded, since a text of escape characters could be read in many ways,
-// and all calls together by w.
-func match(b []byte, i int, text string, w *work) int {
-	type at struct{ i, j int }
-	stack := append(make([]at, 0, 4), at{i, 0})
-	for steps := 16*len(text) + 64; len(stack) > 0 && steps > 0 && w.spend(8); steps-- {
-		p := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		from := p.j
-		for p.j < len(text) && p.i+1 < len(b) && plainByte(b[p.i]) && b[p.i+1] != 0 && b[p.i] == text[p.j] {
-			p.i, p.j = p.i+1, p.j+1
-		}
-		w.spend(p.j - from)
-		if p.j == len(text) {
-			return p.i
-		}
-		if p.i >= len(b) {
-			continue
-		}
-		for _, u := range units(b, p.i) {
-			if strings.HasPrefix(text[p.j:], string(u.v[:u.n])) {
-				stack = append(stack, at{p.i + u.width, p.j + u.n})
-			}
-		}
-	}
-	return 0
 }
 
 // droppedAnswer: headers of one connection, and what the proxy writes itself.

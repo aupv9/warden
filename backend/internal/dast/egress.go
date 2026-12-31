@@ -208,7 +208,8 @@ type Endpoint struct {
 	// body as ZAP names them, since issue.param is compared with these: by
 	// their own key wherever they are nested, with an index for each array
 	// right around the value ("tags[0]"). Never values. The list is bounded; a
-	// name that isn't in it wasn't shown to be tested.
+	// name that isn't in it wasn't shown to be tested. It is empty when a
+	// request there was refused as malformed or for overriding the method.
 	Params []string `json:"params"`
 }
 

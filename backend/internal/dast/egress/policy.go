@@ -103,7 +103,10 @@ func checkActor(a *dast.EgressActor, exclude []string) error {
 	}
 	switch a.Kind {
 	case dast.CredHeader:
-		if !httpguts.ValidHeaderFieldName(c.HeaderName) || dropped(c.HeaderName) || norm(c.HeaderName) == "cookie" {
+		// The session's fields are added after the request was checked, so none
+		// may say how to read the rest of it.
+		if n := norm(c.HeaderName); !httpguts.ValidHeaderFieldName(n) || dropped(n) || n == "cookie" || strings.HasPrefix(n, "content-") ||
+			n == "x-up-devcap-post-charset" || dast.OverrideName(n) {
 			return errors.New("header_name is malformed or reserved")
 		}
 		if !value(s.Value) {
@@ -130,6 +133,14 @@ func checkActor(a *dast.EgressActor, exclude []string) error {
 		if l == nil || !dast.ValidPath(l.Path) || l.CSRFPath != "" && !dast.ValidPath(l.CSRFPath) || (l.CSRFPath == "") != (l.CSRFField == "") ||
 			(l.Format != "form" && l.Format != "json") || l.TokenPointer != "" && l.TokenPointer[0] != '/' {
 			return errors.New("login is malformed")
+		}
+		for f := range l.Fields {
+			if dast.OverrideName(f) {
+				return errors.New("a login field would override the method or URL")
+			}
+		}
+		if dast.OverrideName(l.CSRFField) {
+			return errors.New("csrf_field would override the method or URL")
 		}
 		if s.TOTPSecret != "" {
 			if _, err := totpKey(s.TOTPSecret); err != nil {

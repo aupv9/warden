@@ -147,7 +147,33 @@ func TestRefused(t *testing.T) {
 		{"_method in UTF-16", typed("application/json", "{\x00\"\x00_\x00m\x00e\x00t\x00h\x00o\x00d\x00\"\x00:\x00\"\x00D\x00E\x00L\x00E\x00T\x00E\x00\"\x00}\x00"), 400, dast.BlockRequest},
 		{"compressed body", req(post, "Content-Encoding: gzip\r\nContent-Length: 5\r\n") + "hello", 400, dast.BlockRequest},
 		{"multipart .method", typed(multi, part("name=\".method\"")+"--b--\r\n"), 403, dast.BlockScope},
-		{"multipart with a backslash", typed(multi, part(`name="_me\thod"`)+"--b--\r\n"), 403, dast.BlockScope},
+		{"multipart with a backslash", typed(multi, part(`name="_me\thod"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"multipart, for Jetty", typed(multi, part(`name="\u005fmethod"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"an encoded word, B", typed(multi, part(`name="=?UTF-8?B?X21ldGhvZA==?="`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"an encoded word, Q", typed(multi, part(`name="=?utf-8?q?=5Fmethod?="`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"Content-ID", typed("multipart/mixed; boundary=b", "--b\r\nContent-ID: _method\r\n\r\nDELETE\r\n--b--\r\n"), 400, dast.BlockRequest},
+		{"Content-ID in a form", typed(multi, "--b\r\nContent-Disposition: form-data\r\nContent-ID: _method\r\n\r\nDELETE\r\n--b--\r\n"), 400, dast.BlockRequest},
+		{"an empty name", typed(multi, part(`name=""; filename="_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"only a filename", typed(multi, part(`filename="_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name in quotes", typed(multi, part(`name="a"; x="; name=_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name in the name", typed(multi, part(`name="a; name=_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name in the filename", typed(multi, part(`name="a"; filename="; name=_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name after the filename", typed(multi, part(`name="a"; filename="x"; name=".method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name after an odd filename", typed(multi, part(`name="a"; filename="x\"; name="_me\thod"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"an encoded name after the filename", typed(multi, part(`name="a"; filename="x"; name="=?UTF-8?B?X21ldGhvZA==?="`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name in pieces after the filename", typed(multi, part(`name="a"; filename="x"; name*0="_me"; name*1="thod"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name in another header", typed(multi, part("name=\"a\"\r\nX-A: Content-Disposition: x; name=_method")+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a name in the part's type", typed(multi, part("name=\"a\"\r\nContent-Type: Content-Disposition: x; name=_method")+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a folded header", typed(multi, part("name=\"a\"; filename=\"x\";\r\n name=\"_method\"")+"--b--\r\n"), 400, dast.BlockRequest},
+		{"two dispositions", typed(multi, part("name=\"a\"\r\ncontent-disposition: form-data; name=\"_method\"")+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a request in a part", typed("multipart/mixed; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: application/http\r\n\r\nDELETE /1 HTTP/1.1\r\n\r\n\r\n--b--\r\n"), 400, dast.BlockRequest},
+		{"a multipart form in EBCDIC", typed(multi+"; charset=IBM037", part(`name="a"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"a form in EBCDIC", typed("application/x-www-form-urlencoded; charset=IBM037", "%6D%94%85%A3%88%96%84=%C4%C5%D3%C5%E3%C5"), 400, dast.BlockRequest},
+		{"a form in UTF-16", typed("application/x-www-form-urlencoded; charset=\"UTF-16BE\"", "%00_%00m%00e%00t%00h%00o%00d=%00D%00E%00L%00E%00T%00E"), 400, dast.BlockRequest},
+		{"a form in two charsets", typed("application/x-www-form-urlencoded; charset=utf-8; charset=IBM037", "%6D%94%85%A3%88%96%84=%C4%C5%D3%C5%E3%C5"), 400, dast.BlockRequest},
+		{"a query in EBCDIC", req(plain+"?%6D%94%85%A3%88%96%84=%C4%C5%D3%C5%E3%C5", "Content-Type: text/plain;charset=IBM037\r\n"), 400, dast.BlockRequest},
+		{"a form in EBCDIC, for ASP.NET", req(post, "User-Agent: UP\r\nX-Up-Devcap-Post-Charset: IBM037\r\nContent-Length: 0\r\n"), 400, dast.BlockRequest},
+		{"path override by a proxy's header", req(plain, "X-Forwarded-Uri: /admin\r\n"), 403, dast.BlockScope},
 		{"multipart in single quotes", typed(multi, part("name='_method'")+"--b--\r\n"), 403, dast.BlockScope},
 		{"multipart, not form-data", typed(multi, "--b\r\nContent-Disposition: attachment; name=_method\r\n\r\nDELETE\r\n--b--\r\n"), 403, dast.BlockScope},
 		{"multipart with a stray parameter", typed(multi+"; y", part(`name="_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
@@ -220,7 +246,14 @@ func TestAccepted(t *testing.T) {
 		"_method that is allowed": typed("application/json", `{"_method":"post"}`),
 		"a browser's upload": typed("multipart/form-data; boundary=----WebKitFormBoundaryX1",
 			"------WebKitFormBoundaryX1\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\xc3\xa9.txt\"\r\nContent-Type: text/plain\r\n\r\n--b _method=DELETE\r\n--x\r\n------WebKitFormBoundaryX1--\r\n"),
-		"leading newline": "\r\nGET http://" + host + "/ HTTP/1.1\r\nHost: " + strings.ToUpper(host) + "\r\n" + auth + "\r\n",
+		"curl's upload": typed("multipart/form-data; boundary=b",
+			"--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a \\\"method\\\".txt\"\r\nContent-Type: application/octet-stream\r\n\r\n1\r\n--b\r\nContent-Disposition: form-data; filename=\"\"; name=payment_method\r\nContent-Transfer-Encoding: binary\r\nContent-Length: 0\r\n\r\n\r\n--b--"),
+		"an upload with bare newlines": typed("multipart/form-data; boundary=b", "--b\nContent-Disposition: form-data; name=\"_method\"\n\nPOST\n--b\nContent-Disposition: form-data; name=\"b\"; filename*=UTF-8''%C3%A9\n\n1\n\n2\n--b--\n"),
+		"an empty upload":              typed("multipart/form-data; boundary=b", "--b--\r\n"),
+		"a form in UTF-8":              typed("application/x-www-form-urlencoded; charset=UTF-8", "a=%C3%A9"),
+		"a form in ISO-8859-1":         typed("application/x-www-form-urlencoded;charset=\"iso-8859-1\"", "a=%E9"),
+		"an empty _method":             typed("application/x-www-form-urlencoded", "a=1&_method="),
+		"leading newline":              "\r\nGET http://" + host + "/ HTTP/1.1\r\nHost: " + strings.ToUpper(host) + "\r\n" + auth + "\r\n",
 	} {
 		if got := r.raw(msg); got.status != 200 {
 			t.Errorf("%s: %+v", name, got)
@@ -355,19 +388,73 @@ func (l *resetting) Accept() (net.Conn, error) {
 	return c, err
 }
 
+// versions drops, or answers with what is given, hellos whose version isn't
+// at least TLS 1.2, like a server that has the old ones turned off.
+type versions struct {
+	net.Listener
+	answer string
+	flaky  bool // drops the others sometimes too
+	n      atomic.Int32
+}
+
+func (l *versions) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return c, err
+	}
+	hello := make([]byte, 11) // record header, type, length, version
+	if _, err := io.ReadFull(c, hello); err == nil && hello[10] >= 3 && (!l.flaky || l.n.Add(1)%3 != 2) {
+		return buffered{c, bufio.NewReader(io.MultiReader(bytes.NewReader(hello), c))}, nil
+	}
+	_, _ = io.WriteString(c, l.answer)
+	_ = c.(*net.TCPConn).SetLinger(0)
+	if l.answer != "" {
+		_ = c.(*net.TCPConn).CloseWrite()
+		_, _ = io.Copy(io.Discard, c)
+	}
+	_ = c.Close()
+	return l.Accept()
+}
+
+// Not every server that refuses an old version says so in TLS's words.
+func TestOldTLSIsRefusedSilently(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer  string
+		flaky   bool
+		checked bool
+	}{
+		"reset":             {"", false, true},
+		"internal error":    {"\x15\x03\x01\x00\x02\x02\x50", false, true},
+		"not TLS":           {"HTTP/1.1 400 Bad Request\r\n\r\n", false, true},
+		"drops others also": {"", true, false},
+	} {
+		target := httptest.NewUnstartedServer(http.NotFoundHandler())
+		ln := &versions{Listener: target.Listener, answer: c.answer, flaky: c.flaky}
+		target.Listener = ln
+		target.StartTLS()
+		u := &upstream{origin: origin(t, target.URL), slots: make(chan struct{}, 1), allowed: func(netip.Addr) bool { return true }, info: &dast.TLSInfo{}}
+		u.oldVersions(t.Context(), time.Millisecond)
+		if i := u.tlsInfo(); len(i.OldVersions) != 0 || i.OldChecked != c.checked {
+			t.Errorf("%s: %+v", name, i)
+		}
+		target.Close()
+	}
+}
+
 func TestOldTLSIsReported(t *testing.T) {
 	for name, c := range map[string]struct {
 		min     uint16
 		drop    func(n int32) bool
 		old     string
 		checked bool
+		conns   int32 // the first, up to six probes, and a handshake after each that was reset
 	}{
-		"old":              {tls.VersionTLS10, func(int32) bool { return false }, "[TLS 1.0 TLS 1.1]", true},
-		"new":              {tls.VersionTLS12, func(int32) bool { return false }, "[]", true},
-		"only 1.1":         {tls.VersionTLS11, func(int32) bool { return false }, "[TLS 1.1]", true},
-		"old, reset once":  {tls.VersionTLS10, func(n int32) bool { return n == 2 }, "[TLS 1.0 TLS 1.1]", true},
-		"old, reset":       {tls.VersionTLS10, func(n int32) bool { return n > 1 }, "[]", false},
-		"old, 1.0 dropped": {tls.VersionTLS10, func(n int32) bool { return n > 1 && n < 5 }, "[TLS 1.1]", false},
+		"old":              {tls.VersionTLS10, func(int32) bool { return false }, "[TLS 1.0 TLS 1.1]", true, 3},
+		"new":              {tls.VersionTLS12, func(int32) bool { return false }, "[]", true, 3},
+		"only 1.1":         {tls.VersionTLS11, func(int32) bool { return false }, "[TLS 1.1]", true, 3},
+		"old, reset once":  {tls.VersionTLS10, func(n int32) bool { return n == 2 }, "[TLS 1.0 TLS 1.1]", true, 5},
+		"old, reset":       {tls.VersionTLS10, func(n int32) bool { return n > 1 }, "[]", false, 13},
+		"old, 1.0 dropped": {tls.VersionTLS10, func(n int32) bool { return n > 1 && n < 8 }, "[TLS 1.1]", false, 8},
 	} {
 		target := httptest.NewUnstartedServer(http.NotFoundHandler())
 		ln := &resetting{Listener: target.Listener, drop: c.drop}
@@ -376,8 +463,7 @@ func TestOldTLSIsReported(t *testing.T) {
 		target.StartTLS()
 		var p *proxy
 		r := startRig(t, testPolicy(t, target.URL), hooks{roots: target.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, tune: func(q *proxy) { p = q }}).ready()
-		// Six probes at the most, after the first connection.
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !p.up.tlsInfo().OldChecked && ln.n.Load() < 7; {
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !p.up.tlsInfo().OldChecked && ln.n.Load() < c.conns; {
 			time.Sleep(10 * time.Millisecond)
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -934,6 +1020,10 @@ func TestCoverageCap(t *testing.T) {
 	}
 }
 
+func headerActor(name, value string) dast.EgressActor {
+	return dast.EgressActor{Name: "alice", Kind: dast.CredHeader, Config: dast.CredentialConfig{HeaderName: name}, Secret: dast.CredentialSecret{Value: value}}
+}
+
 // Nothing in a policy opens what the hooks open, and nothing unknown is ignored.
 func TestPolicyRefused(t *testing.T) {
 	good := testPolicy(t, "http://127.0.0.1:1")
@@ -971,10 +1061,26 @@ func TestPolicyRefused(t *testing.T) {
 		"excluded token path": line(func(m map[string]any) {
 			m["actors"] = []any{dast.EgressActor{Name: "a", Kind: dast.CredOAuth2, Config: dast.CredentialConfig{TokenPath: "/admin/token"}, Secret: dast.CredentialSecret{ClientID: "x"}}}
 		}),
+		"override as a header": line(func(m map[string]any) { m["actors"] = []any{headerActor("X_HTTP_Method-Override", "DELETE")} }),
+		"path as a header":     line(func(m map[string]any) { m["actors"] = []any{headerActor("X-Original-URL", "/admin/purge")} }),
+		"type as a header": line(func(m map[string]any) {
+			m["actors"] = []any{headerActor("Content-Type", "application/x-www-form-urlencoded; charset=IBM037")}
+		}),
+		"charset as a header": line(func(m map[string]any) { m["actors"] = []any{headerActor("X-Up-Devcap-Post-Charset", "IBM037")} }),
+		"override as a login field": line(func(m map[string]any) {
+			act := loginActor("alice", "alice", secret())
+			act.Config.Login.Fields[".method"] = "DELETE"
+			m["actors"] = []any{act}
+		}),
+		"override as the CSRF field": line(func(m map[string]any) {
+			act := loginActor("alice", "alice", secret())
+			act.Config.Login.CSRFPath, act.Config.Login.CSRFField = "/form", "_method"
+			m["actors"] = []any{act}
+		}),
 		"scan id": line(func(m map[string]any) { m["scan_id"] = "x\r\nY: z" }),
 	} {
 		var out, errs bytes.Buffer
-		if code := Main(strings.NewReader(in), &out, &errs); code != 1 || !strings.Contains(out.String(), `"type":"error"`) {
+		if code := Main(strings.NewReader(in), &out, &errs); code != 1 || !strings.Contains(out.String(), `"type":"error"`) || strings.Contains(out.String(), "DELETE") {
 			t.Errorf("%s: %d %s", name, code, out.String())
 		}
 	}

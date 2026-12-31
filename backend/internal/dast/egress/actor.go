@@ -311,7 +311,10 @@ func (a *actor) follow(ctx context.Context, s *session, path string, ans *answer
 		if to.RawQuery != "" {
 			r.query = "?" + to.RawQuery
 		}
-		if !visible(r.path+r.query) || r.refused(scope) != "" {
+		if !visible(r.path + r.query) {
+			break
+		}
+		if why, _ := r.refused(scope); why != "" {
 			break
 		}
 		next, err := a.fetch(ctx, s, true, "GET", r.path, r.query, "", nil)
@@ -367,12 +370,16 @@ func (a *actor) clientCredentials(ctx context.Context, s *session) error {
 	if err := refused(ans.status); err != nil || ans.status > 299 {
 		return cmp.Or(err, errRejected)
 	}
+	missing := errNoToken
+	if ans.partial() {
+		missing = errNoAnswer // worth another try
+	}
 	var tok struct {
 		AccessToken string          `json:"access_token"`
 		ExpiresIn   json.RawMessage `json:"expires_in"`
 	}
 	if json.Unmarshal(ans.body, &tok) != nil || !usableToken(tok.AccessToken) {
-		return errNoToken
+		return missing
 	}
 	a.mu.Lock()
 	over := s.jar.secrets()
@@ -433,6 +440,9 @@ func (a *actor) login(ctx context.Context, s *session) error {
 		if token == "" {
 			token = s.jar.value(l.CSRFField)
 		}
+		if token == "" && page.partial() {
+			return errNoAnswer
+		}
 		if token == "" || len(token) > maxTokenLen {
 			return errNoCSRF
 		}
@@ -459,6 +469,9 @@ func (a *actor) login(ctx context.Context, s *session) error {
 	}
 	if l.TokenPointer != "" {
 		token, ok := pointer(ans.body, l.TokenPointer)
+		if !ok && ans.partial() {
+			return errNoAnswer
+		}
 		if !ok || !usableToken(token) {
 			return errNoToken
 		}
@@ -561,8 +574,12 @@ func (a *actor) check(ctx context.Context, s *session) verdict {
 	switch {
 	case err != nil || ans.status >= 500 || ans.status == 429:
 		return unknown
-	case ans.status == c.Status && bytes.Contains(ans.body, []byte(c.BodyContains)):
+	case ans.status != c.Status:
+		return signedOut
+	case bytes.Contains(ans.body, []byte(c.BodyContains)):
 		return signedIn
+	case ans.partial():
+		return unknown // the text may stand in the part that is missing
 	}
 	return signedOut
 }

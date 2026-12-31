@@ -523,14 +523,14 @@ func (p *proxy) serve(c net.Conn, br *bufio.Reader, who *identity) {
 		head, err := readHead(br)
 		if err != nil {
 			if errors.Is(err, errRequest) || errors.Is(err, errTooBig) {
-				p.block(dast.BlockRequest)
+				p.malformed(head, who)
 				_ = p.refuse(c, "", http.StatusBadRequest, dast.BlockRequest, true)
 			}
 			return
 		}
 		r, connect, err := parseHead(head, tunnel)
 		if err != nil {
-			p.block(dast.BlockRequest)
+			p.malformed(head, who)
 			_ = p.refuse(c, "", http.StatusBadRequest, dast.BlockRequest, true)
 			return
 		}
@@ -589,6 +589,32 @@ func (p *proxy) serve(c net.Conn, br *bufio.Reader, who *identity) {
 	}
 }
 
+// malformed counts a request that can't be read, and makes a guess at the
+// endpoint it was for: an attack may have been in it.
+func (p *proxy) malformed(head []byte, who *identity) {
+	p.block(dast.BlockRequest)
+	line, fields, _ := strings.Cut(string(head), "\n")
+	method, target, _ := strings.Cut(line, " ")
+	target, _, _ = strings.Cut(target, "?")
+	target, _, _ = strings.Cut(strings.TrimSpace(target), " ")
+	if _, rest, ok := strings.Cut(target, "://"); ok {
+		_, path, _ := strings.Cut(rest, "/")
+		target = "/" + path
+	}
+	for _, l := range strings.Split(fields, "\n") {
+		if name, value, _ := strings.Cut(l, ":"); who == nil && strings.EqualFold(name, "Proxy-Authorization") {
+			who = p.identify(strings.TrimSpace(value))
+		}
+	}
+	if who != nil {
+		p.cov.lose(p.endpoint(who, method, target))
+	}
+}
+
+func (p *proxy) endpoint(who *identity, method, path string) endpointKey {
+	return endpointKey{who.client, method, dast.Template(path, p.policy.Templates)}
+}
+
 // buffered reads what br already took from the connection first.
 type buffered struct {
 	net.Conn
@@ -641,6 +667,7 @@ func (p *proxy) handle(c net.Conn, br *bufio.Reader, who *identity, r *request) 
 	if err := r.readBody(br, mem.grow); err != nil {
 		if errors.Is(err, errRequest) || errors.Is(err, errTooBig) {
 			p.block(dast.BlockRequest)
+			p.cov.lose(p.endpoint(who, r.method, r.path))
 			_ = p.refuse(c, r.method, http.StatusBadRequest, dast.BlockRequest, true)
 		}
 		return false
@@ -668,7 +695,12 @@ func (p *proxy) handle(c net.Conn, br *bufio.Reader, who *identity, r *request) 
 // forward decides about a request and sends it. Without an answer it returns
 // the status and the ProxyErrorHeader of a refusal.
 func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, string) {
-	switch why := r.refused(p.policy.Scope); why {
+	ep := p.endpoint(who, r.method, r.path)
+	why, lost := r.refused(p.policy.Scope)
+	if lost {
+		p.cov.lose(ep)
+	}
+	switch why {
 	case "":
 	case dast.BlockRequest:
 		p.block(why)
@@ -677,7 +709,6 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 		p.block(why)
 		return nil, http.StatusForbidden, why
 	}
-	ep := endpointKey{who.client, r.method, dast.Template(r.path, p.policy.Templates)}
 	key := p.health.key(ep.method, ep.path)
 	a := who.actor
 	pool := ""
@@ -742,7 +773,7 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 		}
 		p.sanitize(ans)
 		// Who saw half of a page can't say that nothing is wrong with it.
-		isNormal := normal(ans.status) && !ans.cut && !ans.withheld
+		isNormal := normal(ans.status) && !ans.partial()
 		var names []string
 		if isNormal {
 			names = p.shown(r.names)
@@ -873,7 +904,7 @@ func (p *proxy) sanitize(a *answer) {
 	if a.withheld {
 		a.body = nil
 	}
-	w := &work{ctx: p.ctx, left: 1<<20 + 16*len(a.body)}
+	w := &work{ctx: p.ctx, left: 1<<20 + perByte*len(a.body)}
 	var ok bool
 	if a.header, ok = s.text.cleanHeader(a.header, s.names, w); ok {
 		a.body, ok = s.text.clean(a.body, w)
