@@ -268,9 +268,10 @@ func TestMisses(t *testing.T) {
 	}
 	md := markdownMisses([]*cveScore{{Name: "x", Results: []cveResult{
 		{CVE: "CVE-2020-1111"}, {CVE: "CVE-2020-2222"}, // the second one nobody read
+		{CVE: "CVE-2020-4444", Lost: []string{"a.py: timeout"}},
 		{CVE: "CVE-2020-3333", Vulnerable: verdict{Found: true}}, // found since: no longer counted
-	}}}, map[string]map[string]string{"x": {"CVE-2020-1111": "library", "CVE-2020-3333": "library"}})
-	if !strings.Contains(md, "is in the project | 1 |") || !strings.Contains(md, "| not read yet | 1 |") {
+	}}}, map[string]map[string]string{"x": {"CVE-2020-1111": "library", "CVE-2020-3333": "library", "CVE-2020-4444": "library"}})
+	if !strings.Contains(md, "is in the project | 1 |") || !strings.Contains(md, "| not read yet | 1 |") || !strings.Contains(md, "a labelled file | 1 |") {
 		t.Error(md)
 	}
 }

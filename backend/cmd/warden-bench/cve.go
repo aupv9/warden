@@ -123,12 +123,12 @@ func markdownMisses(scores []*cveScore, misses map[string]map[string]string) str
 		b.WriteString(" " + s.Name + " |")
 	}
 	b.WriteString("\n|---|" + strings.Repeat("--:|", len(scores)) + "\n")
-	row := func(key, text string) {
+	count := func(text string, is func(set string, r cveResult) bool) {
 		b.WriteString("| " + text + " |")
 		for _, s := range scores {
 			n := 0
 			for _, r := range s.Results {
-				if r.Skip == "" && !r.Vulnerable.Found && misses[s.Name][r.CVE] == key {
+				if r.Skip == "" && !r.Vulnerable.Found && is(s.Name, r) {
 					n++
 				}
 			}
@@ -136,10 +136,12 @@ func markdownMisses(scores []*cveScore, misses map[string]map[string]string) str
 		}
 		b.WriteString("\n")
 	}
+	// A rule that ran out of time isn't a rule that misses.
+	count("Opengrep gave up on a rule or a part of a labelled file", func(_ string, r cveResult) bool { return len(r.Lost) > 0 })
 	for _, m := range missReasons {
-		row(m.key, "`"+m.key+"`: "+m.text)
+		count("`"+m.key+"`: "+m.text, func(set string, r cveResult) bool { return len(r.Lost) == 0 && misses[set][r.CVE] == m.key })
 	}
-	row("", "not read yet")
+	count("not read yet", func(set string, r cveResult) bool { return len(r.Lost) == 0 && misses[set][r.CVE] == "" })
 	return b.String()
 }
 

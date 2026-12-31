@@ -215,6 +215,44 @@ functions and the fix, and followed a flow into other files only as far as neede
 reason, so take single entries with care.
 
 <!-- cve-results:begin (written by warden-bench -update) -->
+2026-12-31, Opengrep 1.30.2, rules 3b28c5674e7758baab76fd6c5a9e24e4efb2bf8657a1a8bf4a566b55650a4b04 in 32 files, `opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
+
+Opengrep reported no timeouts or errors.
+
+| Data set | CWE | CVEs | Found | Found, High or above | Right function, any CWE | Fixed versions | Still flagged | Recall | Precision |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| cve-java | 22 | 53 | 11 | 11 | 11 | 50 | 3 | 21% | 79% |
+| cve-java | 78 | 13 | 1 | 0 | 2 | 13 | 0 | 8% | 100% |
+| cve-java | 79 | 29 | 1 | 1 | 2 | 28 | 1 | 3% | 50% |
+| cve-java | 94 | 18 | 3 | 0 | 4 | 16 | 3 | 17% | 50% |
+| cve-java | all | 113 | 16 | 12 | 19 | 107 | 7 | 14% | 70% |
+| cve-python | 22 | 29 | 11 | 11 | 12 | 28 | 1 | 38% | 92% |
+| cve-python | 77 | 8 | 8 | 2 | 8 | 6 | 5 | 100% | 62% |
+| cve-python | 78 | 9 | 7 | 1 | 8 | 9 | 4 | 78% | 64% |
+| cve-python | 79 | 22 | 6 | 1 | 6 | 22 | 4 | 27% | 60% |
+| cve-python | 89 | 10 | 1 | 0 | 2 | 9 | 1 | 10% | 50% |
+| cve-python | 94 | 20 | 13 | 2 | 19 | 19 | 3 | 65% | 81% |
+| cve-python | 502 | 10 | 7 | 0 | 8 | 7 | 5 | 70% | 58% |
+| cve-python | all | 108 | 53 | 17 | 63 | 100 | 23 | 49% | 70% |
+
+cve-java: 120 CVEs, 7 left out (the data set labels no function: 5; the vulnerable version has none of the labelled files: 2). 6 of the scored ones have no fixed version.
+In 3 the vulnerable version has none of the labelled functions, so no finding can count.
+
+cve-python: 108 CVEs, 0 left out. 8 of the scored ones have no fixed version.
+6 have a label that names no function as written; it was matched by its last part, and 2 of them were found.
+
+| Why a CVE is missed | cve-java | cve-python |
+|---|--:|--:|
+| Opengrep gave up on a rule or a part of a labelled file | 0 | 0 |
+| `cross-file`: the input and the dangerous call are in different files of the project | 18 | 15 |
+| `source-sink`: both are in one file, and the rules don't know the source or the call | 11 | 20 |
+| `library`: the input is an argument of the library's own public API, so no source is in the project | 7 | 9 |
+| `weak-check`: there is a check or an escape, and the flaw is in it | 36 | 1 |
+| `logic`: no flow into a dangerous call: a missing permission, a design or configuration flaw | 15 | 2 |
+| `template`: the output is in a template or in browser code | 3 | 3 |
+| `cwe`: a rule reports the place with a CWE of another class | 1 | 5 |
+| `label`: the labelled functions are missing in the vulnerable version or have nothing to do with the flaw | 6 | 0 |
+| not read yet | 0 | 0 |
 <!-- cve-results:end -->
 
 ## Findings in mature projects

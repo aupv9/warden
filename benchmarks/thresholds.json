@@ -1,4 +1,48 @@
 {
+  "cve-java": {
+    "min_recall_pct": 11,
+    "max_fpr_pct": 10,
+    "classes": {
+      "cmdi": {
+        "min_recall_pct": 2,
+        "max_fpr_pct": 5
+      },
+      "codeinj": {
+        "min_recall_pct": 11,
+        "max_fpr_pct": 24
+      },
+      "pathtraver": {
+        "min_recall_pct": 15,
+        "max_fpr_pct": 11
+      },
+      "xss": {
+        "min_recall_pct": 0,
+        "max_fpr_pct": 9
+      }
+    }
+  },
+  "cve-python": {
+    "min_recall_pct": 46,
+    "max_fpr_pct": 26,
+    "classes": {
+      "cmdi": {
+        "min_recall_pct": 83,
+        "max_fpr_pct": 65
+      },
+      "codeinj": {
+        "min_recall_pct": 60,
+        "max_fpr_pct": 21
+      },
+      "pathtraver": {
+        "min_recall_pct": 32,
+        "max_fpr_pct": 9
+      },
+      "xss": {
+        "min_recall_pct": 22,
+        "max_fpr_pct": 24
+      }
+    }
+  },
   "owasp-java": {
     "min_recall_pct": 88,
     "max_fpr_pct": 26,

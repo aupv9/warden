@@ -128,6 +128,10 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 		fmt.Printf("\nFAIL: %d thresholds missed. If the trade is worth it, run with -update and explain it in the pull request.\n", len(rep.Failures))
 		return false, nil
 	}
+	if !gate {
+		fmt.Println("\nNot compared with the thresholds: this is only a part.")
+		return true, nil
+	}
 	fmt.Println("\nPASS")
 	return true, nil
 }

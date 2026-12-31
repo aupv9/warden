@@ -10,7 +10,7 @@
 #   image built from this commit (Compose, app.env=prod).
 # - bench-real: scripts/bench.sh cve and realworld (benchmarks/README.md): real
 #   CVEs and the read findings of mature projects, against thresholds.json. The
-#   sources come from about 170 repositories on GitHub, as data: nothing in them
+#   sources come from about 140 repositories on GitHub, as data: nothing in them
 #   is built or run.
 # - report: on the default branch, a failure opens a GitHub issue "Nightly
 #   fuzz: <target>" (or "Nightly upgrade test", "Nightly detection on real
