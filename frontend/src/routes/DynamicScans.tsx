@@ -256,8 +256,9 @@ function StateCard({ dast }: { dast: DastOrg }) {
 
 // ---- One request ----
 
-/** A revoked request doesn't count: a revocation replaces who approved it. */
-const approvedOnce = (r: DastApproval) => r.decided_by !== null && (r.status === "approved" || r.status === "expired");
+/** Only what was approved can be revoked. Without those, a manager could revoke the approval of a
+ *  narrow scope to have a wide one compared with an older approval, and shown as unchanged. */
+const approvedOnce = (r: DastApproval) => r.status === "revoked" || (r.decided_by !== null && (r.status === "approved" || r.status === "expired"));
 
 export function ApprovalPanel({ approval: a, projectKey, onDecided }: { approval: DastApproval; projectKey: string; onDecided: () => void }) {
   const { orgId, org, me } = useOrgCtx();

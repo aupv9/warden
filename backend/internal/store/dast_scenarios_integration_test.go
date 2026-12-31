@@ -27,7 +27,7 @@ func (w *world) dastTarget(f orgFixture, by uuid.UUID, key string, actors ...str
 	target, version = ids.New(), ids.New()
 	ownerExec(w.t, f.id, `INSERT INTO dast_target (id, org_id, project_id, key, name, base_url, environment, verification_token, verified_method, verified_at, created_by)
 		VALUES ($1, $2, $3, $4, 'Target ' || $4, 'https://' || $4 || '.example.com', 'staging', repeat('a', 32), 'dns', now(), $5)`, target, f.id, f.project, key, by)
-	ownerExec(w.t, f.id, `INSERT INTO dast_target_version (id, org_id, target_id, version, config, created_by) VALUES ($1, $2, $3, 1, $5, $4)`,
+	ownerExec(w.t, f.id, `INSERT INTO dast_target_version (id, org_id, target_id, version, environment, config, created_by) VALUES ($1, $2, $3, 1, 'staging', $5, $4)`,
 		version, f.id, target, by, dast.DefaultConfig())
 	for _, a := range actors {
 		ownerExec(w.t, f.id, `INSERT INTO dast_credential (id, org_id, target_id, actor, kind, secret_enc, key_id, created_by)
@@ -158,7 +158,7 @@ func TestDASTScenariosAgainstSchema(t *testing.T) {
 	if _, err := svc.DraftDASTScenarios(ctx, owner, a.project, target, in); code(err) != "VALIDATION_FAILED" {
 		t.Fatal(err)
 	}
-	ownerExec(t, a.id, `UPDATE dast_target_version SET api_spec = '{"title": "Shop"}' WHERE id = $1`, version)
+	ownerExec(t, a.id, `UPDATE dast_target_version SET api_spec = '{"title": "Shop"}', api_spec_sha256 = encode(sha256('x'), 'hex') WHERE id = $1`, version)
 	if d, err := svc.DraftDASTScenarios(ctx, owner, a.project, target, in); err != nil || d.Items[0].Title != "Shop" {
 		t.Fatal(d, err)
 	}

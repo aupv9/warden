@@ -102,7 +102,7 @@ const STAGING_CONFIG: DastTargetConfig = {
   min_endpoints: 40,
   auth_check: { path: "/api/me", status: 200, body_contains: '"email"' },
 };
-const STAGING_SPEC = { format: "openapi", title: "Storefront API", operations: 42 } as const;
+const STAGING_SPEC = { format: "openapi", title: "Storefront API", operations: 42, sha256: "42".repeat(32) } as const;
 
 export const STAGING = target(WEB, {
   key: "shop-staging",
@@ -157,11 +157,11 @@ const PAYMENTS = target(PAY, {
 
 export const targets: Target[] = db.mockFlags.dast === "empty" ? [] : [STAGING, PROD, PREVIEW, SEARCH, OLD, PAYMENTS];
 
-const version = (t: DastTarget, v: number, config: DastTargetConfig, by: UserRef, at: string, api_spec: DastTargetVersion["api_spec"] = null): DastTargetVersion => ({ version: v, config, api_spec, actors: [], created_by: by, created_at: at });
+const version = (t: DastTarget, v: number, config: DastTargetConfig, by: UserRef, at: string, api_spec: DastTargetVersion["api_spec"] = null): DastTargetVersion => ({ version: v, environment: t.environment, config, api_spec, actors: [], created_by: by, created_at: at });
 export const versions: Record<string, DastTargetVersion[]> = {
   [STAGING.id]: [
     version(STAGING, 3, STAGING_CONFIG, u.minh, ago(9 * DAY), STAGING_SPEC),
-    version(STAGING, 2, { ...STAGING_CONFIG, methods: DEFAULT_CONFIG.methods, max_rps: 10, min_endpoints: 0 }, u.minh, ago(20 * DAY), { ...STAGING_SPEC, operations: 38 }),
+    version(STAGING, 2, { ...STAGING_CONFIG, methods: DEFAULT_CONFIG.methods, max_rps: 10, min_endpoints: 0 }, u.minh, ago(20 * DAY), { ...STAGING_SPEC, operations: 38, sha256: "38".repeat(32) }),
     version(STAGING, 1, DEFAULT_CONFIG, u.minh, ago(40 * DAY)),
   ],
   [PROD.id]: [
@@ -834,12 +834,14 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
     // Requests for the old version can't be approved any more; an approval no longer counts.
     for (const a of approvals) if (a.target_id === t.id && a.version < t.version && a.status === "approved") Object.assign(a, { status: "expired", expires_at: now() });
   };
+  /** Not SHA-256, which browsers only have asynchronously, but as good to tell two texts apart. */
+  const textHash = (text: string) => [...text].reduce((h, c) => (Math.imul(h, 31) + c.codePointAt(0)!) >>> 0, 7).toString(16).padStart(64, "0");
   const parseSpec = (text: unknown): DastTarget["api_spec"] => {
     if (typeof text !== "string" || !text.trim()) throw s.fail(422, "VALIDATION_FAILED", { api_spec: "must not be empty" });
-    if (/type\s+Query\s*\{/.test(text)) return { format: "graphql", title: "GraphQL schema", operations: (text.match(/^\s+\w+(\(.*\))?:/gm) ?? []).length };
+    if (/type\s+Query\s*\{/.test(text)) return { format: "graphql", title: "GraphQL schema", operations: (text.match(/^\s+\w+(\(.*\))?:/gm) ?? []).length, sha256: textHash(text) };
     if (!/["']?(openapi|swagger)["']?\s*:/.test(text)) throw s.fail(422, "VALIDATION_FAILED", { api_spec: "isn't an OpenAPI 2 or 3 document or a GraphQL schema" });
     if (/\$ref["']?\s*:\s*["']?https?:/.test(text)) throw s.fail(422, "VALIDATION_FAILED", { api_spec: "refers to another document; put everything in one file" });
-    return { format: "openapi", title: /title["']?\s*:\s*["']?([^"'\n,]+)/.exec(text)?.[1]?.trim() ?? "", operations: (text.match(/["']?\b(get|post|put|patch|delete)\b["']?\s*:/g) ?? []).length };
+    return { format: "openapi", title: /title["']?\s*:\s*["']?([^"'\n,]+)/.exec(text)?.[1]?.trim() ?? "", operations: (text.match(/["']?\b(get|post|put|patch|delete)\b["']?\s*:/g) ?? []).length, sha256: textHash(text) };
   };
 
   return [

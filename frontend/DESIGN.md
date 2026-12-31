@@ -1213,7 +1213,8 @@ approvals are those of the projects the caller can see.
   a key says "user name not shown", as all do for who can't `manage_dast_targets` or `approve_dast`
   (they don't see the login either). A line says that only the target knows whose account a secret
   opens, and each actor says when its secret was set. **Changes since version N, the last one
-  approved** shows the difference (not from the version just before, which would let a harmless
+  approved** (a revoked approval counts, or revoking it would hide what it had narrowed) shows the
+  difference, also in the environment and of an API description replaced under the same title (not from the version just before, which would let a harmless
   change hide the one that matters), with "<actor>: new secret, perhaps of another account" for each
   new secret; without an approved version, "No earlier version was approved. Read all of it." If the version can't be loaded, Approve is disabled: nobody approves a scope they can't
   see. If the version is no longer current: "The target changed after this request. It can't be

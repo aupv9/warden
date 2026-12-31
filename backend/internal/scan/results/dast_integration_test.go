@@ -29,7 +29,7 @@ func (f *fixture) dastTarget(key string) (target, version uuid.UUID) {
 			VALUES ($1, $2, $3, $4, 'Shop', 'https://shop.example.com', 'staging', $5, $6)`, target, f.org, f.project, key, strings.Repeat("a", 32), f.user); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, config, created_by) VALUES ($1, $2, $3, 1, '{}', $4)`,
+		_, err := tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, environment, config, created_by) VALUES ($1, $2, $3, 1, 'staging', '{}', $4)`,
 			version, f.org, target, f.user)
 		return err
 	})

@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,7 +96,7 @@ func TestDASTTargetsAgainstSchema(t *testing.T) {
 	spec := `{"format": "openapi", "title": "Shop API", "operations": [{"method": "GET", "path": "/a"}, {"method": "GET", "path": "/b"}]}`
 	err := w.db.InOrg(ctx, f.id, func(r service.Repo) error {
 		if err := r.InsertDASTVersion(ctx, service.NewDASTVersion{ID: ids.New(), OrgID: f.id, TargetID: x.ID, CreatedBy: owner.UserID,
-			Version: 2, Config: []byte(`{}`), Spec: []byte(spec), At: time.Now()}); err != nil {
+			Version: 2, Environment: dast.Production, Config: []byte(`{}`), Spec: []byte(spec), At: time.Now()}); err != nil {
 			return err
 		}
 		x.Version = 2
@@ -107,14 +108,14 @@ func TestDASTTargetsAgainstSchema(t *testing.T) {
 	cfg := x.Config
 	cfg.MaxRPS, cfg.AuthCheck = 2, &dast.AuthCheck{Path: "/me", Status: 200}
 	x = must(svc.UpdateDASTTarget(ctx, owner, f.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg, Version: ptr(2)}))
-	if x.Version != 3 || x.APISpec == nil || x.APISpec.Operations != 2 || x.APISpec.Title != "Shop API" || x.Config.MaxRPS != 2 {
+	if x.Version != 3 || x.APISpec == nil || x.APISpec.Operations != 2 || x.APISpec.Title != "Shop API" || x.APISpec.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(spec))) || x.Config.MaxRPS != 2 {
 		t.Fatalf("%+v", x)
 	}
 	if _, err := svc.UpdateDASTTarget(ctx, owner, f.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg, Version: ptr(2)}); code(err) != "VERSION_CONFLICT" {
 		t.Fatal(err)
 	}
 	vs := must(svc.DASTVersions(ctx, dev, f.project, x.ID, service.PageParams{Limit: "2"}))
-	if len(vs.Items) != 2 || vs.Items[0].Version != 3 || vs.Items[1].APISpec == nil || vs.NextCursor == nil {
+	if len(vs.Items) != 2 || vs.Items[0].Version != 3 || !reflect.DeepEqual(vs.Items[1].APISpec, x.APISpec) || vs.Items[0].Environment != dast.Production || vs.NextCursor == nil {
 		t.Fatalf("%+v", vs)
 	}
 	if vs = must(svc.DASTVersions(ctx, dev, f.project, x.ID, service.PageParams{Cursor: *vs.NextCursor})); len(vs.Items) != 1 || vs.Items[0].APISpec != nil {

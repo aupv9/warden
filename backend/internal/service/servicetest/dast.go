@@ -3,6 +3,7 @@ package servicetest
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -201,7 +202,7 @@ func dastSpecSummary(raw []byte) (*service.DASTAPISpec, *apispec.API) {
 	if err := json.Unmarshal(raw, &api); err != nil {
 		panic(err)
 	}
-	return &service.DASTAPISpec{Format: api.Format, Title: api.Title, Operations: len(api.Operations)}, &api
+	return &service.DASTAPISpec{Format: api.Format, Title: api.Title, Operations: len(api.Operations), SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}, &api
 }
 
 func timep(t *time.Time) *service.Time {
@@ -322,7 +323,7 @@ func (f *Fake) DASTVersions(_ context.Context, targetID uuid.UUID, after *servic
 		if v.OrgID != f.org || after != nil && v.Version >= after.Version || len(out) == limit {
 			continue
 		}
-		x := service.DASTTargetVersion{Version: v.Version, Actors: v.Actors, CreatedBy: f.ref(v.CreatedBy), CreatedAt: service.Time(v.At)}
+		x := service.DASTTargetVersion{Version: v.Version, Environment: v.Environment, Actors: v.Actors, CreatedBy: f.ref(v.CreatedBy), CreatedAt: service.Time(v.At)}
 		if err := json.Unmarshal(v.Config, &x.Config); err != nil {
 			return nil, err
 		}

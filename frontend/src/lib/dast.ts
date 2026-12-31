@@ -444,7 +444,7 @@ export interface ConfigChange {
   wider: boolean;
 }
 
-type Versioned = Pick<DastTargetVersion, "config"> & Partial<Pick<DastTargetVersion, "api_spec" | "actors">>;
+type Versioned = Pick<DastTargetVersion, "config"> & Partial<Pick<DastTargetVersion, "environment" | "api_spec" | "actors">>;
 
 /** What changed between two versions, in words. */
 export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
@@ -455,6 +455,9 @@ export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
     for (const p of y) if (!x.includes(p)) add(`${label}: ${p} added`, widerWhenAdded);
     for (const p of x) if (!y.includes(p)) add(`${label}: ${p} removed`, widerWhenRemoved);
   };
+  // Less is asked for before a scan of anything but production.
+  if (from.environment && to.environment && from.environment !== to.environment)
+    add(`Environment: ${ENVIRONMENT_LABELS[from.environment]} → ${ENVIRONMENT_LABELS[to.environment]}`, from.environment === "production");
   lists("Included", a.include_paths, b.include_paths, true, false);
   lists("Excluded", a.exclude_paths, b.exclude_paths, false, true);
   lists("Methods", a.methods, b.methods, true, false);
@@ -473,6 +476,7 @@ export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
   if (from.api_spec !== undefined && to.api_spec !== undefined) {
     const spec = (s: DastTargetVersion["api_spec"] | undefined) => (s ? apiSpecText(s) : "none");
     if (spec(from.api_spec) !== spec(to.api_spec)) add(`API description: ${spec(from.api_spec)} → ${spec(to.api_spec)}`, (to.api_spec?.operations ?? 0) > (from.api_spec?.operations ?? 0));
+    else if (from.api_spec?.sha256 !== to.api_spec?.sha256) add("API description: replaced by another with the same title and number of operations", true);
   }
   if (from.actors && to.actors) {
     lists("Signs in as", from.actors.map(actorText), to.actors.map(actorText), true, false);

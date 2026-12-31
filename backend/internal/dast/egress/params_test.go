@@ -189,6 +189,11 @@ func TestLostAttacksProveNothing(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 
+	// Many broken parts are as good as all, and cost no more.
+	many := &request{method: "POST", path: "/", fields: []field{{"Content-Type", multi}}, body: []byte(strings.Repeat("--b\r\nContent-Disposition: form-data; name=\"doc\"\r\nX: y\r\n\r\n\r\n", 50000) + "--b--")}
+	if why, l := many.refused(p.Scope); why != dast.BlockRequest || !l.all && len(l.names) != 0 || len(many.damaged) > dast.MaxParams+1 {
+		t.Errorf("%s %v %d", why, l.all, len(many.damaged))
+	}
 	c := newCoverage()
 	c.add(endpointKey{"zap", "GET", "/"}, 200, true, []string{"a"})
 	for i := range dast.MaxEndpoints + 1 {

@@ -227,7 +227,7 @@ func (w *e2e) configure(keys *secretbox.Keyring) {
 		fmt.Sprintf(`INSERT INTO app_user (id, keycloak_sub, email, display_name) VALUES ('%[1]s', '%[1]s', '%[1]s@x.test', 'lead')`, lead),
 		fmt.Sprintf(`INSERT INTO dast_target (id, org_id, project_id, key, name, base_url, environment, verification_token, verified_method, verified_at, created_by)
 			VALUES ('%s', '%s', '%s', 'shop', 'Shop', 'http://%s:8080', 'staging', '%s', 'dns', now(), '%s')`, w.target, w.org, w.project, e2eShop, w.token, w.user),
-		fmt.Sprintf(`INSERT INTO dast_target_version (id, org_id, target_id, version, config, api_spec, created_by) VALUES ('%s', '%s', '%s', 1, %s, %s, '%s')`,
+		fmt.Sprintf(`INSERT INTO dast_target_version (id, org_id, target_id, version, environment, config, api_spec, api_spec_sha256, created_by) VALUES ('%[1]s', '%[2]s', '%[3]s', 1, 'staging', %[4]s, %[5]s, encode(sha256('x'), 'hex'), '%[6]s')`,
 			w.version, w.org, w.target, sqlText(raw), sqlText(spec), w.user),
 		fmt.Sprintf(`UPDATE dast_target SET current_version = 1 WHERE id = '%s'`, w.target),
 		fmt.Sprintf(`INSERT INTO dast_approval (id, org_id, target_id, version_id, status, reason, requested_by, decided_by, decided_at, expires_at)

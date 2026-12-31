@@ -160,6 +160,11 @@ describe("scope editor", () => {
       "Invalid TLS certificates accepted": true,
     });
     expect(configChanges({ config: to }, { config: to })).toEqual([]);
+    // A description with other operations, whose title and count are the same.
+    const spec = (sha256: string) => ({ config: to, api_spec: { format: "openapi" as const, title: "Shop", operations: 2, sha256 } });
+    expect(configChanges(spec("a"), spec("a"))).toEqual([]);
+    expect(configChanges(spec("a"), spec("b"))).toEqual([{ text: "API description: replaced by another with the same title and number of operations", wider: true }]);
+    expect(configChanges({ config: to, environment: "production" }, { config: to, environment: "staging" })).toEqual([{ text: "Environment: Production → Staging", wider: true }]);
     // Another identity reaches other data: a changed kind counts as one.
     const who = (kind: "login" | "bearer") => [{ name: "alice", kind, is_default: true, identity: null, login: null, secret_set_at: "" }];
     expect(configChanges({ config: to, actors: who("login") }, { config: to, actors: who("bearer") }).map((c) => c.wider)).toEqual([true, false]);

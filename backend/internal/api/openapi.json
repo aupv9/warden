@@ -5104,12 +5104,17 @@
           },
           "operations": {
             "type": "integer"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Of the rendered description. Two with the same title and number of operations can differ."
           }
         },
         "required": [
           "format",
           "title",
-          "operations"
+          "operations",
+          "sha256"
         ],
         "additionalProperties": false
       },
@@ -5345,6 +5350,9 @@
           "version": {
             "type": "integer"
           },
+          "environment": {
+            "$ref": "#/components/schemas/DastEnvironment"
+          },
           "config": {
             "$ref": "#/components/schemas/DastTargetConfig"
           },
@@ -5375,6 +5383,7 @@
         },
         "required": [
           "version",
+          "environment",
           "config",
           "api_spec",
           "actors",

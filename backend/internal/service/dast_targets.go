@@ -85,6 +85,7 @@ type DASTAPISpec struct {
 	Format     string `json:"format"`
 	Title      string `json:"title"`
 	Operations int    `json:"operations"`
+	SHA256     string `json:"sha256"` // two with the same title and count can differ
 }
 
 type DASTVerification struct {
@@ -134,12 +135,13 @@ type DASTLoginField struct {
 }
 
 type DASTTargetVersion struct {
-	Version   int          `json:"version"`
-	Config    dast.Config  `json:"config"`
-	APISpec   *DASTAPISpec `json:"api_spec"`
-	Actors    []DASTActor  `json:"actors"`
-	CreatedBy UserRef      `json:"created_by"`
-	CreatedAt Time         `json:"created_at"`
+	Version     int              `json:"version"`
+	Environment dast.Environment `json:"environment"`
+	Config      dast.Config      `json:"config"`
+	APISpec     *DASTAPISpec     `json:"api_spec"`
+	Actors      []DASTActor      `json:"actors"`
+	CreatedBy   UserRef          `json:"created_by"`
+	CreatedAt   Time             `json:"created_at"`
 }
 
 type DASTEndpoint struct {
@@ -191,6 +193,7 @@ type NewDASTTarget struct {
 type NewDASTVersion struct {
 	ID, OrgID, TargetID, CreatedBy uuid.UUID
 	Version                        int
+	Environment                    dast.Environment
 	Config                         []byte
 	Spec                           []byte // nil: none
 	// KeepSpec takes the previous version's description instead of Spec.
@@ -447,7 +450,7 @@ func (s *Service) CreateDASTTarget(ctx context.Context, a *Actor, projectID uuid
 			return err
 		}
 		if err := r.InsertDASTVersion(ctx, NewDASTVersion{ID: ids.New(), OrgID: a.OrgID, TargetID: id, CreatedBy: a.UserID,
-			Version: 1, Config: rawConfig, Spec: spec, At: now}); err != nil {
+			Version: 1, Environment: env, Config: rawConfig, Spec: spec, At: now}); err != nil {
 			return err
 		}
 		if out, err = s.reloadDASTTarget(ctx, r, id); err != nil {
@@ -488,7 +491,7 @@ func (s *Service) bumpDASTVersion(ctx context.Context, r Repo, a *Actor, t DASTT
 	t.Version++
 	now := s.now().UTC()
 	if err := r.InsertDASTVersion(ctx, NewDASTVersion{ID: ids.New(), OrgID: a.OrgID, TargetID: t.ID, CreatedBy: a.UserID,
-		Version: t.Version, Config: config, KeepSpec: true, At: now}); err != nil {
+		Version: t.Version, Environment: t.Environment, Config: config, KeepSpec: true, At: now}); err != nil {
 		return 0, err
 	}
 	return t.Version, r.UpdateDASTTarget(ctx, t, now)
@@ -589,7 +592,7 @@ func (s *Service) UpdateDASTTarget(ctx context.Context, a *Actor, projectID, id 
 			t.Version++
 			data["version"] = t.Version
 			if err := r.InsertDASTVersion(ctx, NewDASTVersion{ID: ids.New(), OrgID: a.OrgID, TargetID: id, CreatedBy: a.UserID,
-				Version: t.Version, Config: rawConfig, Spec: spec, KeepSpec: !in.APISpec.Set, At: now}); err != nil {
+				Version: t.Version, Environment: t.Environment, Config: rawConfig, Spec: spec, KeepSpec: !in.APISpec.Set, At: now}); err != nil {
 				return err
 			}
 		}

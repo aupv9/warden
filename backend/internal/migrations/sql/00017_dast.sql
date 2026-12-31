@@ -64,13 +64,18 @@ CREATE TABLE dast_target_version (
   config     jsonb NOT NULL CHECK (jsonb_typeof(config) = 'object' AND octet_length(config::text) <= 65536),
   -- The API description Warden rendered from the uploaded one (dast/apispec).
   api_spec   jsonb CHECK (octet_length(api_spec::text) <= 4194304),
+  -- So that approvers see that it was replaced, whatever its title says.
+  api_spec_sha256 text CHECK (api_spec_sha256 ~ '^[0-9a-f]{64}$'),
+  -- The target's when the version was made.
+  environment text NOT NULL CHECK (environment IN ('production', 'staging', 'ephemeral')),
   -- [{"name":"alice","kind":"login","is_default":true,"identity":"alice@shop.example","secret_set_at":"2026-01-31T10:00:00Z",
   --   "login":{"path":"/login","fields":[{"name":"email","value":"username"},{"name":"tenant","value":"fixed"}]}}]
   -- At most 20 of them, each with 21 login fields named in 128 bytes.
   actors     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(actors) = 'array' AND octet_length(actors::text) <= 262144),
   created_by uuid NOT NULL REFERENCES app_user(id),
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT dast_target_version_number UNIQUE (target_id, version)
+  CONSTRAINT dast_target_version_number UNIQUE (target_id, version),
+  CONSTRAINT dast_target_version_spec CHECK ((api_spec IS NULL) = (api_spec_sha256 IS NULL))
 );
 
 CREATE TABLE dast_approval (

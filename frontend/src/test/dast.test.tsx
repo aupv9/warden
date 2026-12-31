@@ -174,6 +174,24 @@ describe("v0.9 org page: Dynamic scans", () => {
     });
   });
 
+  it("a revoked approval is still the last one: a wider scope isn't compared with an older approval", async () => {
+    await keepingStaging(async () => {
+      const asked = approvalOf("shop-prod", "pending");
+      const [current] = d.versions[d.STAGING.id]!;
+      const last = current!.version;
+      const by = d.approvals.find((a) => a.status === "approved")!;
+      d.versions[d.STAGING.id]!.unshift({ ...current!, version: last + 2 }, { ...current!, version: last + 1, config: { ...current!.config, methods: ["GET"] } });
+      d.STAGING.version = last + 2;
+      d.approvals.push(
+        { ...by, id: "01900000-0000-7000-8000-00000000abce", target_id: d.STAGING.id, version: last + 1, status: "revoked" },
+        { ...asked, id: "01900000-0000-7000-8000-00000000abcd", target_id: d.STAGING.id, version: last + 2 },
+      );
+      const t = text(await render(page("?id=01900000-0000-7000-8000-00000000abcd")));
+      expect(t).toContain(`Changes since version ${last + 1} , the last one approved`);
+      expect(t).toContain("Methods: POST added");
+    });
+  });
+
   it("nobody approves their own request, or a version they can't see or that is old", async () => {
     const own = await render(page(`?id=${approvalOf("search-staging", "pending").id}`));
     expect(text(own)).toContain("You asked for this, so someone else has to approve it.");

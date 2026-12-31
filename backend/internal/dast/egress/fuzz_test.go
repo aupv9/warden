@@ -64,6 +64,11 @@ func phpName(n string) string {
 	return strings.NewReplacer(".", "_", " ", "_", "[", "_").Replace(n)
 }
 
+const phpLine = 5120
+
+// phpCut is a name that isn't _method until PHP cuts the line behind it.
+var phpCut = `name="` + strings.Repeat(" ", phpLine-len(`Content-Disposition: form-data; name="_method`)) + `_methodx: y"`
+
 func phpMultipart(ct, body string) map[string]string {
 	out := map[string]string{}
 	_, b, ok := strings.Cut(ct, "boundary")
@@ -79,8 +84,14 @@ func phpMultipart(ct, body string) map[string]string {
 	if b == "" {
 		return out
 	}
-	name := regexp.MustCompile(`(?i)[;\s]name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]*))`) // what follows a closing quote is ignored
-	lines := strings.Split(body, "\n")
+	name := regexp.MustCompile(`(?i)[;\s]name\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)'|([^;\s]*))`) // what follows a closing quote is ignored
+	var lines []string
+	for _, l := range strings.Split(body, "\n") {
+		for len(l) > phpLine { // it comes in pieces
+			l, lines = l[phpLine:], append(lines, l[:phpLine])
+		}
+		lines = append(lines, l)
+	}
 	for i := 0; i < len(lines); i++ {
 		if strings.TrimSuffix(lines[i], "\r") != "--"+b {
 			continue
@@ -206,6 +217,8 @@ func FuzzRequest(f *testing.F) {
 		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=_method/x\r\n\r\nDELETE\r\n--b--\r\n"),
 		post("multipart/form-data; boundary=b", "--b\nContent-Disposition: form-data; name=\"a\"\n\nz; name=_method\r\n\r\nDELETE\r\n--b--\r\n"),
 		post("multipart/form-data; boundary=b", "--b\nContent-Disposition: form-data; name=/x\n\nContent-ID: _method\r\n\r\nDELETE\r\n--b--\r\n"),
+		strings.Replace(post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1&_method=DELETE&x=\r\n--b--"), "Content-Type", "Content_Type", 1),
+		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; "+phpCut+"\r\n\r\nDELETE\r\n--b--\r\n"),
 		post("application/x-www-form-urlencoded; charset=IBM037", "%6D%94%85%A3%88%96%84=%C4%C5%D3%C5%E3%C5"),
 		post("application/x-www-form-urlencoded; charset=UTF-16BE", "%00_%00m%00e%00t%00h%00o%00d=%00D%00E%00L%00E%00T%00E"),
 	} {

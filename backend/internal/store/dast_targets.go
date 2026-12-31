@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,9 +74,12 @@ func (r *Repo) InsertDASTTarget(ctx context.Context, t service.NewDASTTarget) er
 
 // InsertDASTVersion reads the actors itself: no caller can forget one.
 func (r *Repo) InsertDASTVersion(ctx context.Context, v service.NewDASTVersion) error {
-	spec := `$5::jsonb`
+	spec, sum := `$5::jsonb, $10::text`, (*string)(nil)
 	if v.KeepSpec {
-		spec = `(SELECT p.api_spec FROM dast_target_version p WHERE p.target_id = $3 AND p.version = $4 - 1 AND $5::jsonb IS NULL)`
+		const kept = ` FROM dast_target_version p WHERE p.target_id = $3 AND p.version = $4 - 1 AND $5::jsonb IS NULL AND $10::text IS NULL)`
+		spec = `(SELECT p.api_spec` + kept + `, (SELECT p.api_spec_sha256` + kept
+	} else if v.Spec != nil {
+		sum = new(fmt.Sprintf("%x", sha256.Sum256(v.Spec)))
 	}
 	creds, err := r.DASTCredentials(ctx, v.TargetID)
 	if err != nil {
@@ -85,22 +89,22 @@ func (r *Repo) InsertDASTVersion(ctx context.Context, v service.NewDASTVersion) 
 	if err != nil {
 		return err
 	}
-	_, err = r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, config, created_by, created_at, actors)
-		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8, $9)`,
-		v.ID, v.OrgID, v.TargetID, v.Version, v.Spec, v.Config, v.CreatedBy, v.At, actors)
+	_, err = r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, api_spec_sha256, config, created_by, created_at, actors, environment)
+		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8, $9, $11)`,
+		v.ID, v.OrgID, v.TargetID, v.Version, v.Spec, v.Config, v.CreatedBy, v.At, actors, sum, string(v.Environment))
 	return mapErr(err)
 }
 
 // specSummary is what lists show of a version's description, which can be
 // megabytes.
 const specSummary = `v.api_spec->>'format', v.api_spec->>'title',
-	CASE jsonb_typeof(v.api_spec->'operations') WHEN 'array' THEN jsonb_array_length(v.api_spec->'operations') ELSE 0 END`
+	CASE jsonb_typeof(v.api_spec->'operations') WHEN 'array' THEN jsonb_array_length(v.api_spec->'operations') ELSE 0 END, v.api_spec_sha256`
 
-func apiSpec(format, title *string, operations *int) *service.DASTAPISpec {
-	if format == nil || operations == nil {
+func apiSpec(format, title *string, operations *int, sum *string) *service.DASTAPISpec {
+	if format == nil || operations == nil || sum == nil {
 		return nil
 	}
-	s := &service.DASTAPISpec{Format: *format, Operations: *operations}
+	s := &service.DASTAPISpec{Format: *format, Operations: *operations, SHA256: *sum}
 	if title != nil {
 		s.Title = *title
 	}
@@ -132,7 +136,7 @@ func scanDASTTarget(row pgx.CollectableRow) (service.DASTTarget, error) {
 	var (
 		t                     service.DASTTarget
 		config                []byte
-		format, title         *string
+		format, title, sum    *string
 		operations            *int
 		approvedUntil         *service.Time
 		expiredAt             *service.Time
@@ -142,7 +146,7 @@ func scanDASTTarget(row pgx.CollectableRow) (service.DASTTarget, error) {
 		lsCreated, lsFinished *service.Time
 	)
 	err := row.Scan(&t.ID, &t.OrgID, &t.ProjectID, &t.Key, &t.Name, &t.BaseURL, (*string)(&t.Environment), &t.Version, &t.VersionID, &config,
-		&format, &title, &operations,
+		&format, &title, &operations, &sum,
 		&t.Verification.Method, &t.Verification.VerifiedAt, &t.Verification.CheckedAt, &t.Verification.Error, &t.Verification.Token,
 		&approvedUntil, &pending, &expiredAt,
 		&lsID, &lsStatus, &lsProfile, &lsCreated, &lsFinished,
@@ -151,7 +155,7 @@ func scanDASTTarget(row pgx.CollectableRow) (service.DASTTarget, error) {
 		return t, err
 	}
 	t.Verification.Verified = t.Verification.VerifiedAt != nil
-	t.APISpec = apiSpec(format, title, operations)
+	t.APISpec = apiSpec(format, title, operations, sum)
 	switch {
 	case approvedUntil != nil:
 		t.Approval, t.ApprovalExpiresAt = "approved", approvedUntil
@@ -201,7 +205,7 @@ func (r *Repo) RecordDASTVerification(ctx context.Context, id uuid.UUID, res ver
 
 func (r *Repo) DASTVersions(ctx context.Context, targetID uuid.UUID, after *service.DASTVersionCursor, limit int) ([]service.DASTTargetVersion, error) {
 	a := args{targetID}
-	sql := `SELECT v.version, v.config, v.actors, ` + specSummary + `, u.id, u.email::text, u.display_name, v.created_at
+	sql := `SELECT v.version, v.environment, v.config, v.actors, ` + specSummary + `, u.id, u.email::text, u.display_name, v.created_at
 		FROM dast_target_version v JOIN app_user u ON u.id = v.created_by WHERE v.target_id = $1`
 	if after != nil {
 		sql += ` AND v.version < ` + a.add(after.Version)
@@ -209,16 +213,16 @@ func (r *Repo) DASTVersions(ctx context.Context, targetID uuid.UUID, after *serv
 	rows, _ := r.tx.Query(ctx, sql+` ORDER BY v.version DESC LIMIT `+a.add(limit), a...)
 	return collect(rows, func(row pgx.CollectableRow) (service.DASTTargetVersion, error) {
 		var (
-			v             service.DASTTargetVersion
-			config        []byte
-			format, title *string
-			operations    *int
+			v                  service.DASTTargetVersion
+			config             []byte
+			format, title, sum *string
+			operations         *int
 		)
-		if err := row.Scan(&v.Version, &config, &v.Actors, &format, &title, &operations, &v.CreatedBy.ID, &v.CreatedBy.Email,
+		if err := row.Scan(&v.Version, (*string)(&v.Environment), &config, &v.Actors, &format, &title, &operations, &sum, &v.CreatedBy.ID, &v.CreatedBy.Email,
 			&v.CreatedBy.DisplayName, &v.CreatedAt); err != nil {
 			return v, err
 		}
-		v.APISpec = apiSpec(format, title, operations)
+		v.APISpec = apiSpec(format, title, operations, sum)
 		return v, json.Unmarshal(config, &v.Config)
 	})
 }

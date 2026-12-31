@@ -1200,6 +1200,8 @@ export interface DastApiSpec {
   format: "openapi" | "graphql";
   title: string;
   operations: number;
+  /** Two with the same title and number of operations can differ. */
+  sha256: string;
 }
 
 export interface DastTarget {
@@ -1266,6 +1268,7 @@ export interface DastActorLogin {
 
 export interface DastTargetVersion {
   version: number;
+  environment: DastEnvironment;
   config: DastTargetConfig;
   api_spec: DastApiSpec | null;
   actors: DastActor[];

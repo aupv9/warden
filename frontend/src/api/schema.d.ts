@@ -3383,6 +3383,8 @@ export interface components {
             format: "openapi" | "graphql";
             title: string;
             operations: number;
+            /** @description Of the rendered description. Two with the same title and number of operations can differ. */
+            sha256: string;
         };
         DastTarget: {
             /** Format: uuid */
@@ -3445,6 +3447,7 @@ export interface components {
         };
         DastTargetVersion: {
             version: number;
+            environment: components["schemas"]["DastEnvironment"];
             config: components["schemas"]["DastTargetConfig"];
             api_spec: components["schemas"]["DastApiSpec"] | null;
             /** @description The target's credentials when the version was made. */

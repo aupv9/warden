@@ -204,8 +204,11 @@ func (r *request) parseFields(lines []string) error {
 		case "proxy-authorization":
 			r.auth = append(r.auth, value)
 		default:
-			if norm(name) == "content-type" {
-				types++ // readParams reads the body by it
+			if norm(name) == "content-type" { // readParams reads the body by it
+				if !strings.EqualFold(name, "Content-Type") {
+					return errRequest // a type for some servers only
+				}
+				types++
 			}
 			if !dropped(name) {
 				r.fields = append(r.fields, field{name, value})

@@ -197,7 +197,7 @@ func (r *request) multipart(ct, mt string, params map[string]string, override fu
 		h, name, ok := partHead(strings.Split(head, nl))
 		switch {
 		case ok:
-		case name != "":
+		case name != "" && len(damaged) <= dast.MaxParams: // more are as good as all
 			damaged = append(damaged, name)
 			continue
 		default:
@@ -238,6 +238,10 @@ var (
 	partInPart = regexp.MustCompile(`(?i)^(?:multipart/|application/http)`)
 )
 
+// maxPartLine: PHP reads a line of more than 5120 bytes in pieces, and a piece
+// can be a header of its own.
+const maxPartLine = 4096
+
 // partHead returns a part's header as it goes out, and its name. Without a name,
 // Rack takes the Content-ID or the file's name; its older versions find ";name="
 // anywhere in the header, also in quotes and after another header's name; Tomcat
@@ -275,13 +279,17 @@ func partHead(header []string) (out, name string, ok bool) {
 		rest += v + "\n"
 	}
 	rest = strings.NewReplacer(`\`, "", `"`, "", "'", "").Replace(unescapeUnits(lenient(rest)))
-	if name == "" || strings.Contains(name, "=?") || strings.ContainsFunc(name, unicode.IsControl) || otherName.MatchString(rest) {
-		return "", "", false
-	}
 	if file != "" {
 		file = "; " + file
 	}
-	return `Content-Disposition: form-data; name="` + name + `"` + file + "\r\n" + more, name, ok
+	disp := `Content-Disposition: form-data; name="` + name + `"` + file + "\r\n"
+	for l := range strings.Lines(disp + more) {
+		ok = ok && len(l) <= maxPartLine
+	}
+	if name == "" || strings.Contains(name, "=?") || strings.ContainsFunc(name, unicode.IsControl) || otherName.MatchString(rest) {
+		return "", "", false
+	}
+	return disp + more, name, ok
 }
 
 // addName records a parameter's name if it is fit for the report. An attack on

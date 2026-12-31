@@ -325,7 +325,7 @@ func (w *dynWorld) configure(cfg dast.Config) {
 	w.version = uuid.New()
 	var n int
 	w.one(fmt.Sprintf(`SELECT count(*) + 1 FROM dast_target_version WHERE target_id = '%s'`, w.target), &n)
-	owner(w.t, w.org, fmt.Sprintf(`INSERT INTO dast_target_version (id, org_id, target_id, version, config, created_by) VALUES ('%s', '%s', '%s', %d, '%s', '%s')`,
+	owner(w.t, w.org, fmt.Sprintf(`INSERT INTO dast_target_version (id, org_id, target_id, version, environment, config, created_by) VALUES ('%s', '%s', '%s', %d, 'staging', '%s', '%s')`,
 		w.version, w.org, w.target, n, raw, w.user), fmt.Sprintf(`UPDATE dast_target SET current_version = %d WHERE id = '%s'`, n, w.target))
 }
 
