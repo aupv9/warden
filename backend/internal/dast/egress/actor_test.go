@@ -470,7 +470,7 @@ func TestEchoes(t *testing.T) {
 		}
 	}
 	if got := get(t, r.client("zap"), a.URL+"/big"); strings.Contains(got.body, pass[:4]) || len(got.body) < maxAnswer/2 {
-		t.Errorf("the end of a long answer: %d bytes, %q", len(got.body), got.body[len(got.body)-60:])
+		t.Errorf("the end of a long answer: %d bytes, %q", len(got.body), got.body[max(0, len(got.body)-60):])
 	}
 }
 

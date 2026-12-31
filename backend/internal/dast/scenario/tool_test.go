@@ -393,7 +393,8 @@ func FuzzDrafts(f *testing.F) {
 			}
 			for _, d := range drafts {
 				in, probs := Parse(d.Body)
-				if len(probs) > 0 || in.Key != d.Key || !slices.Equal(in.Actors, []string{"ann", "bob"}) {
+				// Trying a change needs no owner, unless it reads something first.
+				if len(probs) > 0 || in.Key != d.Key || !slices.Equal(in.Actors, []string{"ann", "bob"}) && (kind == "bola" || !slices.Equal(in.Actors, []string{"bob"})) {
 					t.Fatalf("%+v\n%s", probs, d.Body)
 				}
 			}

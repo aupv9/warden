@@ -17,7 +17,7 @@ go under `[Unreleased]` in `CHANGELOG.md`.
   Keycloak user/client secrets stay in `.cache/e2e` (mode 600).
 - `make selfscan` / `make selfscan-release` (needs `make mirror` once; needs `jq`). CI runs the
   release gate (`-fail-on high`) on every PR and push: fix or baseline a High before merging.
-- Backend is a Go module in `backend/` (module `github.com/aupv9/warden/backend`, Go 1.27.3 set by the
+- Backend is a Go module in `backend/` (module `github.com/aupv9/warden/backend`, Go 1.27.5 set by the
   `go` line: setup-go in CI reads that line, not `toolchain`). staticcheck/govulncheck are pinned as `tool` deps: `go -C backend tool ...`.
 - Built on github.com/aupv9/common-go (config, logger, observability, health, httpserver, response,
   errors). Don't use its `auth` JWKS verifier, `database.Module` or `foundation.Core`: Warden's

@@ -913,8 +913,9 @@ teardown:
 - **Deny your own network.** List management networks and the hosts of this deployment in
   `WARDEN_DAST__DENY_CIDRS`. Warden adds the addresses of its own services as it resolves them,
   but it can't know the rest. Firewall that host's outbound traffic too.
-- **DNS**: Docker's own resolver doesn't answer inside gVisor on a user-defined network; set
-  `WARDEN_DAST__RESOLVERS`. Names are looked up exactly as written: on Kubernetes use
+- **DNS**: Docker's own resolver doesn't answer inside gVisor on a user-defined network, so proxies
+  ask the servers it forwards to. If the host's resolver is on loopback (systemd-resolved, as on
+  Ubuntu), there are none and the worker refuses to start: set `WARDEN_DAST__RESOLVERS`. Names are looked up exactly as written: on Kubernetes use
   `shop.default.svc.cluster.local`, not `shop.default`.
 - **The API** contacts targets as well, to check who controls them, under the same address rules.
 - **Restarts**: stopping a worker ends its dynamic scans as `INTERRUPTED`, after giving scenarios

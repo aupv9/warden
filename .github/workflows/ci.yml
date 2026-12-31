@@ -59,7 +59,10 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - run: go -C backend test -race -coverpkg=./internal/... -coverprofile=coverage.out ./...
+      # In two runs: the race detector counts coverage atomically, which makes the
+      # tests that bound how long hostile input may take 50 times slower.
+      - run: go -C backend test -race ./...
+      - run: go -C backend test -coverpkg=./internal/... -coverprofile=coverage.out ./...
       - name: Coverage ≥ 80%
         run: |
           go -C backend tool cover -func=coverage.out | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"

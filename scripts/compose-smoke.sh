@@ -68,6 +68,9 @@ if [ "${SMOKE_SCANNER:-}" = 1 ]; then
 fi
 if [ "${SMOKE_DAST:-}" = 1 ]; then
   set_env WARDEN_DAST__ENABLED true
+  # Where the host's own resolver is on its loopback, as on GitHub's runners,
+  # the worker finds none for its proxies. Nothing is scanned here, so none is asked.
+  set_env WARDEN_DAST__RESOLVERS 192.0.2.53:53
   "$ROOT/scripts/scanner-images.sh" --dast "$SMOKE_DIR/.env" >/dev/null
   # By default the warden image itself, which in production has a digest; one
   # that was just built only has an id.

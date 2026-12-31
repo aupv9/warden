@@ -38,6 +38,7 @@ All notable changes to Warden are listed here. The format follows
 
 ### Changed
 
+- Go 1.27.5 (GO-2026-7052).
 - `golang.org/x/net` v0.64.0 and `github.com/klauspost/compress` v1.20.2 (GO-2026-7051, GO-2026-6865);
   `react-router` 8.5.4 (CVE-2026-139995, CVE-2026-139996; both in server rendering, which Warden doesn't use).
 - **Security invariant.** "Scanners have no network" now reads: a scanner that reads an upload has

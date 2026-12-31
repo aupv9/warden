@@ -36,7 +36,7 @@ func ValidPath(p string) bool {
 		}
 	}
 	c := path.Clean(p)
-	return p == c || p == c+"/"
+	return p == c || p == c+"/" && c != "/"
 }
 
 // under: p is prefix or below it, by whole segments.
@@ -137,6 +137,9 @@ func readings(escaped string) (out []string, ok bool) {
 			continue
 		}
 		cur := []string{escaped}
+		if v := d.read(escaped); v != escaped { // bytes that came unescaped
+			cur = append(cur, v)
+		}
 		for round := 0; len(cur) > 0; round++ {
 			if round == decodeRounds {
 				return nil, false
