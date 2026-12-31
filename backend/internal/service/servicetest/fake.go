@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/ids"
 	"github.com/aupv9/warden/backend/internal/service"
@@ -117,6 +118,7 @@ type state struct {
 	hooks      webhookState  // v0.4 wave 2 (webhooks.go)
 	rules      ruleState     // v0.6 (scanrules.go)
 	registries registryState // v0.7 wave 2 (registries.go)
+	dast       dastState     // dynamic scans (dast.go)
 }
 
 func (s *state) clone() *state {
@@ -143,6 +145,7 @@ func (s *state) clone() *state {
 	c.hooks = s.hooks.clone()
 	c.rules = s.rules.clone()
 	c.registries = s.registries.clone()
+	c.dast = s.dast.clone()
 	return &c
 }
 
@@ -696,7 +699,7 @@ func (f *Fake) ScansSince(_ context.Context, userID uuid.UUID, since time.Time) 
 	}
 	n, oldest := 0, time.Time{}
 	for _, s := range f.st.Scans {
-		if s.CreatedByID == userID && s.OrgID == f.org && s.CreatedAt.T().After(since) {
+		if s.CreatedByID == userID && s.OrgID == f.org && s.Kind != dast.Kind && s.CreatedAt.T().After(since) {
 			n++
 			if oldest.IsZero() || s.CreatedAt.T().Before(oldest) {
 				oldest = s.CreatedAt.T()

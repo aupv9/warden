@@ -23,4 +23,7 @@ func TestAppGraph(t *testing.T) {
 		len(sc.RequireMFARoles) != 2 || sc.RequireMFARoles[0] != "org_admin" || sc.ImportMaxBytes != 50<<20 {
 		t.Fatalf("%+v", sc)
 	}
+	if d := sc.DAST; d.Enabled || d.Verifier == nil || d.Caps != cfg.DASTCaps() || d.Caps.RPS == 0 || d.RateLimitPerHour != cfg.DAST.RateLimitPerHour {
+		t.Fatalf("%+v", d)
+	}
 }

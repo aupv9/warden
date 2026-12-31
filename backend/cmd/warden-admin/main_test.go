@@ -24,6 +24,12 @@ func TestUsageErrors(t *testing.T) {
 		{"user", "relink", "--sub", "s"},
 		{"user", "relink", "--email", "a@b.c", "--next-sign-in", "--within", "soon"},
 		{"secrets", "rotate", "--now"},
+		{"dast", "pause"}, // neither --all nor --org
+		{"dast", "stop", "--all"},
+		{"dast", "pause", "--all", "--org", "8b3c2f8e-7b0e-4d3c-9a51-0c6f1f0b2a11"},
+		{"dast", "pause", "--org", "x"},
+		{"dast", "resume", "--org", "00000000-0000-0000-0000-000000000000"}, // must not mean every org
+		{"dast", "pause", "--all", "now"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "usage:") {

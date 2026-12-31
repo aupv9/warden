@@ -14,6 +14,10 @@ const QueueDAST = "dast"
 type RunDASTArgs struct {
 	OrgID  uuid.UUID `json:"org_id"`
 	ScanID uuid.UUID `json:"scan_id"`
+	// ScenarioKeys limits profile scenario to these (launch.Request); empty is
+	// every enabled scenario with an approved current version. A retest's are
+	// its issue's (dast_retest_issue_id).
+	ScenarioKeys []string `json:"scenario_keys,omitempty"`
 }
 
 func (RunDASTArgs) Kind() string { return "run_dast" }

@@ -46,6 +46,8 @@ type Config struct {
 	// Registries: secrets.key, registry.allow_hosts and the credential test
 	// (registries.go).
 	Registries RegistryConfig
+	// DAST: dynamic scans (dast.go).
+	DAST DASTConfig
 	// ParseRule parses org scan rules; nil is rules.Parse (tests replace it).
 	ParseRule RuleParser
 }
