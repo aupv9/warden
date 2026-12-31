@@ -183,6 +183,16 @@ const (
 	BlockRequest = "request" // malformed or ambiguous
 )
 
+// ProxyErrorHeader is on every answer the proxy made itself, and never on one
+// of the target: a refusal must not be taken for the target's 403. Its value is
+// a Block* reason or one of ProxyError*.
+const (
+	ProxyErrorHeader = "X-Warden-Error"
+	ProxyErrorAuth   = "auth"   // the actor isn't signed in
+	ProxyErrorTarget = "target" // no usable answer came
+	ProxyErrorHalted = "halted"
+)
+
 // Endpoint is one method and path template as one client used it.
 type Endpoint struct {
 	Client   string `json:"client"`

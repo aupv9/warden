@@ -43,8 +43,15 @@ func TestScope(t *testing.T) {
 		"", "shop", "/", "/shopping", "/shop/../x", "/shop/%2e%2e/x", "/shop/%252e%252e/x", "/shop/..%2fx", "/shop/..\\x", "/shop/..%5cx",
 		"/shop/admin", "/shop/Admin/x", "/shop/%61dmin", "/shop/%2561dmin", "/shop//admin", "/shop/./admin", "/shop/x/../admin",
 		"/shop/admin;x=1/y", "/shop/a;/../admin", "/shop/%00", "/shop/%25252525252561",
+		"/shop/x%/%2e%2e/admin", "/shop/%zz/%61dmin/../../admin", "/shop/admin%3fx", "/shop/admin%23x", "/shop/admin.", "/shop/admin%20/x", "/shop/%zz%00",
 	} {
 		if s.Allows("GET", p) {
+			t.Errorf("allowed %s", p)
+		}
+	}
+	root := Scope{Include: []string{"/"}, Exclude: []string{"/admin"}, Methods: []string{"GET"}}
+	for _, p := range []string{"//h/admin", "/\\h/admin", "//admin", "/%2fh/admin"} {
+		if root.Path(p) {
 			t.Errorf("allowed %s", p)
 		}
 	}
