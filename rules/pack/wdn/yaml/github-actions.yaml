@@ -1,0 +1,29 @@
+rules:
+  - id: github-actions-script-injection
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Text that anybody can write (the title or body of an issue, a pull request or a comment, a branch name,
+      a commit message) is pasted into this step's script before the shell runs it, so it can hold commands.
+      They run with the workflow's token and secrets. Put the value into an environment variable of the
+      step (env:) and use that variable, in double quotes, in the script.
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [github-actions]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      security-severity: "8.8"
+      license: MIT
+      references: ["https://docs.github.com/en/actions/concepts/security/script-injections"]
+    patterns:
+      - pattern-inside: "steps: [...]"
+      - pattern: "run: $SCRIPT"
+      # Not an input of workflow_dispatch: only people with write access start
+      # those. Nor an expression that is just a comparison: it becomes true or false.
+      - metavariable-regex:
+          metavariable: $SCRIPT
+          regex: (?s).*\$\{\{(?!\s*(contains|startsWith|endsWith)\s*\([^{}&|]*\)\s*\}\})(?![^{}&|]*[!=]=[^{}&|]*\}\})('[^']*'|[^{}'])*\bgithub\.(head_ref|event\.(issue|pull_request|discussion)\.(title|body)|event\.(comment|review|review_comment|discussion_comment)\.body|event\.pull_request\.head\.(ref|label|repo\.default_branch)|event\.pages[^\s{}]*\.page_name|event\.(head_commit|commits[^\s{}]*|workflow_run\.head_commit)\.(message|author\.(name|email)|committer\.(name|email))|event\.workflow_run\.(head_branch|display_title|pull_requests[^\s{}]*\.head\.ref))\b(?!\.)

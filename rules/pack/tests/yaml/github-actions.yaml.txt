@@ -1,0 +1,40 @@
+name: triage
+on: [issues, pull_request_target, workflow_dispatch]
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: title in the script
+        # ruleid: github-actions-script-injection
+        run: echo "${{ github.event.issue.title }}"
+      - name: in a block
+        # ruleid: github-actions-script-injection
+        run: |
+          set -e
+          git checkout ${{ github.head_ref }}
+      - name: inside a function or a default
+        # ruleid: github-actions-script-injection
+        run: ./label.sh ${{ format('{0}', github.event.pull_request.title) }} ${{ github.sha }}
+      - name: a default
+        # ruleid: github-actions-script-injection
+        run: ./build.sh "${{ github.event_name == 'push' && github.ref_name || github.head_ref }}"
+      - name: any commit
+        # ruleid: github-actions-script-injection
+        run: echo '${{ github.event.commits[0].message }}'
+      - name: the run that started this one
+        # ruleid: github-actions-script-injection
+        run: ./report.sh ${{ github.event.workflow_run.head_branch }}
+      - name: through the environment
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        # ok: github-actions-script-injection
+        run: echo "$TITLE"
+      - name: not text that anybody writes
+        # ok: github-actions-script-injection
+        run: ./deploy.sh ${{ github.sha }} ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}
+      - name: started by somebody with write access
+        # ok: github-actions-script-injection
+        run: ./release.sh ${{ github.event.inputs.version }}
+      - name: true or false
+        # ok: github-actions-script-injection
+        run: ./check.sh ${{ contains(github.event.issue.title, 'bug') }} ${{ github.head_ref == 'main' }}
