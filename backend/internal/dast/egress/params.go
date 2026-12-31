@@ -1,6 +1,8 @@
 package egress
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"mime"
 	"net/url"
@@ -21,10 +23,10 @@ import (
 // For the first, the proxy must see a parameter wherever a framework might.
 // Bodies that parsers read differently are refused.
 
-// readParams collects r.names and returns the values of all parameters that
+// readParams collects r.names, writes a multipart body anew and returns the values of all parameters that
 // may override the method.
 func (r *request) readParams() (overrides []string, err error) {
-	r.names = nil
+	r.names, r.damaged = nil, nil
 	override := func(name, value string) {
 		if dast.OverrideName(name) {
 			overrides = append(overrides, value)
@@ -163,19 +165,15 @@ func unescapeUnits(s string) string {
 	})
 }
 
-// multipart reads a multipart body and refuses one that isn't strictly what
-// it says: PHP finds parts after the closing boundary, takes a boundary line
-// that ends in a bare newline, and the first thing called boundary in the
-// Content-Type. So the boundary may stand nowhere but between parts.
+// multipart reads a multipart body and writes it again. Parsers disagree about
+// nearly everything around the parts: quotes and escapes in the boundary, bare
+// newlines, what follows the closing one, where a part's header ends. So the
+// target gets none of that as the client wrote it, but the parts found here,
+// between boundaries nobody could know before, under headers in one form.
 func (r *request) multipart(ct, mt string, params map[string]string, override func(name, value string)) error {
 	boundary := params["boundary"]
-	if !strings.HasPrefix(mt, "multipart/") || !plainBoundary.MatchString(boundary) || strings.Contains(ct, "*") {
+	if !multipartType.MatchString(mt) || !plainBoundary.MatchString(boundary) || strings.Contains(ct, "*") {
 		return errRequest
-	}
-	for k, v := range params {
-		if k != "boundary" && strings.Contains(strings.ToLower(k+v), "boundary") {
-			return errRequest
-		}
 	}
 	parts := strings.Split(string(r.body), "--"+boundary)
 	last := len(parts) - 1
@@ -186,6 +184,9 @@ func (r *request) multipart(ct, mt string, params map[string]string, override fu
 	if strings.HasPrefix(parts[1], "\n") {
 		nl = "\n" // written by hand
 	}
+	fresh := rand.Text()
+	var out bytes.Buffer
+	var damaged []string
 	for _, p := range parts[1:last] {
 		p, begins := strings.CutPrefix(p, nl)
 		p, ends := strings.CutSuffix(p, nl)
@@ -193,25 +194,43 @@ func (r *request) multipart(ct, mt string, params map[string]string, override fu
 		if !begins || !ends || !ok {
 			return errRequest
 		}
-		name, ok := partName(strings.Split(head, nl))
-		if !ok {
+		h, name, ok := partHead(strings.Split(head, nl))
+		switch {
+		case ok:
+		case name != "":
+			damaged = append(damaged, name)
+			continue
+		default:
 			return errRequest
 		}
 		override(name, value)
 		if mt == "multipart/form-data" {
 			r.addName(name)
 		}
+		out.WriteString("--" + fresh + "\r\n" + h + "\r\n" + value + "\r\n")
+	}
+	if len(damaged) > 0 {
+		r.damaged = damaged
+		return errRequest
+	}
+	out.WriteString("--" + fresh + "--\r\n")
+	r.body = out.Bytes()
+	for i, f := range r.fields {
+		if norm(f.name) == "content-type" {
+			r.fields[i].value = mt + "; boundary=" + fresh
+		}
 	}
 	return nil
 }
 
 var (
+	multipartType = regexp.MustCompile(`^multipart/[a-z-]+$`)
 	// disposition: ZAP writes its attacks on a file's name between the quotes
 	// as they are, so what follows filename= after a plain name may be
-	// anything. (partName looks at it once more.)
+	// anything. (partHead looks at it once more.)
 	disposition = func() *regexp.Regexp {
 		const value = `("[^"\\]*"|[^\s"\\;,=]+)`
-		return regexp.MustCompile(`(?i)^[a-z-]+ *; *(?:(?:filename\*?=` + value + ` *; *)*name=` + value + `|name=` + value + ` *; *filename\*?=.*)$`)
+		return regexp.MustCompile(`(?is)^[a-z-]+ *; *(?:(?:(filename\*?=)` + value + ` *; *)?name=` + value + `|name=` + value + ` *; *(filename\*?=.*))$`)
 	}()
 	// otherName is a second name=, with an override in it or encoded.
 	otherName = regexp.MustCompile(`(?is)(?:^|[^a-z0-9])name\s*(?:\*|=.*(?:method|=\?))`)
@@ -219,45 +238,50 @@ var (
 	partInPart = regexp.MustCompile(`(?i)^(?:multipart/|application/http)`)
 )
 
-// partName returns the name of a part from its header. Without a name, Rack
-// takes the Content-ID or the file's name; its older versions find ";name="
+// partHead returns a part's header as it goes out, and its name. Without a name,
+// Rack takes the Content-ID or the file's name; its older versions find ";name="
 // anywhere in the header, also in quotes and after another header's name; Tomcat
 // decodes the encoded words of mail in a name, and Jetty \u005f. So only
-// the headers browsers and scanners send may be there, and one plain name.
-func partName(header []string) (name string, ok bool) {
+// the headers browsers and scanners send may be there, and one plain name, which
+// goes out in quotes: unquoted, it ends elsewhere for each of them.
+//
+// If the header can't go out but its part has a plain name, that comes with !ok.
+func partHead(header []string) (out, name string, ok bool) {
 	var seen []string
-	rest := ""
+	ok = true
+	rest, file, more := "", "", ""
 	for _, l := range header {
 		k, v, found := strings.Cut(l, ":")
 		k, v = strings.ToLower(k), strings.TrimLeft(v, " ")
-		if !found || slices.Contains(seen, k) || strings.ContainsFunc(l, func(c rune) bool { return c < ' ' || c == 0x7f }) {
-			return "", false
-		}
+		ok = ok && found && !slices.Contains(seen, k) && !strings.ContainsFunc(l, func(c rune) bool { return c < ' ' || c == 0x7f })
 		seen = append(seen, k)
 		switch k {
 		case "content-disposition":
-			m := disposition.FindStringSubmatchIndex(v)
-			if m == nil {
-				return "", false
+			m := disposition.FindStringSubmatch(v)
+			if m == nil || name != "" {
+				return "", "", false
 			}
-			at, end := m[4], m[5]
-			if at < 0 {
-				at, end = m[6], m[7]
-			}
-			name = strings.Trim(v[at:end], `"`)
-			v = v[:at-len("name=")] + v[at:]
+			name, file = strings.Trim(m[3]+m[4], `"`), m[1]+m[2]+m[5]
+			v = file + "\n" + name
 		case "content-type":
-			if partInPart.MatchString(v) {
-				return "", false
-			}
-		case "content-length", "content-transfer-encoding":
+			ok = ok && !partInPart.MatchString(v)
+			more += "Content-Type: " + v + "\r\n"
+		case "content-transfer-encoding":
+			more += "Content-Transfer-Encoding: " + v + "\r\n"
+		case "content-length": // says nothing the boundary doesn't
 		default:
-			return "", false
+			ok = false
 		}
 		rest += v + "\n"
 	}
 	rest = strings.NewReplacer(`\`, "", `"`, "", "'", "").Replace(unescapeUnits(lenient(rest)))
-	return name, name != "" && !strings.Contains(name, "=?") && !otherName.MatchString(rest)
+	if name == "" || strings.Contains(name, "=?") || strings.ContainsFunc(name, unicode.IsControl) || otherName.MatchString(rest) {
+		return "", "", false
+	}
+	if file != "" {
+		file = "; " + file
+	}
+	return `Content-Disposition: form-data; name="` + name + `"` + file + "\r\n" + more, name, ok
 }
 
 // addName records a parameter's name if it is fit for the report. An attack on

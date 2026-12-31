@@ -123,7 +123,19 @@ func TestLostAttacksProveNothing(t *testing.T) {
 			t.Errorf("%s: %+v", file, got)
 		}
 	}
-	if n := len(target.requests()); n != 14 {
+	// Those with a newline can't go out: only the file's name wasn't tested.
+	both := func(file string) string {
+		return "--b\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nx\r\n" + upload(file)
+	}
+	if got := send("zap", "/form2", multi, both("a.txt")); got.status != 200 {
+		t.Errorf("%+v", got)
+	}
+	for _, file := range []string{"any\r\nSet-cookie: Tamper=1", "any\nSet-cookie: Tamper=1", "\ncat /etc/passwd\n", "a\x00", "a\tb"} {
+		if got := send("zap", "/form2", multi, both(file)); got.status != 400 {
+			t.Errorf("%q: %+v", file, got)
+		}
+	}
+	if n := len(target.requests()); n != 15 {
 		t.Errorf("%d requests", n)
 	}
 	if got := send("zap", "/lost", multi, upload(`x"; name="_method`)); got.status != 400 {
@@ -144,6 +156,17 @@ func TestLostAttacksProveNothing(t *testing.T) {
 	if got := r.raw("POST http://" + host + "/utf8?doc=\xe9 HTTP/1.1\r\nHost: " + host + "\r\n" + proxyAuth("zap") + "\r\n"); got.status != 400 {
 		t.Errorf("%+v", got)
 	}
+	// Whose it was stands after what can't be read.
+	for _, path := range []string{"/late", "/long"} {
+		if got := send("zap", path, form, "doc=1"); got.status != 200 {
+			t.Errorf("%+v", got)
+		}
+	}
+	for _, target := range []string{"/late?doc=x\ny", "/long?doc=" + strings.Repeat("x", 70000)} {
+		if got := r.raw("POST http://" + host + target + " HTTP/1.1\r\nHost: " + host + "\r\n" + proxyAuth("zap") + "\r\n"); got.status != 400 {
+			t.Errorf("%+v", got)
+		}
+	}
 	// Another client's loss is its own, and nonsense for a _method, which the
 	// forms of some frameworks all have, says nothing about the other fields.
 	send("scenario+anonymous", "/form", form, "a=1&_method=DELETE")
@@ -162,17 +185,41 @@ func TestLostAttacksProveNothing(t *testing.T) {
 		}
 		got[e.Path] = strings.Join(e.Params, "|")
 	}
-	if want := map[string]string{"/upload": "doc", "/lost": "", "/lost/{id}": "", "/length": "", "/chunk": "", "/utf8": "", "/line": "", "/form": "a"}; !maps.Equal(got, want) {
+	if want := map[string]string{"/upload": "doc", "/lost": "", "/lost/{id}": "", "/length": "", "/chunk": "", "/utf8": "", "/line": "", "/form": "a", "/form2": "title", "/late": "", "/long": ""}; !maps.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 
 	c := newCoverage()
 	c.add(endpointKey{"zap", "GET", "/"}, 200, true, []string{"a"})
 	for i := range dast.MaxEndpoints + 1 {
-		c.lose(endpointKey{"zap", "GET", "/x" + itoa(i)})
+		c.lose(endpointKey{"zap", "GET", "/x" + itoa(i)}, loss{all: true})
 	}
 	if es, _ := c.report(); len(es[0].Params) != 0 || len(c.lost) != 0 {
 		t.Errorf("%+v", es)
+	}
+}
+
+// Whatever parsers make of the client's boundary, quotes and newlines, they get
+// the parts the proxy read, in one form.
+func TestMultipartIsWrittenAnew(t *testing.T) {
+	const cd = "Content-Disposition: form-data; "
+	for name, c := range map[string]struct{ ct, body, want string }{
+		"plain":            {"multipart/form-data; boundary=b", "--b\r\n" + cd + "name=x\r\n\r\n1\r\n--b--", cd + "name=\"x\"\r\n\r\n1"},
+		"escaped boundary": {`multipart/form-data; boundary="a\/b"`, "--a/b\r\n" + cd + "name=\"a\"\r\n\r\n1\r\n--a\\/b\r\n" + cd + "name=\"_method\"\r\n\r\nDELETE\r\n--a\\/b--\r\n\r\n--a/b--\r\n", cd + "name=\"a\"\r\n\r\n1\r\n--a\\/b\r\n" + cd + "name=\"_method\"\r\n\r\nDELETE\r\n--a\\/b--\r\n"},
+		"after a quote":    {"multipart/form-data; boundary=b", "--b\r\n" + cd + "name='_method'x\r\n\r\nDELETE\r\n--b--\r\n", cd + "name=\"'_method'x\"\r\n\r\nDELETE"},
+		"unquoted":         {"multipart/form-data; boundary=b", "--b\r\n" + cd + "name=_method/x\r\n\r\nDELETE\r\n--b--\r\n", cd + "name=\"_method/x\"\r\n\r\nDELETE"},
+		"bare newlines":    {"multipart/form-data; boundary=b", "--b\n" + cd + "name=\"a\"\n\nz; name=_method\r\n\r\nDELETE\n--b--\n", cd + "name=\"a\"\r\n\r\nz; name=_method\r\n\r\nDELETE"},
+		"file first":       {"multipart/form-data; boundary=b", "--b\r\nContent-Length: 7\r\ncontent-type: text/plain\r\n" + cd + "filename=\"f\"; name=\"x\"\r\n\r\n1\r\n--b--", cd + "name=\"x\"; filename=\"f\"\r\nContent-Type: text/plain\r\n\r\n1"},
+	} {
+		r := &request{method: "POST", path: "/", fields: []field{{"Content-Type", c.ct}}, body: []byte(c.body)}
+		if why, _ := r.refused(dast.Scope{Include: []string{"/"}, Methods: []string{"POST"}}); why != "" {
+			t.Errorf("%s: %s", name, why)
+			continue
+		}
+		b, ok := strings.CutPrefix(r.fields[0].value, "multipart/form-data; boundary=")
+		if want := "--" + b + "\r\n" + c.want + "\r\n--" + b + "--\r\n"; !ok || len(b) < 20 || strings.Contains(c.body, b) || string(r.body) != want {
+			t.Errorf("%s: %q\n%q", name, r.fields[0].value, r.body)
+		}
 	}
 }
 

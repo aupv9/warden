@@ -617,7 +617,12 @@ func (p *proxy) malformed(head []byte, who *identity) {
 		}
 	}
 	if who != nil {
-		p.cov.lose(p.endpoint(who, method, target))
+		p.cov.lose(p.endpoint(who, method, target), loss{all: true})
+		return
+	}
+	// Whoever it was: the credentials may stand after what can't be read.
+	for _, c := range p.clients {
+		p.cov.lose(p.endpoint(&identity{client: c.name}, method, target), loss{all: true})
 	}
 }
 
@@ -677,7 +682,7 @@ func (p *proxy) handle(c net.Conn, br *bufio.Reader, who *identity, r *request) 
 	if err := r.readBody(br, mem.grow); err != nil {
 		if errors.Is(err, errRequest) || errors.Is(err, errTooBig) {
 			p.block(dast.BlockRequest)
-			p.cov.lose(p.endpoint(who, r.method, r.path))
+			p.cov.lose(p.endpoint(who, r.method, r.path), loss{all: true})
 			_ = p.refuse(c, r.method, http.StatusBadRequest, dast.BlockRequest, true)
 		}
 		return false
@@ -707,9 +712,7 @@ func (p *proxy) handle(c net.Conn, br *bufio.Reader, who *identity, r *request) 
 func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, string) {
 	ep := p.endpoint(who, r.method, r.path)
 	why, lost := r.refused(p.policy.Scope)
-	if lost {
-		p.cov.lose(ep)
-	}
+	p.cov.lose(ep, lost)
 	switch why {
 	case "":
 	case dast.BlockRequest:

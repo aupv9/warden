@@ -46,6 +46,7 @@ type request struct {
 	auth              []string
 	body              []byte
 	names             []string // of its parameters, after readParams
+	damaged           []string // parts whose header can't go out, if nothing else is wrong
 }
 
 func visible(s string) bool {
@@ -296,17 +297,18 @@ func readCapped(r io.Reader, limit int, grow func() bool) (_ []byte, more bool, 
 //
 // lost: the method and path were fine, so a scanner may have meant to attack a
 // parameter there, and that attack never arrived.
-func (r *request) refused(s dast.Scope) (why string, lost bool) {
+func (r *request) refused(s dast.Scope) (why string, lost loss) {
 	if !s.Allows(r.method, r.path) {
-		return dast.BlockScope, false
+		return dast.BlockScope, loss{}
 	}
 	params, err := r.readParams()
 	if err != nil {
-		return dast.BlockRequest, true
+		// An attack on a file's name breaks the header of its own part.
+		return dast.BlockRequest, loss{all: len(r.damaged) == 0, names: r.damaged}
 	}
 	for _, f := range r.fields {
 		if dast.OverrideName(f.name) && !urlAllowed(s, f.value) && !methodAllowed(s, f.value) {
-			return dast.BlockScope, true
+			return dast.BlockScope, loss{all: true}
 		}
 	}
 	for _, v := range params {
@@ -314,7 +316,7 @@ func (r *request) refused(s dast.Scope) (why string, lost bool) {
 			why = dast.BlockScope
 			// In Rails and Laravel, forms have a _method, which scanners attack
 			// like the rest. Who writes nonsense there tests only that.
-			lost = lost || slices.Contains(httpMethods, strings.ToUpper(strings.TrimSpace(v)))
+			lost.all = lost.all || slices.Contains(httpMethods, strings.ToUpper(strings.TrimSpace(v)))
 		}
 	}
 	return why, lost

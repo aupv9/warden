@@ -9,6 +9,7 @@ import (
 	"html"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/netip"
@@ -78,7 +79,7 @@ func phpMultipart(ct, body string) map[string]string {
 	if b == "" {
 		return out
 	}
-	name := regexp.MustCompile(`(?i)[;\s]name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]*))`)
+	name := regexp.MustCompile(`(?i)[;\s]name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]*))`) // what follows a closing quote is ignored
 	lines := strings.Split(body, "\n")
 	for i := 0; i < len(lines); i++ {
 		if strings.TrimSuffix(lines[i], "\r") != "--"+b {
@@ -114,8 +115,8 @@ func rackMultipart(ct, body string) map[string]string {
 	if m == nil {
 		return out
 	}
-	for _, p := range regexp.MustCompile(`(?:^|\r\n)--`+regexp.QuoteMeta(m[1])+`(?:--)?`).Split(body, -1)[1:] {
-		head, value, ok := strings.Cut(strings.TrimPrefix(p, "\r\n"), "\r\n\r\n")
+	for _, p := range regexp.MustCompile(`(?:^|\r?\n)--`+regexp.QuoteMeta(m[1])+`(?:--)?`).Split(body, -1)[1:] {
+		head, value, ok := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(p, "\r"), "\n"), "\r\n\r\n")
 		if !ok {
 			continue
 		}
@@ -200,6 +201,11 @@ func FuzzRequest(f *testing.F) {
 		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: Content-Disposition: x; name=_method\r\n\r\nDELETE\r\n--b--\r\n"),
 		post("multipart/form-data; boundary=b", part(`a"; filename="x"; name="_method`, "DELETE")+"--b--\r\n"),
 		post("multipart/form-data; boundary=b", part("=?UTF-8?B?X21ldGhvZA==?=", "DELETE")+"--b--\r\n"),
+		post(`multipart/form-data; boundary="a\/b"`, "--a/b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n"+strings.ReplaceAll(part("_method", "DELETE"), "--b", `--a\/b`)+"--a\\/b--\r\n\r\n--a/b--\r\n"),
+		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name='_method'x\r\n\r\nDELETE\r\n--b--\r\n"),
+		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=_method/x\r\n\r\nDELETE\r\n--b--\r\n"),
+		post("multipart/form-data; boundary=b", "--b\nContent-Disposition: form-data; name=\"a\"\n\nz; name=_method\r\n\r\nDELETE\r\n--b--\r\n"),
+		post("multipart/form-data; boundary=b", "--b\nContent-Disposition: form-data; name=/x\n\nContent-ID: _method\r\n\r\nDELETE\r\n--b--\r\n"),
 		post("application/x-www-form-urlencoded; charset=IBM037", "%6D%94%85%A3%88%96%84=%C4%C5%D3%C5%E3%C5"),
 		post("application/x-www-form-urlencoded; charset=UTF-16BE", "%00_%00m%00e%00t%00h%00o%00d=%00D%00E%00L%00E%00T%00E"),
 	} {
@@ -258,6 +264,15 @@ func FuzzRequest(f *testing.F) {
 			v, _ := m["_method"].(string)
 			read = append(read, map[string]string{"_method": v})
 		case len(r.body) > 0:
+			if _, params, _ := mime.ParseMediaType(ct); strings.HasPrefix(ct, "multipart/") {
+				for parts := multipart.NewReader(bytes.NewReader(r.body), params["boundary"]); ; {
+					if _, err := parts.NextRawPart(); err == io.EOF {
+						break
+					} else if err != nil {
+						t.Fatalf("not a multipart body: %v %q", err, out)
+					}
+				}
+			}
 			read = append(read, phpForm(string(r.body)), phpMultipart(ct, string(r.body)), rackMultipart(ct, string(r.body)), tomcat(ct, string(r.body)))
 		}
 		for _, m := range read {

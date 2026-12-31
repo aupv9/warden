@@ -20,8 +20,9 @@ type coverage struct {
 	dropped int64
 	// lost are endpoints for which a request was refused that the scanner
 	// thinks it sent. If it was the attack that once found a problem, the
-	// harmless requests that did arrive prove nothing.
-	lost      map[endpointKey]struct{}
+	// harmless requests that did arrive prove nothing: about these parameters,
+	// or about any if there are no names.
+	lost      map[endpointKey][]string
 	lostBytes int
 	lostAll   bool // too many to tell apart
 }
@@ -38,7 +39,7 @@ const (
 )
 
 func newCoverage() *coverage {
-	return &coverage{m: map[endpointKey]*dast.Endpoint{}, seed: maphash.MakeSeed(), over: map[uint64]struct{}{}, lost: map[endpointKey]struct{}{}}
+	return &coverage{m: map[endpointKey]*dast.Endpoint{}, seed: maphash.MakeSeed(), over: map[uint64]struct{}{}, lost: map[endpointKey][]string{}}
 }
 
 func normal(status int) bool {
@@ -73,19 +74,39 @@ func (c *coverage) add(k endpointKey, status int, isNormal bool, names []string)
 	}
 }
 
-// lose makes the report say nothing about the parameters of k.
-func (c *coverage) lose(k endpointKey) {
+// loss is what a refused request may have been testing.
+type loss struct {
+	all   bool
+	names []string
+}
+
+// lose makes the report say nothing about the parameters of k that l names.
+func (c *coverage) lose(k endpointKey, l loss) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, have := c.lost[k]; have || c.lostAll {
+	had, have := c.lost[k]
+	if c.lostAll || !l.all && len(l.names) == 0 || have && had == nil {
 		return
 	}
-	c.lostBytes += len(k.method) + len(k.path)
+	if !have {
+		c.lostBytes += len(k.method) + len(k.path)
+	}
+	if !l.all {
+		for _, n := range l.names {
+			if !slices.Contains(had, n) {
+				had = append(had, n)
+				c.lostBytes += len(n)
+			}
+		}
+	}
+	if l.all || len(had) > dast.MaxParams {
+		had = nil
+	}
 	if len(c.lost) >= dast.MaxEndpoints || c.lostBytes > maxPathBytes {
 		c.lost, c.lostAll = nil, true
 		return
 	}
-	c.lost[k] = struct{}{}
+	c.lost[k] = had
 }
 
 // works needs c.mu.
@@ -139,9 +160,11 @@ func (c *coverage) report() ([]dast.Endpoint, int64) {
 	for k, e := range c.m {
 		o := *e
 		o.Params = slices.Sorted(slices.Values(e.Params))
-		if _, lost := c.lost[k]; lost || c.lostAll || o.Params == nil {
+		lost, some := c.lost[k]
+		if some && lost == nil || c.lostAll || o.Params == nil {
 			o.Params = []string{}
 		}
+		o.Params = slices.DeleteFunc(o.Params, func(n string) bool { return slices.Contains(lost, n) })
 		out = append(out, o)
 	}
 	slices.SortFunc(out, func(a, b dast.Endpoint) int {
