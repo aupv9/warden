@@ -53,6 +53,7 @@ type fakeDeps struct {
 	// Org rules: the opengrep SARIF to write, and the rules files (and their
 	// modes) a tool saw.
 	opengrepDoc st.M
+	joernDoc    st.M
 	sawRules    map[string]os.FileMode
 	// partial: every tool leaves results although its status isn't succeeded.
 	partial    bool
@@ -146,6 +147,9 @@ func (d *fakeDeps) RunTool(_ context.Context, tool, _, scanDir string) sandbox.T
 	if tool == "opengrep" && d.opengrepDoc != nil {
 		doc = d.opengrepDoc
 	}
+	if tool == "joern" {
+		doc = d.joernDoc
+	}
 	if tool == "gitleaks" {
 		doc = st.GitleaksDoc() // unredacted on purpose: the parser must refuse it
 		if d.gitleaksDoc != nil {
@@ -154,7 +158,7 @@ func (d *fakeDeps) RunTool(_ context.Context, tool, _, scanDir string) sandbox.T
 	}
 	b, _ := json.Marshal(doc)
 	_ = os.WriteFile(filepath.Join(out, "result.sarif"), b, 0o600)
-	run := sandbox.ToolRun{Tool: tool, Status: status, DurationMS: 1, Sarif: filepath.Join(out, "result.sarif"), Partial: d.partial}
+	run := sandbox.ToolRun{Tool: tool, Status: status, DurationMS: 1, Sarif: filepath.Join(out, "result.sarif"), Partial: d.partial && status != sandbox.Succeeded}
 	if tool == "gitleaks" && d.historyOut != nil {
 		p := filepath.Join(out, "history.json")
 		_ = os.WriteFile(p, []byte(*d.historyOut), 0o600)

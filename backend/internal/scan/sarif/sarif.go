@@ -618,7 +618,8 @@ func first(v any) any {
 
 func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 	if tool == ToolJoern {
-		if err := flowResults(doc, opts.SourceRoot); err != nil {
+		var err error
+		if doc, err = flowResults(doc, opts.SourceRoot); err != nil {
 			return nil, err
 		}
 	}

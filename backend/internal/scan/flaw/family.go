@@ -55,9 +55,9 @@ var familyOf = func() map[string]string {
 // rule that names CWEs of two families, or one of none, says more than any
 // other rule at its place could stand for.
 func family(f sarif.Finding) string {
-	// Warden's own code rules only (Opengrep's, Joern's): an org rule is about what its org decided
-	// (and its fix rules differ, PlanInput.OrgRulesRun), other tools find
-	// other things, and an import is another tool's.
+	// Warden's own code rules only (Opengrep's, Joern's): an org rule is about
+	// what its org decided (and its fix rules differ, PlanInput.OrgRulesRun),
+	// other tools find other things, and an import is another tool's.
 	if f.Tool != "opengrep" && f.Tool != sarif.ToolJoern || sarif.IsOrgRule(f.Tool, f.RuleID) || f.Place == nil || f.FilePath == "" || len(f.CWE) == 0 {
 		return ""
 	}

@@ -1,11 +1,14 @@
 package sarif
 
 import (
+	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aupv9/warden/backend/internal/domain/coverage"
@@ -257,16 +260,14 @@ func validRel(p string) bool {
 	return p != "." && len(p) <= maxFlowURI && fs.ValidPath(p) && !strings.ContainsRune(p, '\\')
 }
 
-// flowResults makes Joern's results look like Opengrep's to Parse: paths under
-// /src, no text but the rule's own. It changes doc.
-//
-// The rule's text stands in for whatever the result says, and snippets are
-// dropped: only the worker's own reading of the source shows code, so a report
-// can't put anything else in front of people.
-func flowResults(doc map[string]any, root string) error {
+// flowResults returns doc with Joern's results as Parse reads Opengrep's: paths
+// under /src, and nothing but rule, level, places and flow. The rule's text
+// stands in for the result's message, and only the worker's own reading of the
+// source shows code, so a report can't put anything else in front of people.
+func flowResults(doc map[string]any, root string) (map[string]any, error) {
 	run, rules, err := flowRun(doc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	files := map[string]bool{}
 	exists := func(p string) bool {
@@ -280,66 +281,91 @@ func flowResults(doc map[string]any, root string) error {
 		}
 		return ok
 	}
-	place := func(loc map[string]any) bool {
-		art := obj(at(loc, "physicalLocation", "artifactLocation"))
-		p, _ := art["uri"].(string)
-		line := nonNegInt(at(loc, "physicalLocation", "region", "startLine"))
-		if !validRel(p) || line == nil || *line == 0 || !exists(p) {
-			return false
+	// place is a location with nothing but its path and line.
+	place := func(loc map[string]any) (uri string, line int, ok bool) {
+		p, _ := at(loc, "physicalLocation", "artifactLocation", "uri").(string)
+		n := nonNegInt(at(loc, "physicalLocation", "region", "startLine"))
+		if !validRel(p) || n == nil || *n == 0 || !exists(p) {
+			return "", 0, false
 		}
 		// NormPath decodes it again: a % in the name is part of the name.
-		art["uri"] = "/src/" + strings.ReplaceAll(p, "%", "%25")
-		return true
+		uri = "/src/" + strings.ReplaceAll(p, "%", "%25")
+		return uri, *n, len(uri) <= maxFlowURI
+	}
+	location := func(uri string, region map[string]any) map[string]any {
+		return map[string]any{"physicalLocation": map[string]any{"artifactLocation": map[string]any{"uri": uri}, "region": region}}
 	}
 	results, ok := run["results"].([]any)
 	if !ok {
-		return sarifErr("joern: no results")
+		return nil, sarifErr("joern: no results")
 	}
-	for _, v := range results {
+	clean := make([]any, len(results))
+	for i, v := range results {
 		res := obj(v)
 		id, _ := res["ruleId"].(string)
 		if rules[id] == nil {
-			return sarifErr("joern: a result of rule %q, which it doesn't list", truncRunes(id, 80))
+			return nil, sarifErr("joern: a result of rule %q, which it doesn't list", truncRunes(id, 80))
 		}
 		loc := obj(first(res["locations"]))
-		if !place(loc) {
-			return sarifErr("joern: a result of %s without a place in the upload", id)
+		uri, line, ok := place(loc)
+		if !ok {
+			return nil, sarifErr("joern: a result of %s without a place in the upload", id)
 		}
-		if !flowRegion(obj(at(loc, "physicalLocation", "region"))) {
-			return sarifErr("joern: a result of %s with a broken region", id)
+		region := flowRegion(obj(at(loc, "physicalLocation", "region")), line)
+		if region == nil {
+			return nil, sarifErr("joern: a result of %s with a broken region", id)
 		}
-		delete(res, "message")
 		// Without its flow a finding still stands; a step elsewhere is no step.
-		steps := arr(at(first(at(first(res["codeFlows"]), "threadFlows")), "locations"))
-		for _, s := range steps {
-			if l := obj(at(s, "location")); l != nil && !place(l) {
-				delete(l, "physicalLocation")
+		var steps []any
+		for _, s := range arr(at(first(at(first(res["codeFlows"]), "threadFlows")), "locations")) {
+			step := map[string]any{}
+			if uri, line, ok := place(obj(at(s, "location"))); ok {
+				step["location"] = location(uri, map[string]any{"startLine": number32(line)})
 			}
+			steps = append(steps, step)
 		}
+		out := map[string]any{"ruleId": id, "locations": []any{location(uri, region)},
+			"codeFlows": []any{map[string]any{"threadFlows": []any{map[string]any{"locations": steps}}}}}
+		if level, ok := res["level"].(string); ok {
+			out["level"] = level
+		}
+		clean[i] = out
 	}
-	return nil
+	run = maps.Clone(run)
+	run["results"] = clean
+	doc = maps.Clone(doc)
+	doc["runs"] = []any{run}
+	return doc, nil
 }
 
-// flowRegion fills in what a region may leave out: Joern doesn't know every
-// call's columns, and without them the region is whole lines.
-func flowRegion(r map[string]any) bool {
-	delete(r, "snippet")
-	start := nonNegInt(r["startLine"])
-	if _, ok := r["endLine"]; !ok {
-		r["endLine"] = r["startLine"]
+// flowRegion is a result's region with its numbers alone, nil for one that
+// makes no sense. Joern doesn't know every call's columns; without them the
+// region is whole lines.
+func flowRegion(r map[string]any, start int) map[string]any {
+	end := start
+	if v, ok := r["endLine"]; ok {
+		n := nonNegInt(v)
+		if n == nil || *n < start {
+			return nil
+		}
+		end = *n
 	}
-	end := nonNegInt(r["endLine"])
-	if end == nil || *end < *start {
-		return false
-	}
+	out := map[string]any{"startLine": number32(start), "endLine": number32(end)}
 	_, hasStart := r["startColumn"]
 	_, hasEnd := r["endColumn"]
 	if !hasStart && !hasEnd {
-		return true
+		return out
 	}
 	from, to := nonNegInt(r["startColumn"]), nonNegInt(r["endColumn"])
-	return from != nil && to != nil && *from > 0 && (*end > *start && *to > 0 || *to >= *from)
+	if from == nil || to == nil || *from == 0 || *to == 0 || end == start && *to < *from {
+		return nil
+	}
+	out["startColumn"], out["endColumn"] = number32(*from), number32(*to)
+	return out
 }
+
+// number32 is n as Load decodes it.
+func number32(n int) json.Number { return json.Number(strconv.Itoa(n)) }
 
 // isFile: rel is a regular file under root, with no link on the way.
 func isFile(root, rel string) bool {

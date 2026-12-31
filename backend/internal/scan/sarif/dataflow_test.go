@@ -280,7 +280,7 @@ func TestCWETagsNormalized(t *testing.T) {
 // source to a sink, inside the upload, storable, and no line twice in a row.
 func checkFlow(t *testing.T, f sarif.Finding) {
 	t.Helper()
-	if !slices.Contains([]string{"", "high", "medium", "low"}, f.Confidence) || (f.Confidence != "" && f.Tool != "opengrep") {
+	if !slices.Contains([]string{"", "high", "medium", "low"}, f.Confidence) || (f.Confidence != "" && f.Tool != "opengrep" && f.Tool != "joern") {
 		t.Fatalf("%s confidence %q", f.Tool, f.Confidence)
 	}
 	if f.Confidence == "low" && severity.Rank(f.Severity) < severity.Rank(severity.Medium) {
@@ -290,7 +290,7 @@ func checkFlow(t *testing.T, f sarif.Finding) {
 	if n == 0 {
 		return
 	}
-	if f.Tool != "opengrep" || n < 2 || n > sarif.MaxFlowSteps {
+	if f.Tool != "opengrep" && f.Tool != "joern" || n < 2 || n > sarif.MaxFlowSteps {
 		t.Fatalf("%s: %d steps", f.Tool, n)
 	}
 	for i, s := range f.DataFlow {
