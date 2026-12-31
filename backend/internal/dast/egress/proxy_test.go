@@ -757,7 +757,9 @@ func TestBudgets(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 	rep := r.event(dast.EventReport).Report
-	if rep.Requests != 25 || len(target.requests()) != 25 || rep.Halted != dast.CutRequests || rep.Blocked[dast.BlockBudget] == 0 || halted.Load() < 15 {
+	// The request over the budget cuts those on their way, two at most: they
+	// were counted, but on a busy machine they may not have arrived.
+	if n := len(target.requests()); rep.Requests != 25 || n > 25 || n < 23 || rep.Halted != dast.CutRequests || rep.Blocked[dast.BlockBudget] == 0 || halted.Load() < 15 {
 		t.Errorf("%+v, %d arrived, %d refused", rep, len(target.requests()), halted.Load())
 	}
 	if most.Load() > 3 {
