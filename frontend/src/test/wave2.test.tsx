@@ -107,7 +107,7 @@ describe("scan page: coverage", () => {
       "no findings doesn't mean it is safe",
       "1 rule didn't load.",
       "Only partly analyzed · 7 files (Opengrep), 1 file (Checkov), 2 files (Joern)",
-      "Language Files SAST rules Files Joern read",
+      "Language Files SAST rules Followed by Joern",
       "Python 97 163 95",
       "Go 288 131 not read",
       "a path that passes through a file it couldn't fully read can be missed",
@@ -342,7 +342,7 @@ describe("one flaw is one issue, and whose code it is in", () => {
   it("the issue page names the other rules, the kind of code and the history line", async () => {
     const html = text(await render(`/orgs/${db.ORG_ID}/issues/${db.MERGED_ISSUE.id}`));
     expect(html).toContain("Also found by go.lang.security.audit.database.string-formatted-query go.lang.security.injection.tainted-sql-string");
-    expect(html).toContain("fixed when none of these rules finds it any more");
+    expect(html).toContain("fixed when a scan runs all of these rules and none finds it any more");
     expect(html).toContain("Same flaw also found by go.lang.security.audit.database.string-formatted-query, go.lang.security.injection.tainted-sql-string");
     expect(html).toContain("Application code");
     expect(html).not.toContain("Closed as a duplicate");

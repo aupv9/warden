@@ -87,7 +87,8 @@ function CoverageBody({ scan: s, coverage: c }: { scan: Scan; coverage: ScanCove
       {gaps.length > 0 && <Skips title="Not fully scanned" groups={gaps} />}
       {flowGapNote(c) && (
         <p className="muted small">
-          Joern follows data from file to file, so a path that passes through a file it couldn't fully read can be missed, wherever that path ends.
+          Joern follows data from file to file, so a path that passes through a file it couldn't fully read can be missed, wherever that path ends. Its open
+          issues in that file's language stay open until a scan reads every file.
         </p>
       )}
       {notes.length > 0 && <Skips title="Left out on purpose" groups={notes} />}
@@ -118,7 +119,7 @@ function Languages({ coverage: c, sast, flow }: { coverage: ScanCoverage; sast: 
             </th>
             {flow && (
               <th scope="col" className="num">
-                Files Joern read
+                Followed by Joern
               </th>
             )}
           </tr>

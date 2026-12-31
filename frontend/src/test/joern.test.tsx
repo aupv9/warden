@@ -116,7 +116,7 @@ describe("choosing scanners", () => {
     const before = p.default_tools;
     const path = `/projects/${p.id}`;
     try {
-      for (const bad of [[], ["external"], ["gitleaks", "gitleaks"], ["nope"], "gitleaks", null]) {
+      for (const bad of [undefined, [], ["external"], ["gitleaks", "gitleaks"], ["nope"], "gitleaks", null]) {
         const r = await call("PATCH", path, { default_tools: bad });
         expect([r.status, Object.keys(r.error?.metadata?.fields ?? {})]).toEqual([422, ["default_tools"]]);
       }
@@ -129,7 +129,7 @@ describe("choosing scanners", () => {
   });
 
   it("the audit log names the scanners", () => {
-    const e = { action: "project.updated", target_type: "project", target_id: "p1", data: { key: "WEB", default_tools: ["gitleaks", "joern", "constructor"] } };
+    const e = { action: "project.updated", target_type: "project", target_id: "p1", data: { key: "WEB", default_tools: ["gitleaks", "joern", "constructor"], previous_default_tools: ["gitleaks"] } };
     expect(auditTargetSummary(e)).toBe("WEB default scanners: Gitleaks, Joern, constructor");
     expect(auditTargetSummary({ ...e, data: { default_tools: 3 } })).toBe("project p1");
   });

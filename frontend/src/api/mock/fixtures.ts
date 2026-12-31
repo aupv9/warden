@@ -534,6 +534,7 @@ function issue(s: IssueSeed): Issue {
     dependency_path: [],
     code_context: "app",
     also_rules: [],
+    flow_from: null,
     duplicate_of: null,
     owasp: [], // the server derives it from the CWEs (quality.ts)
   };
@@ -2183,6 +2184,7 @@ export const CROSS_FILE_ISSUE = issues.at(-2)!;
 export const MAX_FLOW_ISSUE = issues.at(-1)!;
 Object.assign(CROSS_FILE_ISSUE, {
   confidence: "high",
+  flow_from: { file_path: "api/reports/controllers/report_controller.py", line: 31 },
   data_flow: flow(
     "api/reports/controllers/report_controller.py:31",
     "api/reports/controllers/report_controller.py:34",
@@ -2195,6 +2197,7 @@ Object.assign(CROSS_FILE_ISSUE, {
 const steps = (file: string, from: number, n: number) => Array.from({ length: n }, (_, i) => `${file}:${from + i * 3}`);
 Object.assign(MAX_FLOW_ISSUE, {
   confidence: "medium",
+  flow_from: { file_path: "api/exports/routes.py", line: 22 },
   data_flow: flow(
     ...steps("api/exports/routes.py", 22, 4),
     ...steps("api/exports/options.py", 9, 17),

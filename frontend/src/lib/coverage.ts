@@ -163,12 +163,12 @@ export function ranFlow(s: Pick<Scan, "kind" | "tools">): boolean {
   return s.kind === "source" && s.tools.includes("joern");
 }
 
-/** What Joern did with a language's files: how many it followed data through, or that it doesn't
- *  read the language. */
+/** How many of a language's files Joern followed data through. The server has no number for a
+ *  language Joern didn't finish, though it may have found flaws there: never say "none". */
 export function flowFilesText(l: CoverageLanguage): string {
   const n = l.flow_files ?? 0;
   if (n > 0) return n.toLocaleString("en-US");
-  return FLOW_LANGUAGES.some((x) => x.toLowerCase() === l.name.toLowerCase()) ? "None" : "not read";
+  return FLOW_LANGUAGES.some((x) => x.toLowerCase() === l.name.toLowerCase()) ? "not fully" : "not read";
 }
 
 /** Joern didn't read some files to the end. That matters beyond them: a path that passes through

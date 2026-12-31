@@ -40,8 +40,8 @@ describe("coverage in words", () => {
 
   it("says how far Joern got, and that a file it didn't read matters beyond itself", () => {
     expect(flowFilesText({ name: "Java", files: 1200, rules: 9, flow_files: 1200 })).toBe("1,200");
-    expect(flowFilesText({ name: "Kotlin", files: 3, rules: 9 })).toBe("None");
-    expect(flowFilesText({ name: "Python", files: 3, rules: 9, flow_files: 0 })).toBe("None");
+    expect(flowFilesText({ name: "Kotlin", files: 3, rules: 9 })).toBe("not fully");
+    expect(flowFilesText({ name: "Python", files: 3, rules: 9, flow_files: 0 })).toBe("not fully");
     expect(flowFilesText({ name: "Go", files: 3, rules: 9, flow_files: 0 })).toBe("not read");
     const skip = (tool: string, reason: string, count = 1) => ({ ...clean, skipped: [{ tool, reason: reason as never, count, examples: [] }] });
     expect(flowGapNote(skip("joern", "timeout"))).toBe(true);

@@ -970,7 +970,7 @@ function DetailsCard({ issue }: { issue: Issue }) {
                   <li key={r}>{r}</li>
                 ))}
               </ul>
-              <span className="muted small">Same flaw, same place. It is fixed when none of these rules finds it any more.</span>
+              <span className="muted small">Same flaw, same place. It is fixed when a scan runs all of these rules and none finds it any more.</span>
             </dd>
           </>
         )}

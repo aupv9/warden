@@ -1582,11 +1582,13 @@ const routes: [string, RegExp, Handler][] = [
       const fields: Record<string, string> = {};
       for (const k of Object.keys(b)) if (k !== "default_tools") fields[k] = "unknown field";
       const tools = b.default_tools;
-      if (tools !== undefined && !validTools(tools)) fields.default_tools = `must be a non-empty list of distinct tools: ${TOOLS.join(", ")}`;
+      if (!validTools(tools)) fields.default_tools = `must be a non-empty list of distinct tools: ${TOOLS.join(", ")}`;
       if (Object.keys(fields).length) throw new Fail(422, "VALIDATION_FAILED", fields);
-      if (tools !== undefined) {
-        p.default_tools = tools as Project["default_tools"];
-        audit("project.updated", "project", p.id, { key: p.key, default_tools: p.default_tools });
+      const before = p.default_tools;
+      p.default_tools = tools as Project["default_tools"];
+      // Like the server: the list it already has isn't a change.
+      if (before.join() !== p.default_tools.join()) {
+        audit("project.updated", "project", p.id, { key: p.key, default_tools: p.default_tools, previous_default_tools: before });
       }
       return projectView(p);
     },

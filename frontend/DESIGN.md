@@ -1300,10 +1300,11 @@ with one difference: it is off unless someone chooses it, since a server may not
   change them; dropping a scanner weakens every scan, so a project owner only reads them, under
   General. An archived project has nothing to change. Unchecking a scanner that was on warns before
   saving: "You are switching Checkov off: its open issues stay open and are no longer checked."
-- **Coverage**: when Joern was chosen, the languages table gains "Files Joern read": a number,
-  "None" for Java, Kotlin or Python that it didn't read, "not read" for any other language. Files it
-  couldn't read stand in "Not fully scanned", with a line that a path through such a file can be
-  missed, wherever it ends.
+- **Coverage**: when Joern was chosen, the languages table gains "Followed by Joern": a number
+  of files, "not fully" for Java, Kotlin or Python that it didn't get to the end of (the server has no
+  number then, but there may be findings), "not read" for any other language. Files it couldn't read
+  stand in "Not fully scanned", with a line that a path through such a file can be missed, wherever
+  it ends, and that Joern's issues in that language stay open until a scan reads every file.
 - **Mock mode**: WEB's `storefront-release-2.3.zip` ran Joern. WEB-65 has a flow through three files,
   WEB-66 one of 50 locations in five files.
 

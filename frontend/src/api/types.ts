@@ -187,9 +187,8 @@ export interface CreateProjectBody {
   default_tools?: ScannerTool[];
 }
 
-/** Only the fields sent change. */
 export interface UpdateProjectBody {
-  default_tools?: ScannerTool[];
+  default_tools: ScannerTool[];
 }
 
 export interface ProjectMember {
@@ -282,7 +281,8 @@ export interface CoverageLanguage {
   files: number;
   /** Opengrep rules for the language; 0 means its code got no SAST. */
   rules: number;
-  /** Files of the language in which Joern followed data across files; absent or 0: none. */
+  /** Files of the language that Joern followed data through; absent or 0: it wasn't run, doesn't
+   *  know the language, or didn't get to the end of it. */
   flow_files?: number;
 }
 
@@ -400,8 +400,10 @@ export interface IssueSummary {
   /** v0.8: whose code the issue is in, from its path and the start of the file. Ranking only, and
    *  "app" whenever the server isn't sure. */
   code_context: CodeContext;
-  /** v0.8: other rules that report the same flaw at the same place. */
+  /** v0.8: other rules that report the same flaw at the same place; Joern's start with wdn.flow. */
   also_rules: string[];
+  /** Where the data flow starts, when that is another file than the issue's. */
+  flow_from: { file_path: string; line: number } | null;
 }
 
 export type CodeContext = "app" | "test" | "vendored" | "generated";
