@@ -1,9 +1,9 @@
 package dast
 
 import (
-	"net/url"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -64,22 +64,67 @@ func readings(escaped string) (out []string, ok bool) {
 	for range decodeRounds {
 		add(cur)
 		plain := strings.ReplaceAll(cur, `\`, "/")
-		add(path.Clean(plain))
-		segs := strings.Split(plain, "/")
-		for i, s := range segs {
-			segs[i], _, _ = strings.Cut(s, ";")
+		resolved(plain, add)
+		// A decoded "?" or "#" ends the path for a server that parses twice.
+		if i := strings.IndexAny(plain, "?#"); i > 0 {
+			resolved(plain[:i], add)
 		}
-		add(path.Clean(strings.Join(segs, "/")))
-		next, err := url.PathUnescape(cur)
-		if err != nil || next == cur {
-			return out, true // an invalid escape is a literal "%"
+		// "//host/path" is a path to most servers, a URL to some.
+		if rest, found := strings.CutPrefix(plain, "//"); found {
+			if i := strings.IndexByte(rest, '/'); i >= 0 {
+				resolved(rest[i:], add)
+			}
 		}
-		if strings.ContainsRune(next, 0) {
+		next := unescape(cur)
+		if next == cur {
+			return out, true
+		}
+		if strings.IndexByte(next, 0) >= 0 {
 			return nil, false
 		}
 		cur = next
 	}
 	return nil, false
+}
+
+// resolved adds p without dot segments: as it is, with each segment's ;params
+// dropped, and as Windows opens it, without trailing dots and spaces.
+func resolved(p string, add func(string)) {
+	add(path.Clean(p))
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		segs[i], _, _ = strings.Cut(s, ";")
+	}
+	add(path.Clean(strings.Join(segs, "/")))
+	for i, s := range segs {
+		s = strings.TrimRight(s, " \t\r\n")
+		if strings.Trim(s, ".") != "" {
+			s = strings.TrimRight(s, ". \t\r\n")
+		}
+		segs[i] = s
+	}
+	add(path.Clean(strings.Join(segs, "/")))
+}
+
+// unescape decodes the valid %-escapes and keeps the others as they are, as
+// lenient servers do. Giving up at an invalid one instead would hide whatever
+// follows it: "/x%/%2e%2e/admin".
+func unescape(s string) string {
+	if strings.IndexByte(s, '%') < 0 {
+		return s
+	}
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b = append(b, byte(v))
+				i += 2
+				continue
+			}
+		}
+		b = append(b, s[i])
+	}
+	return string(b)
 }
 
 // Path reports whether an escaped request path is in scope however the server
