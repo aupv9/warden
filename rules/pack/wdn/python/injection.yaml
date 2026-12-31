@@ -507,7 +507,7 @@ rules:
                               regex: ^(query|sql|statement|operation)$
                   - metavariable-regex:
                       metavariable: $CURSOR
-                      regex: (?i).*(cur|curs|cursor|conn|connection|con|cnx|db|dbh|database|session|sess|engine|tx|transaction|trans|c|cr|crsr|sqlite\w*|mysql\w*|postgres\w*|psycopg\w*|pg|duckdb|client)(\(.*\))?$
+                      regex: (?i).*(cur|curs|cursor|conn|connection|con|cnx|db|dbh|database|session|sess|engine|tx|transaction|trans|c|cr|crsr|sqlite\w*|mysql\w*|postgres\w*|psycopg\w*|pg|duckdb|client|connect)(\(.*\))?$
                   - metavariable-regex:
                       metavariable: $EXECUTE
                       regex: ^\b(execute|executemany|executescript|exec_driver_sql|execute_sql|execute_async|copy_expert|callproc|mogrify)\b$
@@ -2885,7 +2885,13 @@ rules:
       - pattern: $FILE.temporary_file_path()
       - pattern: os.path.splitext(...)[1]
       - pattern: get_valid_filename(...)
-      - pattern: $F.read(...)
+      # A file's content isn't its path. Only for a name: in open(path).read(), Opengrep
+      # wouldn't look for the sink in the receiver.
+      - patterns:
+          - pattern: $F.read(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^[\w.]+(\[[^\]]*\])*$
       - pattern: $F.file
       - pattern: io.BytesIO(...)
       - pattern: io.StringIO(...)
@@ -6498,7 +6504,13 @@ rules:
       - pattern: $FILE.temporary_file_path()
       - pattern: os.path.splitext(...)[1]
       - pattern: get_valid_filename(...)
-      - pattern: $F.read(...)
+      # A file's content isn't its path. Only for a name: in open(path).read(), Opengrep
+      # wouldn't look for the sink in the receiver.
+      - patterns:
+          - pattern: $F.read(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^[\w.]+(\[[^\]]*\])*$
       - pattern: $F.file
       - pattern: io.BytesIO(...)
       - pattern: io.StringIO(...)

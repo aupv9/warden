@@ -133,3 +133,13 @@ def unpack_checked(path, target):
             # ok: archive-entry-path
             with open(dest, "wb") as out:
                 out.write(zf.read(name))
+
+
+# What a file holds isn't its path, but reading it doesn't hide the opening.
+def open_and_read():
+    name = request.args["name"]
+    # ruleid: path-traversal
+    text = open(os.path.join("/srv", name)).read()
+    fh = open("/srv/index")
+    # ok: path-traversal
+    return open("/srv/" + os.path.basename(name)).read(), open(fh.read(int(name)))

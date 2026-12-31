@@ -1,3 +1,5 @@
+import sqlite3
+
 import asyncpg
 import duckdb
 import pandas as pd
@@ -104,3 +106,11 @@ class UserDAO:
         i = f"No user '{name}' in the list to select from"
         # ok: sql-value-in-quotes
         conn.execute("SELECT id FROM users WHERE name = %s", (name,))
+
+
+def connected():
+    name = request.args["name"]
+    # ruleid: sql-injection
+    sqlite3.connect("a.db").execute("SELECT 1 FROM t WHERE n = '" + name + "'")
+    # ok: sql-injection
+    sqlite3.connect("a.db").execute("SELECT 1 FROM t WHERE n = ?", (name,))
