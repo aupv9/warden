@@ -1193,7 +1193,7 @@
       "message": "Request data becomes part of the text of a MongoDB query document or a Cypher query after passing through other functions, so a caller can add operators ($ne, $where) or clauses and read other records. Build the query with Criteria / Filters, or with $parameters in Cypher, and pass the value as an argument.",
       "level": "error",
       "security_severity": "8.1",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-943: Improper Neutralization of Special Elements in Data Query Logic"
       ],
@@ -1244,14 +1244,15 @@
             1
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "xxe",
       "message": "XML from the request reaches a parser in another function that is left at its defaults, which resolve external entities: a caller can read local files or make the server send requests. Call setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true) (or, for StAX, set XMLInputFactory.SUPPORT_DTD to false) before parsing.",
       "level": "error",
       "security_severity": "7.5",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-611: Improper Restriction of XML External Entity Reference"
       ],
@@ -1325,14 +1326,15 @@
           ],
           "without": "(?is).*(disallow-doctype-decl|FEATURE_SECURE_PROCESSING|external-general-entities|SUPPORT_DTD|IS_SUPPORTING_EXTERNAL_ENTITIES|ACCESS_EXTERNAL_DTD|supportDTD|isSupportingExternalEntities|setEntityResolver|ACCESS_EXTERNAL_STYLESHEET|DTDVALIDATING).*"
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "code-injection",
       "message": "Request data is evaluated as code or as an expression (script engine, SpEL, OGNL, MVEL, Groovy, JEXL) in another function, which gives a caller code execution on the server. Don't evaluate request data; map it to a fixed set of operations instead.",
       "level": "error",
       "security_severity": "9.8",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-94: Improper Control of Generation of Code ('Code Injection')"
       ],
@@ -1477,14 +1479,15 @@
             1
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "template-injection",
       "message": "Request data is used as the source of a server-side template in another function. Template engines can run code, so this usually ends in remote code execution. Keep templates constant and pass request data only as model values.",
       "level": "error",
       "security_severity": "9.0",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"
       ],
@@ -1583,14 +1586,15 @@
             1
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "jndi-injection",
       "message": "The name of a JNDI lookup comes from the request through other functions, so a caller can point it at an LDAP or RMI server of their own, whose answer can make this one load and run their classes. Look up only fixed names (java:comp/env/...), or pick the name from a fixed list.",
       "level": "error",
       "security_severity": "9.8",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-74: Improper Neutralization of Special Elements in Output Used by a Downstream Component ('Injection')"
       ],
@@ -1633,7 +1637,8 @@
             1
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "unsafe-deserialization",
@@ -1721,7 +1726,7 @@
       "message": "The name of a class to load or of a method to call comes from the request through other functions, so a caller can run the static initializers and constructors of any class on the class path, or methods that were never meant for them. Map the request value to a fixed set of classes or methods.",
       "level": "warning",
       "security_severity": "6.5",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-470: Use of Externally-Controlled Input to Select Classes or Code ('Unsafe Reflection')"
       ],
@@ -1756,14 +1761,15 @@
             2
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "xpath-injection",
       "message": "Request data becomes part of an XPath expression after passing through other functions, so a caller can select other parts of the document, for example to bypass a login. Use a constant expression with variables bound by an XPathVariableResolver.",
       "level": "error",
       "security_severity": "7.5",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-643: Improper Neutralization of Data within XPath Expressions ('XPath Injection')"
       ],
@@ -1806,7 +1812,8 @@
             2
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "open-redirect",

@@ -280,7 +280,7 @@
       "message": "Request data becomes part of the text of a SQL, JPQL or HQL statement after passing through other functions, so a caller can change the query and read or modify any data the application can reach. Keep the statement constant and bind the value: ? placeholders, JdbcTemplate arguments, setParameter(), or Room / Exposed's typed queries. For names that can't be bound (columns, sort order), pick from a fixed list.",
       "level": "error",
       "security_severity": "9.3",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
       ],
@@ -370,14 +370,15 @@
             2
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "command-injection",
       "message": "Request data becomes part of an operating system command after passing through other functions, so a caller can run their own commands on the server. Avoid starting processes with request data; if one is needed, use ProcessBuilder with a fixed program and separate arguments (never \"sh -c\"), and accept only values from a fixed list.",
       "level": "error",
       "security_severity": "9.8",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
       ],
@@ -431,14 +432,15 @@
             1
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "path-traversal",
       "message": "Request data names a file that is opened, written or deleted in another function, and nothing on the way checks where the path ends up, so \"../\" sequences or an absolute path reach files outside the intended directory. Resolve the path, normalize() it and require that it still startsWith() the base directory, both as Path, or keep only the last name element.",
       "level": "error",
       "security_severity": "7.5",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
       ],
@@ -592,14 +594,15 @@
             2
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "zip-slip",
       "message": "The name of an archive entry is used as a file path and nothing on the way checks where it ends up, so an archive with \"../\" names writes outside the target directory (Zip Slip) and can overwrite code or configuration. normalize() the resolved path and require that it startsWith() the target directory, both as Path.",
       "level": "error",
       "security_severity": "8.1",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"
       ],
@@ -754,14 +757,15 @@
             2
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "ssrf",
       "message": "The server connects to a URL or host that comes from the request through other functions, so a caller can make it reach internal services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against an allow-list and refuse private addresses and redirects.",
       "level": "error",
       "security_severity": "8.2",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-918: Server-Side Request Forgery (SSRF)"
       ],
@@ -927,7 +931,8 @@
           ],
           "after": "(?s).*\\.(host|authority)\\b.*"
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "open-redirect",
@@ -1083,7 +1088,7 @@
       "message": "Request data is written into an HTML response without encoding after passing through other functions, so a crafted link runs script in the victim's browser. Render through a template that escapes by default, or encode the value for its context first (OWASP Encode.forHtml, HtmlUtils.htmlEscape).",
       "level": "error",
       "security_severity": "7.1",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"
       ],
@@ -1130,14 +1135,15 @@
           "kind": "call",
           "name": "(?i)(html_?)?(escape|encodeFor|sanitize)\\w*|htmlEncode|encodeToString|writeValueAsString|htmlEscape|clean"
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "unsafe-deserialization",
       "message": "Data from the request is deserialized in another function by a format that can instantiate arbitrary classes, which leads to remote code execution through gadget classes on the class path. Exchange data as JSON bound to fixed types, or at least set an ObjectInputFilter allow-list (SafeConstructor for SnakeYAML).",
       "level": "error",
       "security_severity": "9.8",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-502: Deserialization of Untrusted Data"
       ],
@@ -1211,14 +1217,15 @@
           ],
           "without": "(?is).*(setObjectInputFilter|SafeConstructor|allowTypes|resolveClass).*"
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "code-injection",
       "message": "Request data is evaluated as code or as an expression (script engine, SpEL, OGNL, MVEL, Groovy, JEXL) in another function, which gives a caller code execution on the server. Don't evaluate request data; map it to a fixed set of operations instead.",
       "level": "error",
       "security_severity": "9.8",
-      "confidence": "MEDIUM",
+      "confidence": "LOW",
       "cwe": [
         "CWE-94: Improper Control of Generation of Code ('Code Injection')"
       ],
@@ -1274,7 +1281,8 @@
             1
           ]
         }
-      ]
+      ],
+      "note": "LOW, so at most Medium: its fixtures pass, but no training project had a finding of it to judge"
     },
     {
       "id": "android-webview-intent-url",
