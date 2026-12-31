@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +273,82 @@ func TestAssignRules(t *testing.T) {
 		e.expect(e.do(c.method, path, lead, rules), 500, "INTERNAL")
 		delete(e.f.Fail, c.fail)
 	}
+}
+
+func TestUpdateProject(t *testing.T) {
+	e := newEnv(t)
+	path := "/projects/" + e.web.String()
+	body := func(tools ...string) map[string]any { return map[string]any{"default_tools": tools} }
+	// The role that creates projects, not the one that works in them.
+	for _, who := range []string{owner, dev, viewer} {
+		e.expect(e.do("PATCH", path, who, body("trivy")), 403, "FORBIDDEN")
+	}
+	e.expect(e.do("PATCH", path, outsider, body("trivy")), 404, "NOT_FOUND")
+	e.expect(e.do("PATCH", "/projects/"+uuid.NewString(), lead, body("trivy")), 404, "NOT_FOUND")
+	foreign := e.f.AddProject(e.f.AddOrg("Other"), "OTH")
+	e.expect(e.do("PATCH", "/projects/"+foreign.String(), lead, body("trivy")), 404, "NOT_FOUND")
+	for name, b := range map[string]map[string]any{
+		"empty": body(), "twice": body("trivy", "trivy"), "unknown": body("nmap"), "external": body("external"), "missing": {}, "null": {"default_tools": nil},
+	} {
+		r := e.do("PATCH", path, lead, b)
+		if r.code != 422 || r.Error.Metadata["fields"].(map[string]any)["default_tools"] == nil {
+			t.Errorf("%s: %d %s", name, r.code, r.body)
+		}
+	}
+	if r := e.do("PATCH", path, lead, map[string]any{"default_tools": []string{"trivy"}, "key": "NEW"}); r.code < 400 {
+		t.Error("takes other fields", r.body)
+	}
+	if n := len(e.f.AuditLog()); n != 0 {
+		t.Fatal(n, "audit entries for refused changes")
+	}
+	for range 2 { // the second changes nothing
+		r := e.do("PATCH", path, lead, body("opengrep", "joern"))
+		if r.code != 200 || fmt.Sprint(r.obj()["default_tools"]) != "[opengrep joern]" {
+			t.Fatal(r.body)
+		}
+	}
+	log := e.f.AuditLog()
+	if len(log) != 1 || log[0].Action != "project.updated" {
+		t.Fatalf("%+v", log)
+	}
+	if b, _ := json.Marshal(log[0].Data); string(b) != `{"default_tools":["opengrep","joern"],"key":"WEB","previous_default_tools":["gitleaks","opengrep","trivy","checkov"]}` {
+		t.Fatal(string(b))
+	}
+	e.f.ArchiveProject(e.web)
+	e.expect(e.do("PATCH", path, lead, body("trivy")), 409, "PROJECT_ARCHIVED")
+	for _, step := range []string{"LockDefaultTools", "SetDefaultTools"} {
+		e.f.Fail[step] = errors.New("db down")
+		e.expect(e.do("PATCH", "/projects/"+e.api.String(), lead, body("trivy")), 500, "INTERNAL")
+		delete(e.f.Fail, step)
+	}
+}
+
+// Joern is a scanner like the others, but not one of a new project's.
+func TestJoernIsChosen(t *testing.T) {
+	e := newEnv(t)
+	r := e.do("POST", "/projects", admin, map[string]any{"key": "NEW", "name": "n"})
+	if r.code != 201 || fmt.Sprint(r.obj()["default_tools"]) != "[gitleaks opengrep trivy checkov]" {
+		t.Fatal(r.body)
+	}
+	r = e.do("POST", "/projects", admin, map[string]any{"key": "FLOW", "name": "n", "default_tools": []string{"opengrep", "joern"}})
+	if r.code != 201 || fmt.Sprint(r.obj()["default_tools"]) != "[opengrep joern]" {
+		t.Fatal(r.body)
+	}
+	b := scanBody()
+	b["tools"] = []string{"joern"}
+	if r := e.do("POST", "/projects/"+e.web.String()+"/scans", dev, b); r.code != 201 {
+		t.Fatal(r.body)
+	}
+	if r := e.do("GET", "/issues?tool=joern", dev, nil); r.code != 200 {
+		t.Fatal(r.body)
+	}
+	b["tools"] = []string{"nmap"}
+	if r := e.do("POST", "/projects/"+e.web.String()+"/scans", dev, b); r.code != 422 || !strings.Contains(r.body, "checkov, joern") {
+		t.Fatal(r.body)
+	}
+	img := map[string]any{"kind": "image", "target": "ghcr.io/acme/api", "file_name": "a.tar", "file_size": 10,
+		"sha256": strings.Repeat("a", 64), "tools": []string{"joern"}}
+	e.expect(e.do("POST", "/projects/"+e.web.String()+"/scans", dev, img), 422, "VALIDATION_FAILED")
 }
 
 func TestArchiveProject(t *testing.T) {

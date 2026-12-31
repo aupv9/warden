@@ -325,6 +325,15 @@ type IssueSummary struct {
 	CodeContext string `json:"code_context"`
 	// AlsoRules are the other rules that report the same flaw.
 	AlsoRules []string `json:"also_rules"`
+	// FlowFrom is where the issue's data flow starts, when that is another file
+	// than the issue's; nil otherwise.
+	FlowFrom *FlowPlace `json:"flow_from"`
+}
+
+// FlowPlace is a line of a data flow.
+type FlowPlace struct {
+	FilePath string `json:"file_path"`
+	Line     int    `json:"line"`
 }
 
 // FlowStep is one step of an issue's data flow (sarif.FlowStep).

@@ -30,7 +30,8 @@ func issueSummaryCols(now string) string {
 		au.id, au.email::text, au.display_name, i.due_at,
 		(i.due_at IS NOT NULL AND i.due_at < ` + now + ` AND i.status IN ` + activeStatuses + `), i.updated_at,
 		i.target, coalesce(vi.kev, false), vi.epss, i.license_category, i.external_tool,
-		i.confidence, i.dependency, i.reachability, ` + codeContext + `, coalesce(i.also_rules, '{}')`
+		i.confidence, i.dependency, i.reachability, ` + codeContext + `, coalesce(i.also_rules, '{}'),
+		CASE WHEN i.data_flow->0->>'file_path' <> i.file_path THEN (i.data_flow->0) - 'kind' END`
 }
 
 // codeContext is an issue's code_context. One that no scan has looked at since
@@ -71,7 +72,7 @@ func summaryDest(s *service.IssueSummary, aID **uuid.UUID, aEmail, aName **strin
 		&s.FilePath, &s.StartLine, &s.PackageName, &s.PackageVersion, &s.FixedVersion,
 		aID, aEmail, aName, &s.DueAt, &s.PastSLA, &s.UpdatedAt,
 		&s.Target, &s.KEV, &s.EPSS, &s.LicenseCategory, &s.ExternalTool,
-		&s.Confidence, &s.Dependency, &s.Reachability, &s.CodeContext, &s.AlsoRules}
+		&s.Confidence, &s.Dependency, &s.Reachability, &s.CodeContext, &s.AlsoRules, &s.FlowFrom}
 }
 
 func scanSummary(row pgx.CollectableRow) (service.IssueSummary, error) {

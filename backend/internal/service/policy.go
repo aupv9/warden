@@ -23,6 +23,10 @@ type PolicyRepo interface {
 	// SetProjectArchived sets or clears archived_at and reports whether it changed.
 	SetProjectArchived(ctx context.Context, projectID uuid.UUID, archived bool) (bool, error)
 	ProjectArchived(ctx context.Context, projectID uuid.UUID) (bool, error)
+	// LockDefaultTools reads a project's default_tools and whether it is archived,
+	// and holds both until the transaction ends.
+	LockDefaultTools(ctx context.Context, projectID uuid.UUID) (tools []string, archived bool, err error)
+	SetDefaultTools(ctx context.Context, projectID uuid.UUID, tools []string) error
 }
 
 const maxSLADays = 365

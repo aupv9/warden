@@ -24,6 +24,7 @@ func (h handlers) routes(v1 *gin.RouterGroup) {
 	o.GET("/projects", h.projects)
 	o.POST("/projects", h.createProject)
 	o.GET("/projects/:project_id", h.project)
+	o.PATCH("/projects/:project_id", h.updateProject)
 	o.GET("/projects/:project_id/members", h.projectMembers)
 	o.PUT("/projects/:project_id/members/:user_id", h.setProjectMember)
 	o.DELETE("/projects/:project_id/members/:user_id", h.removeProjectMember)
@@ -136,6 +137,19 @@ func (h handlers) removeMember(c *gin.Context) {
 
 func (h handlers) projects(c *gin.Context) {
 	out, err := h.svc.Projects(c.Request.Context(), actor(c), c.Query("include_archived"))
+	reply(c, false, out, err)
+}
+
+func (h handlers) updateProject(c *gin.Context) {
+	id, ok := pathID(c, "project_id")
+	if !ok {
+		return
+	}
+	var in service.UpdateProjectInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := h.svc.UpdateProject(c.Request.Context(), actor(c), id, in)
 	reply(c, false, out, err)
 }
 

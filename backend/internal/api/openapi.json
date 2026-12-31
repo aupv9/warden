@@ -94,9 +94,10 @@
           "opengrep",
           "trivy",
           "checkov",
+          "joern",
           "external"
         ],
-        "description": "Warden's scanners, and external for issues and scans imported from another tool (POST \u2026/scans/import); external is never accepted where a scan's tools are chosen."
+        "description": "Warden's scanners, and external for issues and scans imported from another tool (POST \u2026/scans/import); external is never accepted where a scan's tools are chosen. joern (data flows from file to file, Java, Kotlin and Python) isn't among a new project's default tools, and needs an image that an installation may not have: a scan that asks for it then ends as partial."
       },
       "SeverityCounts": {
         "type": "object",
@@ -1013,7 +1014,32 @@
             "items": {
               "type": "string"
             },
-            "description": "Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it."
+            "description": "Other rules that report the same flaw at the same place, sorted: Opengrep's, and Joern's (wdn.flow.\u2026). The issue has the highest severity of all, and is fixed only when none of the rules finds it and each of them looked."
+          },
+          "flow_from": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "file_path",
+                  "line"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the data flow starts, when that is another file than the issue's: the request that reaches this line."
           }
         },
         "required": [
@@ -1043,7 +1069,8 @@
           "dependency",
           "reachability",
           "code_context",
-          "also_rules"
+          "also_rules",
+          "flow_from"
         ],
         "additionalProperties": false
       },
@@ -1489,7 +1516,32 @@
             "items": {
               "type": "string"
             },
-            "description": "Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it."
+            "description": "Other rules that report the same flaw at the same place, sorted: Opengrep's, and Joern's (wdn.flow.\u2026). The issue has the highest severity of all, and is fixed only when none of the rules finds it and each of them looked."
+          },
+          "flow_from": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "file_path",
+                  "line"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the data flow starts, when that is another file than the issue's: the request that reaches this line."
           },
           "duplicate_of": {
             "oneOf": [
@@ -1568,6 +1620,7 @@
           "owasp",
           "code_context",
           "also_rules",
+          "flow_from",
           "duplicate_of"
         ],
         "additionalProperties": false
@@ -2298,6 +2351,24 @@
         "required": [
           "key",
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateProjectRequest": {
+        "type": "object",
+        "properties": {
+          "default_tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tool"
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "At least one of Warden's scanners, each once; not external."
+          }
+        },
+        "required": [
+          "default_tools"
         ],
         "additionalProperties": false
       },
@@ -5034,6 +5105,11 @@
                   "type": "integer",
                   "minimum": 0,
                   "description": "Rules that ran on the language's files (Warden's and the org's); 0 means its code got no SAST, also when Opengrep wasn't selected or failed."
+                },
+                "flow_files": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Of files, those Joern followed data through, from file to file. Missing or 0: none, because the scan didn't run Joern, it doesn't know the language, or it didn't get to the end of it."
                 }
               },
               "required": [
@@ -6925,6 +7001,112 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "updateProject",
+        "summary": "Change the tools a scan runs by default (create_archive_project)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Project"
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token (generic message).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (inactive account, or missing permission).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROJECT_ARCHIVED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed or invalid transition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error (details are logged, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "description": "Audited as project.updated, with the old and the new list. Changes no issue: those of a scanner that isn't run any more stay open. API tokens can't call it."
       }
     },
     "/orgs/{org_id}/projects/{project_id}/archive": {
