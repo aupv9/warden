@@ -68,7 +68,7 @@ jobs:
   # Every fuzz target of the hostile-input parsers for 30s each (scripts/fuzz.sh).
   # A crasher is written to the package's testdata/fuzz/; commit it with the fix
   # so it replays as a regular test.
-  fuzz:
+  fuzz-shard:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -93,6 +93,18 @@ jobs:
           name: fuzz-crashers-${{ strategy.job-index }}
           path: backend/**/testdata/fuzz/
           retention-days: 30
+
+  # One name for branch protection, whatever the number of shards. Without
+  # always() it would be skipped after a failure, and skipped counts as passed.
+  fuzz:
+    runs-on: ubuntu-24.04
+    needs: fuzz-shard
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.fuzz-shard.result }}
+        run: '[ "$RESULT" = success ]'
 
   integration:
     runs-on: ubuntu-24.04

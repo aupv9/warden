@@ -203,6 +203,11 @@ type Endpoint struct {
 	// Normal: at least one answer that shows the endpoint exists and works
 	// for the actor: below 500 and not 401, 403, 404, 405, 429.
 	Normal bool `json:"normal"`
+	// Params are the names of parameters this client sent in requests that were
+	// answered normally: query, form and multipart names, and members of a JSON
+	// body by their path ("items[0].id"). Never values. The list is bounded; a
+	// name that isn't in it wasn't shown to be tested.
+	Params []string `json:"params"`
 }
 
 // TLSInfo is the target's TLS as the proxy saw it.
@@ -219,4 +224,7 @@ type TLSInfo struct {
 	VerifyError string `json:"verify_error"`
 	// OldVersions the target also accepts ("TLS 1.0", "TLS 1.1").
 	OldVersions []string `json:"old_versions"`
+	// OldChecked: the target gave a clear answer about each of them. Without
+	// it, a version missing from OldVersions means nothing.
+	OldChecked bool `json:"old_checked"`
 }
