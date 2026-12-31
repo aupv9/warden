@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -668,6 +669,7 @@ func TestDASTCredentialValidation(t *testing.T) {
 		"proxy":             {header("Proxy-Authorization", dastSecret), "config.header_name"},
 		"warden":            {header("X-WARDEN-Actor", dastSecret), "config.header_name"},
 		"method header":     {header("X-HTTP-Method-Override", "DELETE"), "config.header_name"},
+		"body header":       {header("Content-Type", "text/plain"), "config.header_name"},
 		"URL header":        {header("x-original-url", "/admin"), "config.header_name"},
 		"cookie":            {header("Cookie", dastSecret), "config.header_name"},
 		"no header":         {header("", dastSecret), "config.header_name"},
@@ -683,11 +685,16 @@ func TestDASTCredentialValidation(t *testing.T) {
 		"two cookies":       {cred("cookie", m{"cookie_name": "sid"}, m{"value": "a; admin=1"}), "secret.value"},
 		"cookie name":       {cred("cookie", m{"cookie_name": "a=b"}, v), "config.cookie_name"},
 		// The secret goes to the target and nowhere else.
-		"oauth elsewhere":      {cred("oauth2_client_credentials", m{"token_path": "https://evil.example/token"}, m{"client_id": "a", "client_secret": dastSecret}), "config.token_path"},
-		"oauth host by path":   {cred("oauth2_client_credentials", m{"token_path": "//evil.example/token"}, m{"client_id": "a", "client_secret": dastSecret}), "config.token_path"},
-		"oauth scope":          {cred("oauth2_client_credentials", m{"token_path": "/t", "scope": "a&grant_type=x\""}, m{"client_id": "a", "client_secret": dastSecret}), "config.scope"},
-		"login missing":        {cred("login", m{}, m{"username": "a", "password": dastSecret}), "config.login"},
-		"login elsewhere":      {login(func(l, _ m) { l["path"] = "//evil.example" }), "config.login.path"},
+		"oauth elsewhere":    {cred("oauth2_client_credentials", m{"token_path": "https://evil.example/token"}, m{"client_id": "a", "client_secret": dastSecret}), "config.token_path"},
+		"oauth host by path": {cred("oauth2_client_credentials", m{"token_path": "//evil.example/token"}, m{"client_id": "a", "client_secret": dastSecret}), "config.token_path"},
+		"oauth scope":        {cred("oauth2_client_credentials", m{"token_path": "/t", "scope": "a&grant_type=x\""}, m{"client_id": "a", "client_secret": dastSecret}), "config.scope"},
+		"login missing":      {cred("login", m{}, m{"username": "a", "password": dastSecret}), "config.login"},
+		"login elsewhere":    {login(func(l, _ m) { l["path"] = "//evil.example" }), "config.login.path"},
+		"login names": {login(func(l, _ m) {
+			for i := range 5 {
+				l["fields"].(m)[strings.Repeat("<", 100)+strconv.Itoa(i)] = "x"
+			}
+		}), "config.login.fields"},
 		"login format":         {login(func(l, _ m) { l["format"] = "xml" }), "config.login.format"},
 		"part of a value":      {login(func(l, _ m) { l["fields"] = m{"p": "x{password}"} }), "config.login.fields"},
 		"no password field":    {login(func(l, _ m) { l["fields"] = m{"user": "{username}"} }), "config.login.fields"},
@@ -1190,4 +1197,16 @@ func TestDASTTargetCap(t *testing.T) {
 	e.expect(e.do("PATCH", last, lead, map[string]any{"archived": true}), 200, "")
 	e.expect(e.do("POST", e.targets(e.web), lead, targetBody("more", "ephemeral")), 201, "")
 	e.expect(e.do("PATCH", last, lead, map[string]any{"archived": false}), 409, "CONFLICT")
+}
+
+// A version is large: a page holds few, whatever is asked for.
+func TestDASTVersionPage(t *testing.T) {
+	e := newDASTEnv(t)
+	_, path := e.target(e.web, "shop", "staging")
+	for v := 1; v <= 52; v++ {
+		e.expect(e.do("PATCH", path, owner, map[string]any{"version": v, "environment": []string{"staging", "ephemeral"}[v%2]}), 200, "")
+	}
+	if r := e.do("GET", path+"/versions?limit=200", viewer, nil); len(r.items()) != 50 || r.obj()["next_cursor"] == nil {
+		t.Errorf("a page of %d versions", len(r.items()))
+	}
 }

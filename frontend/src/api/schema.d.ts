@@ -1666,7 +1666,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Its versions, newest first (view_results) */
+        /**
+         * Its versions, newest first (view_results)
+         * @description A page holds at most 50, whatever limit says.
+         */
         get: operations["listDastTargetVersions"];
         put?: never;
         post?: never;
@@ -3544,7 +3547,7 @@ export interface components {
             path: string;
             /** @enum {string} */
             format: "form" | "json";
-            /** @description Values may be {username}, {password} or {totp}. Names are at most 128 bytes, and none may override the request's method or URL, such as _method. */
+            /** @description Values may be {username}, {password} or {totp}. Names are at most 128 bytes each and 512 together (csrf_field included), and none may override the request's method or URL, such as _method. */
             fields: {
                 [key: string]: string;
             };

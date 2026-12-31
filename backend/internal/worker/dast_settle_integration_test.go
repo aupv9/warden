@@ -289,7 +289,8 @@ func TestDASTKillSwitchWhileStoring(t *testing.T) {
 }
 
 // Nor does a new scan that waits for the project hold up the switch, which it
-// sees once it goes on.
+// sees once it goes on, or whoever needs the target: a revocation, and the
+// checks of its running scan.
 func TestDASTCreateDoesNotBlockPause(t *testing.T) {
 	w := newDynWorld(t)
 	release := w.holdProject()
@@ -301,6 +302,12 @@ func TestDASTCreateDoesNotBlockPause(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
+	if err := db.WithOrg(ctx, ownerPool, w.org, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT 1 FROM dast_target WHERE id = $1 FOR UPDATE`, w.target)
+		return err
+	}); err != nil {
+		t.Error("the target is locked:", err)
+	}
 	if err := db.WithOrg(ctx, ownerPool, w.org, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE organization SET dast_paused = true WHERE id = $1`, w.org)
 		return err

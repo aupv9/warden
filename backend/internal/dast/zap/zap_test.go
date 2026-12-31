@@ -182,6 +182,8 @@ func TestPlans(t *testing.T) {
 		// Whatever stored the text has to be asked again, not only the page that shows it.
 		{"retest stored XSS", dast.Full, graph, &engine.Retest{RuleID: "40014", Method: "GET", Path: "/users/{id}", Param: "text"},
 			pre + "openapi graphql spider " + active, "GET /users/{id},POST /users"},
+		{"retest stored XSS of an api scan", dast.API, graph, &engine.Retest{RuleID: "40014", Method: "GET", Path: "/users/{id}", Param: "text"},
+			pre + "openapi graphql " + active, "GET /users/{id},POST /users"},
 	} {
 		in := input(t, "http://shop.test", c.profile)
 		in.Spec, in.Retest = c.spec, c.retest

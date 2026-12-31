@@ -2,6 +2,7 @@ import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { DastActor, DastApiSpec, DastEnvironment, DastOrg, DastTargetConfig, DastWindow, ScenarioResult } from "../api/types";
+import { formatDateTime } from "../lib/format";
 import { can } from "../lib/permissions";
 import {
   actorText,
@@ -100,6 +101,7 @@ export function Actors({ actors }: { actors: readonly DastActor[] }) {
           <li key={a.name}>
             <TargetText max={5000}>{actorText(a)}</TargetText>
             {hiddenIdentity(a) && <span className="small muted"> {hiddenIdentity(a)}</span>}
+            <span className="small muted"> Secret set {formatDateTime(a.secret_set_at)}</span>
             {a.login && (
               <div className="small muted">
                 <TargetText max={5000}>{loginText(a.login)}</TargetText>

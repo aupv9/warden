@@ -693,12 +693,17 @@ func (s *Service) VerifyDASTTarget(ctx context.Context, a *Actor, projectID, id 
 	return out, err
 }
 
+// maxDASTVersionPage: a version is up to a few hundred kilobytes, each with the
+// target's whole scope and every actor's login.
+const maxDASTVersionPage = 50
+
 func (s *Service) DASTVersions(ctx context.Context, a *Actor, projectID, id uuid.UUID, pp PageParams) (Page[DASTTargetVersion], error) {
 	var out Page[DASTTargetVersion]
 	limit, err := pp.limit()
 	if err != nil {
 		return out, err
 	}
+	limit = min(limit, maxDASTVersionPage)
 	var after *DASTVersionCursor
 	if pp.Cursor != "" {
 		after = &DASTVersionCursor{}

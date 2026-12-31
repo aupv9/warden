@@ -155,16 +155,20 @@ type target struct {
 // updates the org, so either they see the scan that create adds or it sees them.
 // While somebody stores a scan's results the project is locked, for as long as
 // that takes, so a new scan waits for it before it holds the org: the kill
-// switch would have to wait too.
+// switch would have to wait too, and it doesn't hold the target while it waits
+// (see lock).
 //
 // A check locks nothing but the target. It is repeated every few seconds, so
 // what isn't committed yet is seen by the next one, but it must never wait for
 // the project.
 func load(ctx context.Context, db DB, org, id uuid.UUID, create bool) (target, error) {
 	t := target{ID: id}
-	pause, lock, approvals := `SELECT dast_paused FROM organization WHERE id = $1`, ` FOR SHARE OF t`, ``
+	pause, share, approvals := `SELECT dast_paused FROM organization WHERE id = $1`, ` FOR SHARE OF t`, ``
 	if create {
-		pause, lock, approvals = pause+` FOR SHARE`, ` FOR UPDATE OF t FOR SHARE OF p`, ` FOR SHARE`
+		pause, share, approvals = pause+` FOR SHARE`, ``, ` FOR SHARE`
+		if err := lock(ctx, db, id); err != nil {
+			return t, err
+		}
 	} else {
 		// At once: any later statement may have to wait.
 		if err := db.QueryRow(ctx, pause, org).Scan(&t.Paused); err != nil {
@@ -180,7 +184,7 @@ func load(ctx context.Context, db DB, org, id uuid.UUID, create bool) (target, e
 	)
 	err := db.QueryRow(ctx, `SELECT t.project_id, t.key, t.base_url, t.environment, t.current_version, t.verified_at IS NOT NULL,
 			t.archived_at IS NOT NULL, p.archived_at IS NOT NULL
-		FROM dast_target t JOIN project p ON p.id = t.project_id WHERE t.id = $1`+lock, id).
+		FROM dast_target t JOIN project p ON p.id = t.project_id WHERE t.id = $1`+share, id).
 		Scan(&t.ProjectID, &t.Key, &baseURL, (*string)(&t.Environment), &version, &t.Verified, &t.TargetArchived, &t.ProjectArchived)
 	if err != nil {
 		return t, noRows(err)
@@ -229,6 +233,35 @@ func load(ctx context.Context, db DB, org, id uuid.UUID, create bool) (target, e
 		return a, nil
 	})
 	return t, err
+}
+
+// lock takes the target and then its project, the order everybody keeps, but
+// waits for the project without the target: a revocation, a change of the target
+// and the checks of its running scan need that one meanwhile. A savepoint gives
+// back what was locked after it.
+func lock(ctx context.Context, db DB, id uuid.UUID) error {
+	exec := func(sql string) error { _, err := db.Exec(ctx, sql); return err }
+	if err := exec(`SAVEPOINT dast_lock`); err != nil {
+		return err
+	}
+	for {
+		var one int
+		err := db.QueryRow(ctx, `SELECT 1 FROM dast_target t JOIN project p ON p.id = t.project_id WHERE t.id = $1
+			FOR UPDATE OF t FOR SHARE OF p NOWAIT`, id).Scan(&one)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != "55P03" { // lock_not_available
+			return noRows(err)
+		}
+		if err := exec(`ROLLBACK TO SAVEPOINT dast_lock`); err != nil {
+			return err
+		}
+		if err := db.QueryRow(ctx, `SELECT 1 FROM project WHERE id = (SELECT project_id FROM dast_target WHERE id = $1) FOR SHARE`, id).Scan(&one); err != nil {
+			return noRows(err)
+		}
+		if err := exec(`ROLLBACK TO SAVEPOINT dast_lock`); err != nil {
+			return err
+		}
+	}
 }
 
 func noRows(err error) error {

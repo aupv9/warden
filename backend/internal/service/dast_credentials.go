@@ -26,10 +26,12 @@ const (
 	dastTestsPerHour        = 10
 	maxDASTCredentialConfig = 16 << 10 // dast_credential.config
 	maxLoginFields          = 20
-	maxLoginFieldName       = 128 // bytes: every version of the target repeats the names
-	minTOTPSecret           = 10  // bytes: 80 bits, the least authenticator apps are given
-	auditDASTCredTested     = "dast.credential_tested"
-	dastCredentialRef       = "dast_credential"
+	// Every version of the target repeats the names, and a page holds many.
+	maxLoginFieldName   = 128 // bytes
+	maxLoginFieldNames  = 512 // bytes, together
+	minTOTPSecret       = 10  // bytes: 80 bits, the least authenticator apps are given
+	auditDASTCredTested = "dast.credential_tested"
+	dastCredentialRef   = "dast_credential"
 )
 
 var (
@@ -43,8 +45,9 @@ var (
 
 // reservedHeaders frame the message, belong to the connection or to a kind of
 // its own: a credential in one of them could smuggle a request or name another
-// host. Proxy-* and X-Warden-* are refused by prefix.
-var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "keep-alive", "te", "trailer", "upgrade", "expect", "cookie"}
+// host or charset. Content-*, Proxy-* and X-Warden-* are refused by prefix.
+var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "keep-alive", "te", "trailer", "upgrade", "expect", "cookie",
+	"x-up-devcap-post-charset"} // ASP.NET reads the body's charset from it
 
 // DASTCredential is an actor as the API shows it: never its secret.
 type DASTCredential struct {
@@ -148,8 +151,8 @@ func validDASTCredential(fe fieldErrors, kind string, cfg dast.CredentialConfig,
 		c.onlySet("config.", cfg, "header_name")
 		c.onlySet("secret.", *sec, "value")
 		h := strings.ToLower(cfg.HeaderName)
-		if !httpToken.MatchString(h) || slices.Contains(reservedHeaders, h) || strings.HasPrefix(h, "proxy-") || strings.HasPrefix(h, "x-warden-") || dast.OverrideName(h) {
-			fe.add("config.header_name", "must be a header name; Host, Cookie, Proxy-*, X-Warden-*, those about the connection or the message's length and those that override the method or URL can't be used")
+		if !httpToken.MatchString(h) || slices.Contains(reservedHeaders, h) || strings.HasPrefix(h, "proxy-") || strings.HasPrefix(h, "x-warden-") || strings.HasPrefix(h, "content-") || dast.OverrideName(h) {
+			fe.add("config.header_name", "must be a header name; Host, Cookie, Content-*, Proxy-*, X-Warden-*, those about the connection or the message's length and those that override the method or URL can't be used")
 		}
 		c.secret("value", sec.Value, 8192)
 	case dast.CredBearer:
@@ -204,8 +207,9 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 	if len(l.Fields) == 0 || len(l.Fields) > maxLoginFields {
 		c.fe.add("config.login.fields", fmt.Sprintf("must have 1-%d fields", maxLoginFields))
 	}
-	used := map[string]bool{}
+	used, names := map[string]bool{}, len(l.CSRFField)
 	for name, v := range l.Fields {
+		names += len(name)
 		if name == "" || len(name) > maxLoginFieldName || !validText(name) || strings.ContainsFunc(name, isControl) {
 			c.fe.add("config.login.fields", fmt.Sprintf("names must be 1-%d bytes, without control characters", maxLoginFieldName))
 			continue
@@ -230,6 +234,9 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 		if n := strings.ToLower(name); !whole && v != "" && (strings.Contains(n, "passw") || strings.Contains(n, "secret")) {
 			c.fe.add("config.login.fields", "a password belongs in secret: use {password} here")
 		}
+	}
+	if names > maxLoginFieldNames {
+		c.fe.add("config.login.fields", fmt.Sprintf("names must be at most %d bytes together, csrf_field included", maxLoginFieldNames))
 	}
 	if !used["{password}"] {
 		c.fe.add("config.login.fields", "one field must be {password}")
@@ -265,20 +272,23 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 	}
 }
 
-const accountWord = `(?:[A-Z]?[a-z]+(?:[A-Z][a-z]+)?|[A-Z]+)[0-9]*`
+const accountWord = `[A-Z]?[a-z]+(?:[A-Z][a-z]+)?[0-9]*`
 
 var (
-	// accountName: words of letters, with digits only at a word's end.
-	accountName = regexp.MustCompile(`^` + accountWord + `(?:[._+ \\-]` + accountWord + `){0,2}$`)
+	// accountName: words of letters, with digits only at a word's end. Capitals
+	// alone are more often a key's; a Windows domain before the name isn't.
+	accountName = regexp.MustCompile(`^(?:[A-Z]+\\)?` + accountWord + `(?:[._+ \\-]` + accountWord + `){0,2}$`)
 	mailDomain  = regexp.MustCompile(`^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,8}$`)
 	keyLength   = regexp.MustCompile(`[A-Za-z0-9]{16}`)
+	keyLabel    = regexp.MustCompile(`[a-z]*[0-9][a-z0-9]{11}|[a-z0-9]{11}[0-9]`) // in a mail domain
 )
 
 // credentialIdentity is the user name or client id, for approvers to read; nil
 // when there is none or it isn't plainly a name. It decides nothing: whose a
 // password or token is, only the target knows. Several APIs take their key as
 // the user name, and what is returned here is stored in plain text for good, so
-// a name that looks odd is left out rather than a key let in.
+// a name that looks odd is left out. A short key of small letters can't be told
+// from a name.
 func credentialIdentity(kind string, cfg dast.CredentialConfig, sec dast.CredentialSecret) *string {
 	id, secret := "", ""
 	switch kind {
@@ -299,7 +309,7 @@ func credentialIdentity(kind string, cfg dast.CredentialConfig, sec dast.Credent
 	}
 	name, domain, mail := strings.Cut(id, "@")
 	switch {
-	case !accountName.MatchString(name) || keyLength.MatchString(name) || mail && !mailDomain.MatchString(domain) || secretIn(id) != "":
+	case !accountName.MatchString(name) || keyLength.MatchString(name) || mail && (!mailDomain.MatchString(domain) || keyLabel.MatchString(domain)) || secretIn(id) != "":
 		return nil
 	case id == secret || len(secret) < 4: // the password is a stand-in: the user name is the key
 		return nil

@@ -807,11 +807,13 @@ check**: a path that answers one way when signed in and another way when not. Th
 again when a session ends; a scan that loses its sign-in for good is cut short and closes nothing.
 
 - Use accounts made for scanning, with passwords of at least 8 characters.
-- A user name or client id isn't treated as a secret: people who may manage the target or approve
-  see it, unless it looks like a key. Changing a password voids the approval, so plan rotations
-  with the approver; passive scans go on.
+- A user name or client id that is plainly a name isn't treated as a secret: people who may manage the
+  target or approve its scans see it, with the sign-in path and field names. Fixed values of a login's
+  fields aren't secret either. A short key of small letters used as a user name would be shown.
+- Any new secret voids the approval and stops a running scan, so plan rotations with the approver.
 - A sign-in, token or CSRF path can't be under an excluded path. The methods and included paths
-  don't apply to signing in.
+  don't apply to signing in. A header or field that would override the request's method or URL
+  (`X-HTTP-Method-Override`, `X-Original-URL`, `_method`) is refused.
 - Exclude the logout path. Warden signs in again after a logout, but not without limit.
 - Login pages that need a browser (JavaScript, WebAuthn, a CAPTCHA) aren't supported; use a
   token instead.
@@ -878,7 +880,8 @@ teardown:
 
 - **Auto-fix is strict.** An issue closes only when a complete scan, signed in as every actor all
   the time, ran the same rule to its end, and the same endpoint answered normally to a request with the
-  same parameter; otherwise it stays open. An answer that came only in part doesn't count. Close by
+  same parameter; otherwise it stays open. An answer that came only in part doesn't count, nor does an
+  endpoint where the proxy had to refuse an attack as malformed. Close by
   hand: exposed files, because the endpoint is gone, and findings in a header, a cookie or a part
   of the path. "Retest" on an issue checks just that rule, endpoint and parameter.
 - **The gate** also fails, with a `problem`, when the scan didn't look properly: `truncated` (out of
@@ -933,7 +936,8 @@ teardown:
   guessing, and CVE templates only for vulnerabilities known to be exploited.
 - Signed-in scans don't report missing flags on session cookies, because scanners never see them.
 - No WebSocket, HTTP/2 or gRPC; request bodies over 4 MB, compressed or malformed ones are refused,
-  answers cut at 8 MB.
+  so are uploads with unusual part headers (OData `$batch`) and charsets that aren't a superset of
+  ASCII; answers are cut at 8 MB.
 - An expired certificate hides a wrong name or an untrusted issuer until it is renewed.
 
 How much of the [OWASP Top 10 (2021)](https://owasp.org/Top10/) it can see:

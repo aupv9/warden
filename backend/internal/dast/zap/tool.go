@@ -389,13 +389,16 @@ func (p *plan) retest() error {
 		return o.Method == r.Method && dast.Template(o.Path, p.in.Spec.Templates()) == r.Path
 	}) || p.in.Spec.SDL != "" && r.Method == "POST" && dast.Template(escapePath(p.in.Spec.GraphQLPath), p.in.Spec.Templates()) == r.Path)
 	// Stored input shows on other pages than the one it was sent to, and
-	// nothing tells which that was.
+	// nothing tells which that was: ask all of them, but crawl only if the scan
+	// that found the issue did.
 	stored := needs[plugin] != nil
 	if stored {
 		if err := p.describe(nil); err != nil {
 			return err
 		}
-		p.spider()
+		if !described || p.in.Profile == dast.Full {
+			p.spider()
+		}
 	} else if described {
 		if err := p.describe(r); err != nil {
 			return err

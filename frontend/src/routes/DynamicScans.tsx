@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useDastApprovals, useDastOrg, useDastTargetVersions, useDecideDastApproval, useSetDastPaused } from "../api/hooks/dast";
+import { useDastApprovals, useDastOrg, useDastTargetApprovals, useDastTargetVersions, useDecideDastApproval, useSetDastPaused } from "../api/hooks/dast";
 import { useProjects } from "../api/hooks/projects";
 import { flattenPages } from "../api/paging";
 import { DAST_APPROVAL_STATUSES } from "../api/types";
@@ -256,6 +256,9 @@ function StateCard({ dast }: { dast: DastOrg }) {
 
 // ---- One request ----
 
+/** A revoked request doesn't count: a revocation replaces who approved it. */
+const approvedOnce = (r: DastApproval) => r.decided_by !== null && (r.status === "approved" || r.status === "expired");
+
 export function ApprovalPanel({ approval: a, projectKey, onDecided }: { approval: DastApproval; projectKey: string; onDecided: () => void }) {
   const { orgId, org, me } = useOrgCtx();
   const projects = useProjects(orgId);
@@ -263,11 +266,15 @@ export function ApprovalPanel({ approval: a, projectKey, onDecided }: { approval
   const decide = useDecideDastApproval(orgId);
   const [note, setNote] = useState("");
   const [noteError, setNoteError] = useState<string>();
-  const versions = useDastTargetVersions({ orgId, projectId: a.target.project_id, targetId: a.target.id });
+  const target = { orgId, projectId: a.target.project_id, targetId: a.target.id };
+  const versions = useDastTargetVersions(target);
+  const requests = useDastTargetApprovals(target);
   const all = flattenPages(versions.data?.pages);
-  const at = all.findIndex((v) => v.version === a.version);
-  const version = all[at];
-  const before = at >= 0 ? all[at + 1] : undefined;
+  const version = all.find((v) => v.version === a.version);
+  // Compared with what a security lead last agreed to, not with the version just before:
+  // a harmless change made after a swapped secret would hide the swap.
+  const agreed = Math.max(0, ...(requests.data ?? []).filter((r) => r.id !== a.id && r.version <= a.version && approvedOnce(r)).map((r) => r.version));
+  const before = all.find((v) => v.version === agreed);
   const changes = useMemo(() => (version && before ? configChanges(before, version) : null), [version, before]);
 
   const own = a.requested_by.id === me.id;
@@ -352,11 +359,19 @@ export function ApprovalPanel({ approval: a, projectKey, onDecided }: { approval
           ) : version ? (
             <>
               <ScopeFacts config={version.config} spec={version.api_spec} actors={version.actors} />
-              {before && changes && (
+              {before && changes ? (
                 <div className="stack" style={{ gap: 6 }}>
-                  <h4>Changes since version {before.version}</h4>
+                  <h4>Changes since version {before.version}, the last one approved</h4>
                   <ChangeList changes={changes} label={`Changes from version ${before.version} to ${version.version}`} />
                 </div>
+              ) : requests.isPending ? null : (
+                <p className="small muted">
+                  {requests.isError
+                    ? "Earlier approvals couldn't be loaded, so there is nothing to compare with. Read all of it."
+                    : agreed > 0
+                      ? `Version ${agreed} was the last one approved, too many versions ago to compare. Read all of it.`
+                      : "No earlier version was approved. Read all of it."}
+                </p>
               )}
             </>
           ) : (

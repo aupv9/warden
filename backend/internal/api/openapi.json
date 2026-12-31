@@ -5737,7 +5737,7 @@
               "type": "string",
               "maxLength": 1024
             },
-            "description": "Values may be {username}, {password} or {totp}. Names are at most 128 bytes, and none may override the request's method or URL, such as _method."
+            "description": "Values may be {username}, {password} or {totp}. Names are at most 128 bytes each and 512 together (csrf_field included), and none may override the request's method or URL, such as _method."
           },
           "csrf_path": {
             "type": "string",
@@ -17787,6 +17787,7 @@
         ],
         "operationId": "listDastTargetVersions",
         "summary": "Its versions, newest first (view_results)",
+        "description": "A page holds at most 50, whatever limit says.",
         "parameters": [
           {
             "name": "limit",

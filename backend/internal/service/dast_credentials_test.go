@@ -101,13 +101,13 @@ func TestCredentialIdentity(t *testing.T) {
 	basic := func(user, password string) *string {
 		return credentialIdentity(dast.CredBasic, dast.CredentialConfig{}, dast.CredentialSecret{Username: user, Password: password})
 	}
-	for _, id := range []string{"alice", "admin", "ADMIN", "administrator", "alice@shop.example", "john.smith42@mail.acme-shop.example", "Alice Nguyen",
+	for _, id := range []string{"alice", "admin", "administrator", "alice@shop.example", "john.smith42@mail.acme-shop.example", "Alice Nguyen",
 		"serviceAccount", "svc_scan_bot", "warden-scanner", "user2", "alice+test1@shop.example", "x-access-token", `SHOP\alice`} {
 		if got := basic(id, password); got == nil || *got != id {
 			t.Errorf("%q isn't shown", id)
 		}
 	}
-	for _, id := range []string{"", "@", "alice@", "@shop.example", "100234", "s3cr3t", "a:b", "alice\u202e", "ali\u0441e", " alice", "a.b.c.d", "ABCD-EFGH-IJKL-MNOP", password} {
+	for _, id := range []string{"", "@", "alice@", "@shop.example", "100234", "s3cr3t", "a:b", "alice\u202e", "ali\u0441e", " alice", "a.b.c.d", "ABCD-EFGH-IJKL-MNOP", "ABCD-EFGH-IJKL", "ADMIN", password} {
 		if got := basic(id, password); got != nil {
 			t.Errorf("%q is shown", id)
 		}
@@ -131,7 +131,7 @@ func TestCredentialIdentity(t *testing.T) {
 		}
 		b32 := base32.StdEncoding.EncodeToString(raw)
 		for _, key := range []string{mapped(base62, 16), mapped(base62, 20), mapped(base62, 40), mapped(base62[:36], 20), mapped(base62[10:36], 20), b32[:16], strings.ToLower(b32[:20]),
-			b32[:4] + "-" + b32[4:8] + "-" + b32[8:12] + "-" + b32[12:16], hex.EncodeToString(raw[:8]), hex.EncodeToString(raw[:16]), uuid.New().String(), mapped(base62, 20) + "@shop.example"} {
+			b32[:4] + "-" + b32[4:8] + "-" + b32[8:12] + "-" + b32[12:16], hex.EncodeToString(raw[:8]), hex.EncodeToString(raw[:16]), uuid.New().String(), mapped(base62, 20) + "@shop.example", "api@" + hex.EncodeToString(raw[:10]) + "7.example", strings.ToUpper(mapped(base62[10:36], 12))} {
 			if basic(key, password) != nil || credentialIdentity(dast.CredOAuth2, dast.CredentialConfig{}, dast.CredentialSecret{ClientID: key, ClientSecret: password}) != nil {
 				t.Fatalf("a key of %d characters is shown", len(key))
 			}

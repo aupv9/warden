@@ -1212,8 +1212,10 @@ approvals are those of the projects the caller can see.
   header, bearer token or cookie says "Warden can't tell whose value it is"; a user name that might be
   a key says "user name not shown", as all do for who can't `manage_dast_targets` or `approve_dast`
   (they don't see the login either). A line says that only the target knows whose account a secret
-  opens. If an earlier version exists, **Changes since version N** shows the difference, with
-  "<actor>: new secret, perhaps of another account" for each new secret. If the version can't be loaded, Approve is disabled: nobody approves a scope they can't
+  opens, and each actor says when its secret was set. **Changes since version N, the last one
+  approved** shows the difference (not from the version just before, which would let a harmless
+  change hide the one that matters), with "<actor>: new secret, perhaps of another account" for each
+  new secret; without an approved version, "No earlier version was approved. Read all of it." If the version can't be loaded, Approve is disabled: nobody approves a scope they can't
   see. If the version is no longer current: "The target changed after this request. It can't be
   approved any more; reject it or wait for a new request."
 - **Decisions:** Approve, or Reject with a note (required). An approved request can be revoked with

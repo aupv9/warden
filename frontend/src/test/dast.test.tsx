@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { formatDateTime } from "../lib/format";
 
 type Fixtures = typeof import("../api/mock/fixtures");
 let db: Fixtures;
@@ -146,12 +147,31 @@ describe("v0.9 org page: Dynamic scans", () => {
     expect(t).toContain("Production");
     expect(t).toContain("What scans may do (version 2 )");
     for (const w of ["Included", "Excluded", "Methods", "Start paths", "Limits", "TLS", "Sign-in check", "API description", "Scan window"]) expect(t, w).toContain(w);
-    expect(t).toContain("Changes since version 1");
+    expect(t).toContain("No earlier version was approved. Read all of it.");
     expect(t).toContain(a.reason);
     // The address is text: an approver shouldn't open a target by accident.
     expect(html).not.toMatch(/href="https?:\/\/shop\.acme\.example/);
     expect(button(html, "Approve version 2")).not.toMatch(/ disabled/);
     expect(button(html, "Reject")).toBeDefined();
+  });
+
+  it("a request is compared with the version approved last: a later change hides no swapped secret", async () => {
+    await keepingStaging(async () => {
+      const asked = approvalOf("shop-prod", "pending");
+      const [current] = d.versions[d.STAGING.id]!;
+      const last = current!.version;
+      const swapped = current!.actors.map((a, i) => (i === 0 ? { ...a, secret_set_at: "2026-12-30T10:00:00Z" } : a));
+      d.versions[d.STAGING.id]!.unshift(
+        { ...current!, version: last + 2, actors: swapped, config: { ...current!.config, max_minutes: current!.config.max_minutes - 1 } },
+        { ...current!, version: last + 1, actors: swapped },
+      );
+      d.STAGING.version = last + 2;
+      d.approvals.push({ ...asked, id: "01900000-0000-7000-8000-00000000abcd", target_id: d.STAGING.id, version: last + 2 });
+      const t = text(await render(page("?id=01900000-0000-7000-8000-00000000abcd")));
+      expect(t).toContain(`Changes since version ${last} , the last one approved`);
+      expect(t).toContain(`${swapped[0]!.name}: new secret, perhaps of another account`);
+      expect(t).toContain(`Secret set ${formatDateTime("2026-12-30T10:00:00Z")}`);
+    });
   });
 
   it("nobody approves their own request, or a version they can't see or that is old", async () => {
