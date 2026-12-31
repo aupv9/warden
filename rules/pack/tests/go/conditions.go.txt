@@ -9,3 +9,18 @@ func b(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
 func c(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
  // ruleid: open-redirect
  http.Redirect(w, r, t, 302) }
+func syntaxOnly(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
+ if !isValidURL(t) { return }
+ // ruleid: open-redirect
+ http.Redirect(w, r, t, 302)
+ // ruleid: ssrf
+ http.Get(t) }
+func syntaxInCondition(r *http.Request) { t := r.FormValue("t")
+ // ruleid: ssrf
+ if t != "" && validateUrl(t) { http.Get(t) } }
+func allowed(w http.ResponseWriter, r *http.Request) { t := r.FormValue("t")
+ if !isAllowedHost(t) { return }
+ // ok: open-redirect
+ http.Redirect(w, r, t, 302)
+ // ok: ssrf
+ http.Get(t) }

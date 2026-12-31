@@ -1059,14 +1059,14 @@ rules:
                           ...
                           if <... $U.Hostname() ...> { ... }
               - pattern: strings.HasPrefix($X, "...")
-              # isSameSite(ctx, target)
+              # isSameSite(ctx, target). Not isValidURL(): by its name that is only the syntax
               - patterns:
                   - pattern-either:
                       - pattern: $CHECK(..., $X, ...)
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
       # The same check as a part of a condition: x != null && check(x)
@@ -1137,7 +1137,7 @@ rules:
                               if <... $M.$CHECK(..., $X, ...) ...> { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern-either:
                   - pattern-inside: |
                       if <... $RE.MatchString($X) ...> { ... }
@@ -1395,14 +1395,14 @@ rules:
                           ...
                           if <... $U.Hostname() ...> { ... }
               - pattern: strings.HasPrefix($X, "...")
-              # isSameSite(ctx, target)
+              # isSameSite(ctx, target). Not isValidURL(): by its name that is only the syntax
               - patterns:
                   - pattern-either:
                       - pattern: $CHECK(..., $X, ...)
                       - pattern: $M.$CHECK(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern: $RE.MatchString($X)
           - focus-metavariable: $X
 
@@ -1474,7 +1474,7 @@ rules:
                               if <... $M.$CHECK(..., $X, ...) ...> { ... } else { ... }
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(is|check|valid|validate|verify|has|allow|allowed|can)\w*(url|uri|redirect|host|site|link|domain|local|safe|allowed)\w*$
               - pattern-either:
                   - pattern-inside: |
                       if <... $RE.MatchString($X) ...> { ... }

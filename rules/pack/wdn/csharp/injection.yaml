@@ -281,7 +281,6 @@ rules:
                     metavariable: $BASE
                     regex: ^([\w.]*Controller(Base)?|[\w.]*PageModel|Hub(<.*>)?)$
           # Quotes doubled before use
-          # Quotes doubled before use
           - pattern-not-inside: |
               public $RET $METHOD(...) { ... $P = $P.Replace("'", $Q); ... }
     pattern-propagators:
