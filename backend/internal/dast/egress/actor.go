@@ -24,13 +24,18 @@ import (
 const (
 	checkEvery = time.Minute
 	// checkAge: an answer that looks signed out is believed to be the page's
-	// own doing when a check succeeded this shortly before. Many pages
-	// always answer 401.
+	// own doing when a check succeeded this shortly before and the page gave
+	// such an answer to a session that held. Many pages always answer 401.
 	checkAge = 5 * time.Second
-	// Signing in again: a few at once, then one per reloginEvery. A scanner
-	// that finds the logout link must not lock the account.
-	maxRelogins  = 5
-	reloginEvery = 2 * time.Minute
+	// maxOwn bounds the pages known to do so, and with them the checks: all
+	// other pages are believed like those then.
+	maxOwn = 300
+	// Signing in again: some at once, then one per reloginEvery. A page that
+	// signs out under another name is visited once or more by each of a
+	// scanner's rules. These sign-ins all worked, so they lock no account:
+	// the first that is refused ends it.
+	maxRelogins  = 30
+	reloginEvery = 30 * time.Second
 	signInTries  = 3
 	maxRedirects = 3
 	maxTokenLen  = 8 << 10
@@ -57,6 +62,8 @@ type actor struct {
 	busy    chan struct{} // closed when the sign-in under way ends; nil without one
 	checked time.Time     // when the last check that succeeded began
 	used    bool          // since then
+	// own are the pages that answer as if signed out though the session holds.
+	own map[endpointKey]bool
 	// pending are endpoints that answered normally since then. Were they
 	// still signed in? The next check tells; until it does, they prove nothing.
 	pending  *pending
@@ -134,7 +141,7 @@ var (
 )
 
 func newActor(p *proxy, cfg dast.EgressActor) *actor {
-	return &actor{p: p, cfg: cfg, state: "", pending: newPending(), relogins: maxRelogins, refilled: time.Now()}
+	return &actor{p: p, cfg: cfg, state: "", pending: newPending(), own: map[endpointKey]bool{}, relogins: maxRelogins, refilled: time.Now()}
 }
 
 // configured are the secrets of the credential itself.
@@ -777,6 +784,24 @@ func (a *actor) status() dast.AuthState {
 }
 
 var loginPath = regexp.MustCompile(`(?i)log[-_]?[io]n|sign[-_]?in|sso|oauth|/auth`)
+
+// ownDoing: known, this page answers as if signed out though the session
+// holds; full, no more pages can be known.
+func (a *actor) ownDoing(k endpointKey) (known, full bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.own[k], len(a.own) >= maxOwn
+}
+
+// itsOwn remembers a page that answered so in session gen at came, if a check
+// showed since that the session held.
+func (a *actor) itsOwn(k endpointKey, gen int, came time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.own) < maxOwn && a.gen == gen && a.checked.After(came) {
+		a.own[k] = true
+	}
+}
 
 // looksSignedOut: the answer may mean that the session is gone.
 func (a *actor) looksSignedOut(ans *answer, strict bool) bool {

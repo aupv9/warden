@@ -370,13 +370,76 @@ func TestSignsInAgainOnce(t *testing.T) {
 	}
 }
 
+// A scanner that tries out many inputs must not see the answers change when a
+// page it also visited ended the session, however recent the last check is.
+func TestLostSessionIsNoticedAtOnce(t *testing.T) {
+	pass := secret()
+	a := newApp(t, map[string]string{"alice": pass})
+	a.extra = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
+	checks := func() (n int) {
+		for _, q := range a.requests() {
+			if q.URL.Path == "/me" {
+				n++
+			}
+		}
+		return n
+	}
+	var px *proxy
+	r := startRig(t, appPolicy(t, a, loginActor("alice", "alice", pass)), hooks{tune: func(p *proxy) { p.keepTick, px = time.Hour, p }}).ready()
+	r.auth("alice")
+	c := r.client("zap")
+	for range 3 {
+		get(t, c, a.URL+"/always-401") // checks the session, once
+		a.forget()
+		if got := get(t, c, a.URL+"/private"); got.body != "for alice" {
+			t.Errorf("%+v", got)
+		}
+	}
+	// The next check is due, and finds the session gone: this page's answer
+	// had nothing to do with it.
+	px.actors[0].mu.Lock()
+	px.actors[0].checked = time.Time{}
+	px.actors[0].mu.Unlock()
+	a.forget()
+	sent := len(a.requests())
+	get(t, c, a.URL+"/always-401")
+	n := 0
+	for _, q := range a.requests()[sent:] {
+		if q.URL.Path == "/always-401" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("sent %d times", n)
+	}
+	before := checks()
+	for range 50 {
+		if got := get(t, c, a.URL+"/always-401"); got.status != 401 {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if n := checks() - before; n > 2 {
+		t.Errorf("%d checks for a page that always answers 401", n)
+	}
+	before = checks()
+	for i := range maxOwn + 100 {
+		get(t, c, fmt.Sprintf("%s/nothing/%d", a.URL, i))
+	}
+	if n := checks() - before; n > maxOwn+20 {
+		t.Errorf("%d checks for pages that always answer 401", n)
+	}
+	if a.logins != 5 {
+		t.Errorf("%d logins", a.logins)
+	}
+}
+
 func TestLogoutLoopIsBounded(t *testing.T) {
 	pass := secret()
 	a := newApp(t, map[string]string{"alice": pass})
 	r := startRig(t, appPolicy(t, a, loginActor("alice", "alice", pass)), hooks{}).ready()
 	r.auth("alice")
 	c := r.client("zap")
-	for range 20 {
+	for range maxRelogins + 10 {
 		get(t, c, a.URL+"/logout")
 	}
 	if e := r.event(dast.EventHalted); e.Reason != dast.CutAuthLost || a.logins > maxRelogins+1 {

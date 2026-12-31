@@ -757,8 +757,11 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 		if a != nil {
 			came := time.Now()
 			cleared, changed := a.absorb(ans, r.path, gen)
-			strict := who.any || cleared
 			out := a.looksSignedOut(ans, who.any)
+			// Without a check a scanner would compare the answers of two
+			// sessions, one of them nobody's, and find an injection.
+			own, full := a.ownDoing(ep)
+			strict := who.any || cleared || out && !own && !full
 			if cleared || changed || out {
 				if !strict {
 					came = came.Add(-checkAge)
@@ -777,9 +780,14 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 				if !ok {
 					return nil, http.StatusServiceUnavailable, dast.ProxyErrorAuth
 				}
+				if out && strict {
+					a.itsOwn(ep, gen, came)
+				}
 				// The target refused this one because the session was over, so
 				// it had no effect; a page that clears the session itself did.
-				if fresh && !again && out && !cleared {
+				// A page that always answers so gave its answer: sent again,
+				// a sign-in form's token no longer fits the new session.
+				if fresh && !again && out && !cleared && !own {
 					continue
 				}
 			}

@@ -347,7 +347,7 @@ func TestDASTEndToEnd(t *testing.T) {
 
 	second := w.scan(dast.Full)
 	if got := overlap(e2eKeys(first.findings), e2eKeys(second.findings)); got < 0.95 {
-		t.Errorf("two runs agree on %.0f%% of the findings only", 100*got)
+		t.Errorf("two runs agree on %.0f%% of the findings only; the second's:\n%s", 100*got, strings.Join(e2eKeys(second.findings), "\n"))
 	}
 
 	// Repaired: what a scan can prove is closed, and the planted flaws are gone.
