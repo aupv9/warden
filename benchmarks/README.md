@@ -266,6 +266,40 @@ cve-python: 108 CVEs, 0 left out. 8 of the scored ones have no fixed version.
 | not read yet | 0 | 0 |
 <!-- cve-results:end -->
 
+### CVEs that nobody has worked on
+
+The misses in the two sets above were read, and they decided what was built next, so their numbers no longer
+say how the rules do on unseen code. `fresh-java` and `fresh-python` are for that. **Whoever writes rules
+must not open [`cve-fresh.json`](cve-fresh.json), the code behind it or a list of what is missed in it.** Once somebody has,
+the set is spent, and a new one is needed (another seed, later advisories).
+
+The selection was fixed, and committed, before any of it was scanned. `scripts/bench.sh fresh` applies it:
+
+1. All advisories of [OSV](https://osv.dev)'s Maven and PyPI dumps (CC BY 4.0) that aren't withdrawn and name exactly
+   one CVE; the advisories of one CVE are read as one.
+2. First published from 2024-01-01 to 2026-12-30.
+3. A CWE that the tool scores: 22, 77, 78, 79, 89, 94, 502, 611, 918 or 1336. With several, the first one
+   listed is the CVE's.
+4. Exactly one commit on github.com among the references, by its full id. With several it isn't clear which one is
+   the fix, or which branch it is for.
+5. Not a CVE of `cve-java` or `cve-python`, and not a repository of theirs or in
+   [`cve-fresh-exclude.json`](cve-fresh-exclude.json): the projects that rules were written against, and those read
+   afterwards. Repositories compare by name without the owner, so that a fork or a moved one is excluded too.
+6. The rest is put in the order of SHA-256("warden-fresh-1 " + CVE id), and taken from the top until there
+   are 60 per language. A CVE is passed over when
+   - its repository, by name, is already in the set (Java is picked first);
+   - the commit can't be fetched in three tries;
+   - the commit is a merge, or has no parent;
+   - it changes no source file of the language outside tests, vendored and generated code (the
+     `code_context` that Warden gives an issue), or more than 10;
+   - no function that the parent has is changed.
+
+The labels are mechanical too: the vulnerable version is the commit's parent, the fixed version the commit, and
+the labels are the functions of the parent whose lines differ from, or are missing in, the fix. Lines
+are compared without indentation, and blank lines and lines with only a comment don't count. A line belongs to the innermost function
+around it; imports, fields, decorators and annotations above a method belong to none. No one looks at a CVE
+to put it in or leave it out, and a CVE isn't replaced because of what a scan says.
+
 ## Findings in mature projects
 
 `scripts/bench.sh realworld` scans whole open-source projects, at the commits named in
