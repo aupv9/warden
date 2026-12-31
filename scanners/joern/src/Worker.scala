@@ -46,14 +46,18 @@ object Result {
 /** The files that took too long: the main process starts again without them. */
 object Slow {
   val Exit = 42 // the JVM uses 1, 3 and 134
+  val Graph = 43 // no graph of all the files in good time; there may be one of fewer
   def path(result: Path): Path = result.resolveSibling(s"${result.getFileName}.slow")
   def read(result: Path): List[String] = ujson.read(Files.readString(path(result))).arr.map(_.str).toList
 
-  /** Ends this process when a file takes longer than `limit`: one file can be written so that it takes hours. */
-  def watch(limit: Long, result: Path): Unit = {
+  /** Ends this process when a file takes longer than `limit`: one file can be written so that it takes hours. And when
+    * there is no result, that is no graph, at the time `graph`.
+    */
+  def watch(limit: Long, graph: Long, result: Path): Unit = {
     val t = new Thread(() =>
       while (true) {
         Thread.sleep(500)
+        if (System.nanoTime > graph && !Files.exists(result)) Runtime.getRuntime.halt(Graph)
         val slow = Watch.longerThan(limit)
         if (slow.nonEmpty) { Files.writeString(path(result), ujson.write(slow)); Runtime.getRuntime.halt(Exit) }
       }, "watch")
@@ -67,6 +71,8 @@ object Slow {
   * After every rule RESULT is written anew.
   */
 object Worker {
+  private val MaxFindings = 1000 // of one rule
+
   def main(args: Array[String]): Unit = {
     val Array(language, rules, src, files, result, budget) = args
     val deadline = System.nanoTime + budget.toLong * 1_000_000
@@ -77,7 +83,7 @@ object Worker {
     System.setErr(nowhere)
     var failure: Throwable = null
     // A file may take a tenth of the language's time.
-    Slow.watch(math.max(java.lang.Long.getLong("warden.slowest", 20_000L), budget.toLong / 10) * 1_000_000, Path.of(result))
+    Slow.watch(math.max(java.lang.Long.getLong("warden.slowest", 20_000L), budget.toLong / 10) * 1_000_000, System.nanoTime + budget.toLong * 600_000, Path.of(result))
     val run: Runnable = () =>
       try work(language, Path.of(rules), Path.of(src), Path.of(files), Path.of(result), deadline, s => log.println(s))
       catch { case e: Throwable => failure = e }
@@ -86,16 +92,12 @@ object Worker {
     t.start()
     t.join()
     if (failure != null) {
-      log.println(s"$language: ${where(failure)}")
+      log.println(s"$language: ${Log.where(failure)}")
       Runtime.getRuntime.halt(1)
     }
     // Not exit: Joern leaves threads and hooks behind that may wait.
     Runtime.getRuntime.halt(0)
   }
-
-  /** What failed, without the message: that may quote the upload. */
-  private def where(e: Throwable) =
-    e.getClass.getName + e.getStackTrace.take(4).map(f => s" ${f.getClassName}:${f.getLineNumber}").mkString(" at", "", "")
 
   private def work(language: String, rules: Path, src: Path, files: Path, result: Path, deadline: Long, log: String => Unit): Unit = {
     val start = System.nanoTime
@@ -103,7 +105,7 @@ object Worker {
     val frontend = Frontends.all.find(_.language == language).get
     val spec = Spec.parse(Files.readString(rules.resolve(s"$language.json")), language)
     val names = ujson.read(Files.readString(files)).arr.map(_.str).toList
-    val graph = frontend.graph(src, names, spec)
+    val graph = frontend.graph(src, names, spec, log)
     log(s"$language: graph of ${names.size} files (${graph.lost.size} not whole) after $seconds")
     val texts = new SourceText(src, language)
     val engine = new Engine(graph.cpg, spec, texts)
@@ -117,16 +119,18 @@ object Worker {
         try engine.run(rule, math.min(until, deadline))
         catch {
           case e: OutOfMemoryError => throw e
-          case e: Throwable => log(s"$language: ${rule.id}: ${where(e)}"); Outcome(Nil, false)
+          case e: Throwable => log(s"$language: ${rule.id}: ${Log.where(e)}"); Outcome(Nil, false)
         }
-      val flows = o.findings.map { f =>
+      // More than anyone reads, and the main process has to hold them all.
+      val many = o.findings.size > MaxFindings
+      val flows = o.findings.take(MaxFindings).map { f =>
         val s = f.steps.last
         val end = if (f.call.isEmpty || s.column == 0) None else texts.endOfCall(s.file, s.line, s.column, f.call)
-        Result.Flow(rule.id, f.steps, end.map(_._1).getOrElse(0), end.map(_._2).getOrElse(0))
+        Result.Flow(rule.id, Sarif.shorten(f.steps), end.map(_._1).getOrElse(0), end.map(_._2).getOrElse(0))
       }
-      log(f"$language: ${rule.id}: ${flows.size} findings${if (o.complete) "" else ", INCOMPLETE"}, ${(System.nanoTime - now) / 1e9}%.1f s")
-      state = state.copy(findings = state.findings ++ flows, complete = if (o.complete) state.complete :+ rule.id else state.complete,
-        cut = if (o.complete) state.cut else state.cut :+ rule.id)
+      log(f"$language: ${rule.id}: ${flows.size} findings${if (o.complete && !many) "" else ", INCOMPLETE"}, ${(System.nanoTime - now) / 1e9}%.1f s")
+      state = state.copy(findings = state.findings ++ flows, complete = if (o.complete && !many) state.complete :+ rule.id else state.complete,
+        cut = if (o.complete && !many) state.cut else state.cut :+ rule.id)
       Result.write(state, result)
     }
     log(s"$language: done after $seconds")

@@ -12,6 +12,12 @@ import java.util.concurrent.atomic.AtomicInteger
   * But the log is also the only place where Joern says that it left something out, so those warnings are kept as
   * facts (found through META-INF/services by SLF4J).
   */
+object Log {
+  /** What failed, without the message: that may quote the upload. */
+  def where(e: Throwable): String =
+    e.getClass.getName + e.getStackTrace.take(4).map(f => s" ${f.getClassName}:${f.getLineNumber}").mkString(" at", "", "")
+}
+
 object Dropped {
 
   /** Full names of the methods whose data flow Joern didn't compute (too many definitions). */
@@ -21,7 +27,7 @@ object Dropped {
   val searches = new AtomicInteger
 
   private[flow] def note(logger: String, message: String, args: Array[Object]): Unit =
-    if (logger.endsWith(".ReachingDefPass") && message != null && message.contains("more than"))
+    if (message != null && message.contains("has more than {} definitions")) // ReachingDefPass, by any subclass's name
       methods.add(if (args != null && args.nonEmpty) String.valueOf(args(0)) else "")
     else if (logger.endsWith(".TaskCreator") && message != null && message.startsWith("Too many"))
       searches.incrementAndGet()

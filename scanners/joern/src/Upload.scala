@@ -46,7 +46,7 @@ object Upload {
       def postVisitDirectory(d: Path, e: IOException) = { if (e != null) whole = false; FileVisitResult.CONTINUE }
     })
     val listings = found.map { (language, files) =>
-      val checked = files.toList.sortBy(_._1).map {
+      val checked = files.toList.sortBy(f => (foreign(f._1), f._1)).map {
         case (name, size, None) => (name, size, unreadable(root.resolve(name), language))
         case x => x
       }
@@ -54,6 +54,22 @@ object Upload {
         checked.collect { case (n, _, Some(why)) => n -> why }.toMap)
     }
     (listings, whole)
+  }
+
+  // Files are in this order everywhere, so that what doesn't fit is other people's code first, then tests.
+  private val vendored = Set("site-packages", "dist-packages", "node_modules", "vendor", "vendored", "_vendor", "_vendored", "third_party",
+    "third-party", "thirdparty", "3rdparty", "external", "extern", "venv", ".venv", "env", ".tox", "virtualenv")
+  private val tests = Set("test", "tests", "testing", "androidTest", "testFixtures")
+  private def foreign(name: String): Int = {
+    val dirs = name.split('/').dropRight(1)
+    if (dirs.exists(vendored)) 2 else if (dirs.exists(tests)) 1 else 0
+  }
+
+  /** The first files, of half the size of all. */
+  def half(root: Path, files: List[String]): List[String] = if (files.isEmpty) Nil else {
+    val sizes = files.map(f => try Files.size(root.resolve(f)) catch { case _: IOException => 0L })
+    val sums = sizes.scanLeft(0L)(_ + _).tail
+    files.zip(sums).takeWhile(_._2 <= sums.last / 2).map(_._1)
   }
 
   private def endsWith(p: Path, extension: String) = p.getFileName.toString.endsWith(extension)

@@ -1,6 +1,10 @@
 # The jars of the flow engine, from Maven Central (https://repo1.maven.org/maven2/<path>): <sha256>  <path>, and
 # "build" for those that only compile it and aren't in the image. Checked at every build. These are not all of
 # Joern's dependencies: the other languages' frontends, its shell and what starts build tools are left out.
+#
+# Licenses, as their POMs state them: Apache License 2.0, except MIT (scopt, geny, ujson, upickle-core, slf4j-api),
+# BSD (zstd-jni, protobuf-java, asm); javaparser (LGPL or Apache) and javassist (MPL, LGPL or Apache) are used under
+# the Apache License.
 d3852d78461c02602eb9bfc15e9fc21ad7c765e6013a1b6d5809a5d0e7db5309  com/github/javaparser/javaparser-core/3.28.0/javaparser-core-3.28.0.jar
 f7bd9d75c66977d8888851f75dc031397274e73f96e5352472edd4cd3a56a790  com/github/javaparser/javaparser-symbol-solver-core/3.28.0/javaparser-symbol-solver-core-3.28.0.jar
 e45c18832293934924e4f2f1dd97ee2083a74def46caeeea1346cf817a37cea4  com/github/luben/zstd-jni/1.5.7-11/zstd-jni-1.5.7-11.jar

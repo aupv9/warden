@@ -25,13 +25,17 @@ class LibrarySemantics(cpg: Cpg, tables: List[List[Flow]]) extends Semantics {
   // Not for a method with a body in the upload: its real flows are followed.
   private def opaque(m: Method) = m.isExternal || m.start.isStub.nonEmpty
 
+  // An interface's method: Joern's linker found an implementation in the upload, and its real flows are followed.
+  private def implemented(m: Method) = !m.isExternal && m._callIn.collect { case c: Call => c }
+    .exists(_._callOut.exists { case o: Method => o.id != m.id && o.name == m.name && !opaque(o); case _ => false })
+
   def forMethod(m: Method): Option[FlowSemantic] = known.computeIfAbsent(m.id, _ =>
     if (!opaque(m)) joern.forMethod(m)
     else {
       val all = tables.map(t => t.find(f => f.method.forall(_.matches(m.fullName)) && f.name.forall(_.matches(m.name))) match {
         case Some(f) => Some(mappings(m, f.flows))
         case None => joern.forMethod(m).map(_.mappings)
-          .orElse(Option.when(!m.name.startsWith("<operator"))(mappings(m, LibrarySemantics.guess)))
+          .orElse(Option.when(!implemented(m))(mappings(m, if (m.name.startsWith("<operator")) LibrarySemantics.operator else LibrarySemantics.guess)))
       })
       Option.when(all.exists(_.isDefined))(FlowSemantic(m.fullName, all.flatten.flatten.distinct))
     })
@@ -53,4 +57,7 @@ class LibrarySemantics(cpg: Cpg, tables: List[List[Flow]]) extends Semantics {
 
 object LibrarySemantics {
   private val guess = List((Flow.Any, -1), (Flow.Any, 0))
+
+  /** Operators that Joern's table lacks (==, <, Python's `in`): without this, `x == o.y` puts x into o. */
+  private val operator = List((Flow.Any, -1))
 }

@@ -25,8 +25,15 @@ object Sarif {
     "artifactLocation" -> Obj("uri" -> s.file), "region" -> region(s, endLine, endColumn)))
 
   /** At most [[MaxSteps]], both ends kept. */
-  private def shorten(steps: List[Step]) =
+  def shorten(steps: List[Step]) =
     if (steps.sizeIs <= MaxSteps) steps else steps.take(MaxSteps / 2) ++ steps.takeRight(MaxSteps - MaxSteps / 2)
+
+  /** Whether everything of a language was analyzed, except files that are named as too large or not valid code: the
+    * upload's fault, not the engine's.
+    */
+  def complete(p: Main.Part, whole: Boolean): Boolean =
+    whole && p.ran && p.result.graph && p.spec.rules.forall(r => p.result.complete.contains(r.id)) &&
+      !(p.listing.lost.valuesIterator ++ p.result.lost.valuesIterator).exists(w => w == Lost.Tool || w == Lost.Time)
 
   def render(parts: List[Main.Part], whole: Boolean): String = {
     val version = Option(classOf[io.joern.x2cpg.X2CpgFrontend].getPackage.getImplementationVersion).getOrElse("unknown")
@@ -54,7 +61,7 @@ object Sarif {
       "level" -> r.level,
       "message" -> Obj("text" -> r.message),
       "locations" -> Arr(place(f.steps.last, f.endLine, f.endColumn)),
-      "codeFlows" -> Arr(Obj("threadFlows" -> Arr(Obj("locations" -> Arr.from(shorten(f.steps).map(s => Obj("location" -> place(s)))))))))
+      "codeFlows" -> Arr(Obj("threadFlows" -> Arr(Obj("locations" -> Arr.from(f.steps.map(s => Obj("location" -> place(s)))))))))
 
     val lost = parts.flatMap(p => p.listing.lost ++ p.result.lost)
     def listed(why: String) = Arr.from(lost.collect { case (f, w) if w == why => f }.sorted)
@@ -62,7 +69,7 @@ object Sarif {
       // A file with a syntax error is in the graph, but not all of it.
       val out = p.listing.lost.size + p.result.lost.count(_._2 != Lost.Parse)
       Obj("name" -> p.spec.language, "files" -> p.listing.present, "analyzed" -> (if (p.result.graph) p.listing.present - out else 0),
-        "complete" -> (whole && p.result.graph && p.spec.rules.forall(finished(p, _))))
+        "complete" -> complete(p, whole))
     }
     val warden = Obj(
       "languages" -> Arr.from(languages),

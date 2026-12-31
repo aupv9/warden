@@ -26,6 +26,7 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
   private lazy val byName: Map[String, Vector[Call]] = calls.groupBy(_.name)
   private lazy val typeDecls: Map[String, TypeDecl] = cpg.typeDecl.map(t => t.fullName -> t).toMap
   private val checks = new Checks(cpg, spec.language, spec.exits)
+  private lazy val stored = if (python) PythonFields(cpg) else Map.empty[Long, List[CfgNode]]
   private val filled = mutable.HashMap[String, Pat]()
 
   // The conditions, one matcher at a time
@@ -166,6 +167,7 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
     val clean = mutable.HashSet[Long]()
     clean ++= spec.sanitizers.flatMap(matching).map(_.id)
     clean ++= noResult(spec.flows).map(_.id)
+    if (python) clean ++= PythonCounters(cpg)
     for (t <- spec.safeTypes) {
       clean ++= cpg.parameter.filter(n => t.matches(n.typeFullName)).id
       // Python's variables have no type, and Joern guesses: one `x = 0` makes an int of every x in the function.
@@ -200,7 +202,7 @@ class Engine(cpg: Cpg, spec: Spec, texts: SourceText) {
           val here = checks.clean(guardsOf(guards))
           // A source that is clean for this rule doesn't start a flow.
           val clean = (id: Long) => commonClean(id) || own(id) || here(id)
-          new Search(semantics, clean, deadline).run(targets.map(_._1).sortBy(_.id), from) ->
+          new Search(semantics, clean, deadline, stored).run(targets.map(_._1).sortBy(_.id), from) ->
             targets.collect { case (n, Some(c)) => n.id -> c }.toMap
         }
       }

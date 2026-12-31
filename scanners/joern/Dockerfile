@@ -27,6 +27,7 @@ RUN set -eu; cp="/opt/warden/classes$(cat /build/classpath)"; \
     { cat /build/flow.args; echo "-cp $cp"; echo warden.flow.Main; } > /opt/warden/flow.args; \
     chmod -R a=rX /opt/warden
 COPY rules/flow/*.json /opt/warden/rules/
+COPY LICENSE scanners/joern/LICENSE.joern /opt/warden/
 
 # glibc and nothing else: no shell, no package manager.
 FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
