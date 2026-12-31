@@ -29,7 +29,12 @@ import (
 
 const EnvPrefix = "WARDEN_"
 
-var Scanners = []string{"gitleaks", "opengrep", "trivy", "checkov"}
+var Scanners = []string{"gitleaks", "opengrep", "trivy", "checkov", "joern"}
+
+// OptionalScanners may have no image, in prod too: an empty one says the same as
+// none. A scan that asks for such a scanner then has a failed run of it, so the
+// scan is partial and its gate incomplete, never silently clean.
+var OptionalScanners = []string{"joern"}
 
 // digestPinned: a registry reference pinned by digest (a tag may precede the digest,
 // as in scanners/images.lock.json; the digest decides), or a local image ID (content
@@ -425,6 +430,9 @@ func validateImages(images map[string]string) error {
 	for tool, ref := range images {
 		if !slices.Contains(Scanners, tool) {
 			return fmt.Errorf("unknown scanner %q", tool)
+		}
+		if ref == "" && slices.Contains(OptionalScanners, tool) {
+			continue // a compose file passes ${…:-}
 		}
 		if !digestPinned.MatchString(ref) {
 			return fmt.Errorf("scanner image for %s must be pinned by @sha256 digest", tool)

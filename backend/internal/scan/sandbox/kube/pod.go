@@ -204,7 +204,8 @@ func podShell(cfg Config, name string, labels map[string]string, deadline time.D
 //     the scanner never sees partial input.
 //   - scanner runs ToolSpec's command, as `docker run --entrypoint` would,
 //     with src, secrets and rules read-only, /out writable, /tmp and the
-//     mirror (scan.kube.mirror_pvc, subPath <tool>, read-only) at /data.
+//     mirror (scan.kube.mirror_pvc, subPath <tool>, read-only) at /data,
+//     unless the tool needs none of it (NoData).
 //   - io-out (warden-sandbox-io hold) has /out read-only and never exits on
 //     its own: it is a regular container, not a native sidecar, because the
 //     kubelet stops sidecars as soon as the last regular container exits,
@@ -261,10 +262,12 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 		{Name: "tmp", VolumeSource: emptyDir(tmp, true)},
 		{Name: "ctl", VolumeSource: emptyDir(ctlSize, true)},
 	}
-	if cfg.MirrorPVC != "" {
+	switch {
+	case spec.NoData:
+	case cfg.MirrorPVC != "":
 		vols = append(vols, corev1.Volume{Name: "data", VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: cfg.MirrorPVC, ReadOnly: true}}})
-	} else {
+	default:
 		// Development without a mirror: an empty /data, so the tools that
 		// need their data fail visibly (config refuses this in prod).
 		vols = append(vols, corev1.Volume{Name: "data", VolumeSource: emptyDir(1<<20, false)})
@@ -277,10 +280,13 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 		{Name: "src", MountPath: "/src", ReadOnly: true},
 		{Name: "out", MountPath: "/out"},
 		{Name: "tmp", MountPath: "/tmp"},
-		{Name: "data", MountPath: "/data", ReadOnly: true},
 	}
-	if cfg.MirrorPVC != "" {
-		scanMounts[3].SubPath = spec.Name
+	if !spec.NoData {
+		data := corev1.VolumeMount{Name: "data", MountPath: "/data", ReadOnly: true}
+		if cfg.MirrorPVC != "" {
+			data.SubPath = spec.Name
+		}
+		scanMounts = append(scanMounts, data)
 	}
 	if spec.NeedsHMACKey {
 		vols = append(vols, corev1.Volume{Name: "secrets", VolumeSource: emptyDir(secretsSize, true)})

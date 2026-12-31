@@ -142,6 +142,11 @@ func NewEnv(cfg *config.Config, pool *pgxpool.Pool, store Store, log *slog.Logge
 		}
 		log.Warn("no scanner image configured; these tools will fail", "tools", missing)
 	}
+	for _, t := range config.OptionalScanners {
+		if s.Images[t] == "" {
+			log.Info("no image for an optional scanner; scans that ask for it will be partial", "tool", t)
+		}
+	}
 	var sb Sandbox = DockerSandbox{}
 	var kb *kube.Backend
 	if s.SandboxBackend == "kubernetes" {

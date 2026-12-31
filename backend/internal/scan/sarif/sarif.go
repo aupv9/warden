@@ -62,7 +62,8 @@ func IsOrgRule(tool, ruleID string) bool {
 
 // normalizeRuleID maps the id a tool reports onto Warden's: Opengrep's
 // directory prefixes go ("data.rules." for Warden's rules, "rules." for the
-// org's), except that a Warden rule never enters the org namespace.
+// org's), except that no rule enters another's namespace that way: the org's, or
+// Joern's.
 func normalizeRuleID(tool, id string) string {
 	if tool != "opengrep" {
 		return id
@@ -71,7 +72,7 @@ func normalizeRuleID(tool, id string) string {
 	case strings.HasPrefix(id, opengrepRulePref):
 		// An id that is only the prefix keeps it: an empty rule id would make
 		// a finding with neither id nor title (found by FuzzParse).
-		if s := strings.TrimPrefix(id, opengrepRulePref); s != "" && !strings.HasPrefix(s, OrgRulePrefix) {
+		if s := strings.TrimPrefix(id, opengrepRulePref); s != "" && !strings.HasPrefix(s, OrgRulePrefix) && !strings.HasPrefix(s, FlowRulePrefix) {
 			return s
 		}
 	case strings.HasPrefix(id, opengrepOrgPref+OrgRulePrefix):
@@ -142,12 +143,12 @@ type Finding struct {
 	// category never share an issue. Set by internal/scan/importer only.
 	ImportTarget string `json:"-"`
 	// Confidence is the rule's: high, medium, low, or "" when it states none.
-	// Opengrep only. An org rule's is what its author wrote in the metadata:
+	// Opengrep and Joern only. An org rule's is what its author wrote in the metadata:
 	// it can be filtered on, but never changes the severity the org gave the
 	// rule (OrgRules).
 	Confidence string `json:"confidence,omitempty"`
 	// DataFlow is a taint finding's path from source to sink, at most
-	// MaxFlowSteps (Opengrep with --dataflow-traces). Locations only, never
+	// MaxFlowSteps (Opengrep with --dataflow-traces, Joern). Locations only, never
 	// code, so an org rule's findings have it too.
 	DataFlow []FlowStep `json:"data_flow,omitempty"`
 	// Dependency is direct or indirect ("" when unknown), DependencyPath the
@@ -162,7 +163,8 @@ type Finding struct {
 	// tell what it means for the finding (Trivy); results fills it in.
 	CodeContext string `json:"code_context,omitempty"`
 	// Place is what the rule matched, to the column; nil unless the result says
-	// so exactly (Opengrep does). internal/scan/flaw compares places.
+	// so exactly (Opengrep does). Joern doesn't know every column: then it is the
+	// whole lines, EndCol wholeLine. internal/scan/flaw compares places.
 	Place *Place `json:"-"`
 	// AlsoRules are the other rules whose findings of the same flaw were merged
 	// into this one (flaw.Merge).
@@ -179,6 +181,12 @@ type Finding struct {
 type Place struct {
 	Line, Col, EndLine, EndCol int
 }
+
+// wholeLine is the end column of a place whose columns aren't known.
+const wholeLine = math.MaxInt32
+
+// WholeLines: the place's columns aren't known.
+func (p Place) WholeLines() bool { return p.EndCol == wholeLine }
 
 // FlowStep is one step of a finding's data flow. Kind is source, step or sink.
 type FlowStep struct {
@@ -573,7 +581,9 @@ type match struct {
 // Opengrep reports a sink once per source that reaches it, with everything but
 // the data flow the same: that is one flaw with one fix, so one issue (the
 // first flow is kept). Two matches on one line differ in their columns.
-func matchOf(result map[string]any) (match, bool) {
+//
+// lines: a region without columns (Joern's) is whole lines.
+func matchOf(result map[string]any, lines bool) (match, bool) {
 	loc := at(first(result["locations"]), "physicalLocation")
 	rule, ok1 := result["ruleId"].(string)
 	uri, ok2 := at(loc, "artifactLocation", "uri").(string)
@@ -581,6 +591,14 @@ func matchOf(result map[string]any) (match, bool) {
 		return match{}, false
 	}
 	m := match{rule: rule, uri: uri}
+	if region := obj(at(loc, "region")); lines && region["startColumn"] == nil && region["endColumn"] == nil {
+		start, end := nonNegInt(region["startLine"]), nonNegInt(region["endLine"])
+		if start == nil || end == nil {
+			return match{}, false
+		}
+		m.Place = Place{Line: *start, Col: 1, EndLine: *end, EndCol: wholeLine}
+		return m, true
+	}
 	for key, to := range map[string]*int{"startLine": &m.Line, "startColumn": &m.Col, "endLine": &m.EndLine, "endColumn": &m.EndCol} {
 		n := nonNegInt(at(loc, "region", key))
 		if n == nil {
@@ -599,6 +617,11 @@ func first(v any) any {
 }
 
 func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
+	if tool == ToolJoern {
+		if err := flowResults(doc, opts.SourceRoot); err != nil {
+			return nil, err
+		}
+	}
 	var findings []Finding
 	seen := map[match]bool{}
 	contexts := contextReader{root: opts.SourceRoot, image: opts.ImageTarget != "", content: map[string]bool{}}
@@ -627,8 +650,8 @@ func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 				continue
 			}
 			var place *Place
-			if tool == "opengrep" {
-				if k, ok := matchOf(result); ok {
+			if tool == "opengrep" || tool == ToolJoern {
+				if k, ok := matchOf(result, tool == ToolJoern); ok {
 					if seen[k] {
 						continue
 					}
@@ -870,7 +893,7 @@ func parseResult(result map[string]any, rules map[string]map[string]any, tool st
 			}
 		}
 		f.ContentKey = fingerprint.CodeContentKey(fingerprint.SplitLines(flagged))
-		if tool == "opengrep" {
+		if tool == "opengrep" || tool == ToolJoern {
 			level := result["level"]
 			if s, _ := level.(string); s == "" {
 				level = at(rule, "defaultConfiguration", "level")

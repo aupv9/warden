@@ -66,7 +66,7 @@ func Handler() http.Handler {
 var (
 	scanStatuses = []string{"completed", "partial", "failed", "cancelled"}
 	scanKinds    = []string{"source", "image", "history", "import"}
-	tools        = []string{"gitleaks", "opengrep", "trivy", "checkov"}
+	tools        = []string{"gitleaks", "opengrep", "trivy", "checkov", "joern"}
 	toolStatuses = []string{"succeeded", "failed", "timeout", "skipped"}
 	// Delivery outcomes: delivered, a failure that will be retried, and a
 	// final failure (including deliveries not sent: webhook off, key missing).
