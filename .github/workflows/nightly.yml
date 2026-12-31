@@ -9,9 +9,9 @@
 # - upgrade: scripts/upgrade-test.sh from the last baseline release to the
 #   image built from this commit (Compose, app.env=prod).
 # - bench-real: scripts/bench.sh cve and realworld (benchmarks/README.md): real
-#   CVEs and the read findings of mature projects, against thresholds.json. The
-#   sources come from about 140 repositories on GitHub, as data: nothing in them
-#   is built or run.
+#   CVEs and the read findings of mature projects, against thresholds.json, one
+#   job each. The sources come from about 260 repositories on GitHub, as data:
+#   nothing in them is built or run.
 # - report: on the default branch, a failure opens a GitHub issue "Nightly
 #   fuzz: <target>" (or "Nightly upgrade test", "Nightly detection on real
 #   code"), or comments on the open one.
@@ -119,9 +119,21 @@ jobs:
       - name: Upgrade test (baseline release → this image, Compose, app.env=prod)
         run: ./scripts/upgrade-test.sh warden/api:nightly
 
+  # The projects of realworld aren't split over jobs: a part of them has other
+  # rates than the whole, so it can't be compared with the thresholds, and
+  # -update needs them all. One at a time they take about 2.5 hours. A scan has
+  # two CPUs and at most 4 GB, so two at a time fit this runner (4 CPUs, 16 GB)
+  # and take about half of that; no scan takes longer than Opengrep's 22 minutes.
   bench-real:
+    name: bench-real ${{ matrix.mode }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: cve, timeout: 60, args: "" }
+          - { mode: realworld, timeout: 180, args: "-parallel 2" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -129,23 +141,28 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Real CVEs
-        run: ./scripts/bench.sh cve
-      # One gate doesn't hide the other. The labels files may not be there yet.
-      - name: Read findings in mature projects
-        if: ${{ !cancelled() && hashFiles('benchmarks/realworld/labels-*.json') != '' }}
-        run: ./scripts/bench.sh realworld
+      # The labels files of realworld may not be there yet.
+      - name: scripts/bench.sh ${{ matrix.mode }}
+        if: ${{ matrix.mode != 'realworld' || hashFiles('benchmarks/realworld/labels-*.json') != '' }}
+        env:
+          MODE: ${{ matrix.mode }}
+          ARGS: ${{ matrix.args }}
+        run: |
+          # shellcheck disable=SC2086 # several arguments
+          ./scripts/bench.sh "$MODE" $ARGS
       - name: Results in the job summary
         if: always()
-        run: cat reports/bench/cve.md reports/bench/realworld.md >> "$GITHUB_STEP_SUMMARY" || true
+        env:
+          MODE: ${{ matrix.mode }}
+        run: cat "reports/bench/$MODE.md" >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: bench-real-results
+          name: bench-real-${{ matrix.mode }}
           path: |
-            reports/bench/cve.*
-            reports/bench/realworld.json
-            reports/bench/realworld.md
+            reports/bench/${{ matrix.mode }}.json
+            reports/bench/${{ matrix.mode }}.md
+          if-no-files-found: ignore
           retention-days: 30
 
   report:
@@ -212,6 +229,6 @@ jobs:
             file "Nightly upgrade test" "scripts/upgrade-test.sh failed on $sha: ${url:-$RUN_URL}"
           fi
           if [ "$BENCH_RESULT" = failure ]; then
-            url="$(awk -F'\t' '$1 == "bench-real" { print $2; exit }' failed.tsv)"
-            file "Nightly detection on real code" "scripts/bench.sh cve or realworld failed on $sha (a threshold missed, or the run itself): ${url:-$RUN_URL}"
+            urls="$(awk -F'\t' '$1 ~ /^bench-real / { printf "%s%s", sep, $2; sep = " and " }' failed.tsv)"
+            file "Nightly detection on real code" "scripts/bench.sh cve or realworld failed on $sha (a threshold missed, or the run itself): ${urls:-$RUN_URL}"
           fi

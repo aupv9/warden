@@ -316,7 +316,7 @@ class A {
 	// What a label says, the scoring finds: a finding in the function counts.
 	c := &cve{Class: "pathtraver"}
 	for _, l := range changedFunctions("A.java", []byte(java), []byte(edit(java, "go();", "stop();"))) {
-		c.Labels = append(c.Labels, label{l.File, l.Class, l.Func})
+		c.Labels = append(c.Labels, label(l))
 	}
 	if v := c.judge([]sarif.Finding{finding("r", "v/A.java", 14, severity.High, "CWE-22")}, map[string]scopes{"v/A.java": spansOf("A.java", []byte(java))}, "v/"); !v.Found {
 		t.Error("a finding in the labelled function isn't counted")
@@ -405,7 +405,7 @@ func FuzzChangedFunctions(f *testing.F) {
 			if err := l.check(filepath.Ext(file)); err != nil {
 				t.Fatal(err)
 			}
-			if c := (&cve{Labels: []label{{l.File, l.Class, l.Func}}}); c.present(map[string]scopes{file: spans}, "") != 1 {
+			if c := (&cve{Labels: []label{label(l)}}); c.present(map[string]scopes{file: spans}, "") != 1 {
 				t.Fatalf("the vulnerable version has no %+v", l)
 			}
 		}

@@ -124,7 +124,7 @@ func (f freshCVE) cve(ext string) (*cve, error) {
 		if err := l.check(ext); err != nil {
 			return nil, fmt.Errorf("%s: %w", f.CVE, err)
 		}
-		if err := c.addLabel(label{l.File, l.Class, l.Func}); err != nil {
+		if err := c.addLabel(label(l)); err != nil {
 			return nil, err
 		}
 	}
@@ -415,7 +415,7 @@ func changedFunctions(file string, before, after []byte) []freshLabel {
 		if now, ok := is[l]; ok && slices.Equal(was[l], now) {
 			continue
 		}
-		f := freshLabel{File: l.File, Class: l.Class, Func: l.Func}
+		f := freshLabel(l)
 		if f.check(filepath.Ext(file)) == nil && len(out) < maxLabels {
 			out = append(out, f)
 		}
