@@ -139,7 +139,11 @@ func (b *builder) upstream(dir string) error {
 						bad[i] = r.doubt()
 					}
 				}
-				if err := cmp.Or(bad[i], b.add(file, id, upstreamScore(id, r), r)); err != nil {
+				err := bad[i]
+				if err == nil {
+					err = b.add(file, id, upstreamScore(id, r), r)
+				}
+				if err != nil {
 					why := unusableRule
 					if errors.Is(err, errTaken) {
 						why = repeatedRule
