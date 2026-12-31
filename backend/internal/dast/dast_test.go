@@ -63,6 +63,29 @@ func TestScope(t *testing.T) {
 	}
 }
 
+// Refused only when no value of the placeholders could be in scope.
+func TestScopeTemplate(t *testing.T) {
+	s := Scope{Include: []string{"/api/v1", "/health"}, Exclude: []string{"/api/v1/admin"}}
+	for p, want := range map[string]bool{
+		"/api/v1": true, "/api/v1/x": true, "/health": true, "/api/v1/{id}": true, "/api/{v}/x": true, "/{a}/{b}/x": true, "/{x}": true, "/api/v1/a-{n}.json": true,
+		"/api/v1/{id}/admin": true, "/api/{v}": true,
+		"/": false, "/api": false, "/api/v2/x": false, "/api/v2/{id}": false, "/login/{x}": false, "/healthy/{x}": false,
+		"/api/v1/admin": false, "/api/v1/Admin/{id}": false, "/api/v1/admin/x/{id}": false,
+	} {
+		if got := s.Template(p); got != want {
+			t.Errorf("%s: %v", p, got)
+		}
+		for _, v := range []string{"v1", "health", "7", "api"} {
+			if real := strings.NewReplacer("{id}", v, "{v}", v, "{a}", v, "{b}", v, "{x}", v, "{n}", v).Replace(p); s.Path(real) && !s.Template(p) {
+				t.Errorf("%s refused, though %s is in scope", p, real)
+			}
+		}
+	}
+	if (Scope{Include: []string{"/"}, Exclude: []string{"/"}}).Template("/{x}") || !(Scope{Include: []string{"/"}}).Template("/{x}") {
+		t.Error("the root")
+	}
+}
+
 func TestAddressPolicy(t *testing.T) {
 	priv, err := ParseAllowPrivate([]string{"10.20.0.0/16", "fd12::/32"})
 	if err != nil {
@@ -161,6 +184,15 @@ func TestProofAndGate(t *testing.T) {
 		"inconclusive": {Scenarios: []ScenarioOutcome{{Result: Inconclusive}}}} {
 		if got := s.GateProblem(); got != want {
 			t.Errorf("%q, want %q", got, want)
+		}
+		if got := GateProblem("completed", &s); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+		if got := GateProblem("partial", &s); got == "" || want != "" && got != want {
+			t.Errorf("partial: %q, want %q", got, want)
+		}
+		if GateProblem("failed", &s) != "" {
+			t.Error("a failed scan needs no reason")
 		}
 	}
 	if !Staging.Allows(Scenario) || Production.Allows(Scenario) || !Production.Allows(Full) || Environment("x").Allows(Passive) {

@@ -102,10 +102,19 @@ type DASTLastScan struct {
 	FinishedAt *Time        `json:"finished_at"`
 }
 
+// DASTActor is who a version's scans sign in as; the default is whom the
+// scanners act as.
+type DASTActor struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	IsDefault bool   `json:"is_default"`
+}
+
 type DASTTargetVersion struct {
 	Version   int          `json:"version"`
 	Config    dast.Config  `json:"config"`
 	APISpec   *DASTAPISpec `json:"api_spec"`
+	Actors    []DASTActor  `json:"actors"`
 	CreatedBy UserRef      `json:"created_by"`
 	CreatedAt Time         `json:"created_at"`
 }
@@ -182,7 +191,8 @@ type DASTTargetRepo interface {
 	CountDASTTargets(ctx context.Context, projectID uuid.UUID) (active, all int, err error)
 	// InsertDASTTarget returns an error wrapping ErrConflict when the project has the key.
 	InsertDASTTarget(ctx context.Context, t NewDASTTarget) error
-	// InsertDASTVersion appends a version; making it current is UpdateDASTTarget's.
+	// InsertDASTVersion appends a version with the actors the target has now;
+	// making it current is UpdateDASTTarget's.
 	InsertDASTVersion(ctx context.Context, v NewDASTVersion) error
 	// DASTTargets lists by key those archived, or those not.
 	DASTTargets(ctx context.Context, projectID uuid.UUID, archived bool, now time.Time) ([]DASTTarget, error)
@@ -415,6 +425,23 @@ func dastTargetRoom(ctx context.Context, r Repo, projectID uuid.UUID, adding boo
 	return nil
 }
 
+// bumpDASTVersion makes a version with the same config after a change of who
+// signs in: an approval must not cover an identity its approver didn't see. The
+// caller holds the target's lock.
+func (s *Service) bumpDASTVersion(ctx context.Context, r Repo, a *Actor, t DASTTarget) (int, error) {
+	config, ok := storable(normalConfig(t.Config), maxDASTConfig)
+	if !ok {
+		return 0, errors.New("stored target config doesn't encode")
+	}
+	t.Version++
+	now := s.now().UTC()
+	if err := r.InsertDASTVersion(ctx, NewDASTVersion{ID: ids.New(), OrgID: a.OrgID, TargetID: t.ID, CreatedBy: a.UserID,
+		Version: t.Version, Config: config, KeepSpec: true, At: now}); err != nil {
+		return 0, err
+	}
+	return t.Version, r.UpdateDASTTarget(ctx, t, now)
+}
+
 // UpdateDASTTarget renames or archives a target, or changes what scans of it
 // do. The latter makes a new version, which voids the approval, and names the
 // version it was made from so that two people can't overwrite each other.
@@ -560,7 +587,9 @@ func (s *Service) VerifyDASTTarget(ctx context.Context, a *Actor, projectID, id 
 	}
 	res := verify.Result{Error: verify.Unreachable}
 	if s.cfg.DAST.Verifier != nil {
-		res = s.cfg.DAST.Verifier.Check(ctx, origin, t.Verification.Token, t.Config.AllowInvalidTLS)
+		if res, err = s.cfg.DAST.Verifier.Check(ctx, origin, t.Verification.Token, t.Config.AllowInvalidTLS); err != nil {
+			return DASTTarget{}, fmt.Errorf("verify target %s: %w", id, err)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return DASTTarget{}, err // cut short: it says nothing about the host

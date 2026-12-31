@@ -19,11 +19,16 @@ import (
 
 func (r *Repo) ScenarioTarget(ctx context.Context, projectID, targetID uuid.UUID) (service.ScenarioTarget, error) {
 	t := service.ScenarioTarget{ID: targetID, ProjectID: projectID}
+	var config []byte
 	err := r.tx.QueryRow(ctx, `SELECT t.key, t.environment, t.archived_at IS NOT NULL,
-			ARRAY(SELECT c.actor FROM dast_credential c WHERE c.target_id = t.id ORDER BY c.actor)
-		FROM dast_target t WHERE t.id = $1 AND t.project_id = $2`, targetID, projectID).
-		Scan(&t.Key, &t.Environment, &t.Archived, &t.Actors)
-	return t, mapErr(err)
+			ARRAY(SELECT c.actor FROM dast_credential c WHERE c.target_id = t.id ORDER BY c.actor), v.config
+		FROM dast_target t JOIN dast_target_version v ON v.target_id = t.id AND v.version = t.current_version
+		WHERE t.id = $1 AND t.project_id = $2`, targetID, projectID).
+		Scan(&t.Key, &t.Environment, &t.Archived, &t.Actors, &config)
+	if err != nil {
+		return t, mapErr(err)
+	}
+	return t, json.Unmarshal(config, &t.Config)
 }
 
 func (r *Repo) ScenarioAPISpec(ctx context.Context, targetID uuid.UUID) (*apispec.API, error) {

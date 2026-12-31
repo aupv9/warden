@@ -23,6 +23,7 @@ type Event struct {
 	Issue     *EventIssue     `json:"issue"`
 	Exception *EventException `json:"exception"`
 	Actor     *EventActor     `json:"actor"`
+	Approval  *EventApproval  `json:"dast_approval"`
 }
 
 type EventOrg struct {
@@ -71,6 +72,16 @@ type EventException struct {
 	URL      string    `json:"url"`
 }
 
+// EventApproval is a dynamic scan target's approval.
+type EventApproval struct {
+	ID          uuid.UUID `json:"id"`
+	Target      string    `json:"target"`
+	Environment string    `json:"environment"`
+	Version     int       `json:"version"`
+	Decision    *string   `json:"decision"`
+	URL         string    `json:"url"`
+}
+
 type EventActor struct {
 	DisplayName string `json:"display_name"`
 }
@@ -97,6 +108,13 @@ func NewEvent(id uuid.UUID, typ string, f notify.Facts, base string) Event {
 		if e.Decision != "" {
 			d := e.Decision
 			ev.Exception.Decision = &d
+		}
+	}
+	if a := f.Approval; a != nil {
+		ev.Approval = &EventApproval{ID: a.ID, Target: a.Target, Environment: a.Environment, Version: a.Version, URL: base + notify.ApprovalsPath(f.OrgID)}
+		if a.Decision != "" {
+			d := a.Decision
+			ev.Approval.Decision = &d
 		}
 	}
 	if f.Actor != "" {
@@ -179,6 +197,20 @@ func slackMessage(ev Event) SlackMessage {
 				strconv.Itoa(s.Stats.New)+" new · "+strconv.Itoa(s.Stats.Reopened)+" reopened · "+
 					strconv.Itoa(s.Stats.Fixed)+" fixed · "+strconv.Itoa(s.Stats.Total)+" found")
 			link = slackLink(s.URL, "Open in Warden")
+		}
+	case notify.DASTApprovalRequested, notify.DASTApprovalDecided:
+		if a, p := ev.Approval, ev.Project; a != nil && p != nil {
+			what := "dynamic scans of " + esc(p.Key) + " (" + esc(a.Target) + ")"
+			title := "Approval requested for " + what + by
+			if ev.Type == notify.DASTApprovalDecided {
+				decision := ""
+				if a.Decision != nil {
+					decision = *a.Decision
+				}
+				title = "Approval for " + what + " " + notify.Decided(decision) + by
+			}
+			lines = append(lines, head+"*"+title+"*", esc(a.Environment)+" · version "+strconv.Itoa(a.Version))
+			link = slackLink(a.URL, "Open in Warden")
 		}
 	default:
 		if i := ev.Issue; i != nil {

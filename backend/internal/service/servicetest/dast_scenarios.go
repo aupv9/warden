@@ -55,7 +55,7 @@ func (f *Fake) AddScenarioTarget(project uuid.UUID, key string, actors ...string
 	}
 	slices.Sort(actors)
 	f.st.dastScen.Targets[id] = ScenarioTargetRow{OrgID: f.st.Projects[project].OrgID,
-		ScenarioTarget: service.ScenarioTarget{ID: id, ProjectID: project, Key: key, Environment: dast.Staging, Actors: actors}}
+		ScenarioTarget: service.ScenarioTarget{ID: id, ProjectID: project, Key: key, Environment: dast.Staging, Actors: actors, Config: dast.DefaultConfig()}}
 	return id
 }
 
@@ -321,7 +321,7 @@ func (f *Fake) RelatedIssues(_ context.Context, q service.RelatedQuery) ([]servi
 }
 
 // ParseScenario stands in for scenario.Parse: "id", "title", "severity",
-// "actors" and "methods" lines, "bad" for a problem, comments dropped.
+// "actors", "methods" and "paths" lines, "bad" for a problem, comments dropped.
 func ParseScenario(body []byte) (scenario.Info, []scenario.Problem) {
 	info := scenario.Info{Severity: severity.High}
 	var problems []scenario.Problem
@@ -347,6 +347,8 @@ func ParseScenario(body []byte) (scenario.Info, []scenario.Problem) {
 				info.Actors = strings.Fields(v)
 			case "methods":
 				info.Methods = strings.Fields(v)
+			case "paths":
+				info.Paths = strings.Fields(v)
 			}
 		}
 		lines = append(lines, line)

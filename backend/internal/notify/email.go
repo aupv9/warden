@@ -47,7 +47,10 @@ type Content struct {
 	Items      []Item `json:"items,omitempty"`
 	// WebhookName: webhook.disabled.
 	WebhookName string `json:"webhook_name,omitempty"`
-	Link        string `json:"link"` // app path, e.g. /orgs/…/issues/…
+	// Target (its key) and TargetInfo (environment and version): dast_approval.*.
+	Target     string `json:"target,omitempty"`
+	TargetInfo string `json:"target_info,omitempty"`
+	Link       string `json:"link"` // app path, e.g. /orgs/…/issues/…
 }
 
 // Mail is a rendered email.
@@ -84,8 +87,12 @@ Organization: {{.OrgName}}
 Webhook:      {{.WebhookName}}{{end}}
 {{- if .ProjectKey}}
 Project:      {{.ProjectKey}}{{end}}
+{{- if .Target}}
+Target:       {{.Target}} ({{.TargetInfo}}){{end}}
 {{- if .Status}}
 Status:       {{.Status}}{{end}}
+{{- if .Decision}}
+Decision:     {{.Decision}}{{end}}
 {{- if .ActorName}}
 By:           {{.ActorName}}{{end}}
 {{end}}
@@ -103,6 +110,8 @@ const htmlTmpl = `<!doctype html>
 <tr><td style="color:#59636e">Webhook</td><td>{{.WebhookName}}</td></tr>{{end}}
 {{- if .ProjectKey}}
 <tr><td style="color:#59636e">Project</td><td>{{.ProjectKey}}</td></tr>{{end}}
+{{- if .Target}}
+<tr><td style="color:#59636e">Target</td><td>{{.Target}} ({{.TargetInfo}})</td></tr>{{end}}
 {{- if .IssueKey}}
 <tr><td style="color:#59636e">Issue</td><td>{{.IssueKey}} {{.IssueTitle}}</td></tr>
 <tr><td style="color:#59636e">Severity</td><td>{{.Severity}}</td></tr>{{end}}

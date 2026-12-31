@@ -135,6 +135,8 @@ type ScenarioTarget struct {
 	Archived    bool
 	// Actors with a credential, sorted.
 	Actors []string
+	// Config of the current version.
+	Config dast.Config
 }
 
 // ScenarioRun is a scenario's outcome in a finished scan.
@@ -307,7 +309,30 @@ func (s *Service) checkScenario(t ScenarioTarget, body string) (scenario.Info, [
 	if missing != nil {
 		return scenario.Info{}, missing
 	}
+	if outside := outOfScope(t.Config.Scope(dast.Scenario), info); outside != nil {
+		return scenario.Info{}, outside
+	}
 	return info, nil
+}
+
+// outOfScope: the proxy would refuse these requests, and the scenario never
+// come to a conclusion. Better its author hears it than reads "inconclusive".
+func outOfScope(scope dast.Scope, info scenario.Info) []RuleProblem {
+	var out []RuleProblem
+	for _, m := range info.Methods {
+		if !slices.Contains(scope.Methods, m) {
+			out = append(out, RuleProblem{Message: fmt.Sprintf("the target's settings don't allow the method %s", m)})
+		}
+	}
+	for _, p := range info.Paths {
+		if len(out) == maxProblems {
+			break
+		}
+		if !scope.Template(p) {
+			out = append(out, RuleProblem{Message: fmt.Sprintf("the path %s is outside the target's scope", p)})
+		}
+	}
+	return out
 }
 
 // scenarioUses is what lists show of a scenario's body.

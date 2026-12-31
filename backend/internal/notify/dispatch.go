@@ -352,6 +352,34 @@ func (r *resolver) resolve(ctx context.Context, ev outboxRow) ([]note, error) {
 			ORDER BY user_id`, r.org); err != nil {
 			return nil, err
 		}
+	case DASTApprovalRequested, DASTApprovalDecided:
+		if err := need(p.ApprovalID, "approval_id"); err != nil {
+			return nil, err
+		}
+		a, pr, err := approvalFacts(ctx, r.db, *p.ApprovalID, p.Decision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		project = pr.ID
+		c.ProjectID, c.ProjectKey, c.Target = pr.ID.String(), pr.Key, a.Target
+		c.TargetInfo = a.Environment + ", version " + strconv.Itoa(a.Version)
+		c.Link = ApprovalsPath(r.org)
+		if ev.Type == DASTApprovalDecided {
+			c.Decision = Decided(a.Decision)
+			c.Title = "Dynamic scans of " + pr.Key + " target " + a.Target + ": approval " + c.Decision
+			users = without(one(p.UserID), p.ActorID)
+			break
+		}
+		// Who holds approve_dast.
+		c.Title = "Approval requested for dynamic scans of " + pr.Key + " target " + a.Target
+		if users, err = r.userIDs(ctx, `SELECT user_id FROM org_member WHERE org_id = $1 AND role = 'security_lead'
+			ORDER BY user_id`, r.org); err != nil {
+			return nil, err
+		}
+		users = without(users, p.ActorID)
 	default:
 		return nil, &badEvent{fmt.Errorf("unknown type %q", ev.Type)}
 	}

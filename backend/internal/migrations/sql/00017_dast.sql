@@ -7,8 +7,10 @@
 --   every scan. environment decides what may run: production needs an approval
 --   with a time window for active profiles, and never runs scenarios.
 -- * dast_target_version is what a scan runs with (paths, methods, limits, the
---   re-rendered API description). Append-only: scans and approvals name a
---   version, so changing the scope voids the approval.
+--   re-rendered API description, and as whom: actors is what dast_credential
+--   held then, by name and kind). Append-only: scans and approvals name a
+--   version, so changing the scope or who signs in voids the approval; a new
+--   secret alone makes no version.
 -- * dast_approval lets the active profiles (api, full, scenario) run on one
 --   version until it expires (180 days at most, like a risk acceptance). The
 --   decider differs from the requester, here and in the service.
@@ -59,6 +61,8 @@ CREATE TABLE dast_target_version (
   config     jsonb NOT NULL CHECK (jsonb_typeof(config) = 'object' AND octet_length(config::text) <= 65536),
   -- The API description Warden rendered from the uploaded one (dast/apispec).
   api_spec   jsonb CHECK (octet_length(api_spec::text) <= 4194304),
+  -- [{"name":"alice","kind":"login","is_default":true}]
+  actors     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(actors) = 'array' AND octet_length(actors::text) <= 8192),
   created_by uuid NOT NULL REFERENCES app_user(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT dast_target_version_number UNIQUE (target_id, version)

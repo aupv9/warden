@@ -66,8 +66,8 @@ func TestRepoDASTIssue(t *testing.T) {
 func TestRepoScenariosAndSchedules(t *testing.T) {
 	id, org, target, user, other := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	r, tx := repoWith(on(map[string][][]any{
-		"FROM dast_target t WHERE": {{"shop", "staging", false, []string{"alice", "bob"}}},
-		"SELECT v.api_spec":        {{[]byte(`{"format": "openapi", "operations": [{"method": "GET", "path": "/users"}]}`)}},
+		"FROM dast_target t JOIN": {{"shop", "staging", false, []string{"alice", "bob"}, []byte(`{"methods": ["GET"]}`)}},
+		"SELECT v.api_spec":       {{[]byte(`{"format": "openapi", "operations": [{"method": "GET", "path": "/users"}]}`)}},
 		"FROM dast_scenario s JOIN": {{id, org, target, "no-idor", "No IDOR", "high", true, 2, user, "a@b.c", "A", now, now, "body", "sum",
 			user, "a@b.c", "A", other, "o@b.c", "O", now}},
 		"SELECT v.version, v.body": {{2, "body", "sum", user, "a@b.c", "A", now, nil, nil, nil, nil}},
@@ -75,7 +75,7 @@ func TestRepoScenariosAndSchedules(t *testing.T) {
 		"FROM dast_schedule s": {{id, org, target, "passive", []int{1, 7}, "22:30", "UTC", true, now, nil, nil, "DAST_PAUSED",
 			user, "a@b.c", "A", now}},
 	}))
-	if x, err := r.ScenarioTarget(ctx, uuid.New(), target); err != nil || x.Key != "shop" || len(x.Actors) != 2 || x.ID != target {
+	if x, err := r.ScenarioTarget(ctx, uuid.New(), target); err != nil || x.Key != "shop" || len(x.Actors) != 2 || x.ID != target || len(x.Config.Methods) != 1 {
 		t.Fatal(x, err)
 	}
 	if api, err := r.ScenarioAPISpec(ctx, target); err != nil || api.Operations[0].Path != "/users" {

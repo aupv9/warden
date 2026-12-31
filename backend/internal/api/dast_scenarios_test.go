@@ -177,7 +177,11 @@ func TestDASTScenarioLifecycle(t *testing.T) {
 }
 
 func TestDASTScenarioRefused(t *testing.T) {
-	e, _, base := scenarioEnv(t)
+	e, target, base := scenarioEnv(t)
+	config := func(change func(*dast.Config)) {
+		e.f.SetScenarioTarget(target, func(r *servicetest.ScenarioTargetRow) { change(&r.Config) })
+	}
+	config(func(c *dast.Config) { c.IncludePaths, c.ExcludePaths = []string{"/api"}, []string{"/api/admin"} })
 	post := func(who, body string) resp { return e.do("POST", base+"/scenarios", who, map[string]any{"body": body}) }
 	secret := "gh" + "p_" + strings.Repeat("aB3", 12)
 	for name, c := range map[string]struct{ body, want string }{
@@ -186,6 +190,9 @@ func TestDASTScenarioRefused(t *testing.T) {
 		"title":   {scenarioBody("x", "title: "+strings.Repeat("t", 201)), "the title must be"},
 		"level":   {scenarioBody("x", "severity: urgent"), "the severity must be"},
 		"actor":   {scenarioBody("x", "actors: alice mallory"), `no credential for actor "mallory"`},
+		"method":  {scenarioBody("x", "methods: GET DELETE"), "don't allow the method DELETE"},
+		"path":    {scenarioBody("x", "paths: /api/a /login/{id}"), "the path /login/{id} is outside the target's scope"},
+		"exclude": {scenarioBody("x", "paths: /api/a /api/admin/{id}"), "the path /api/admin/{id} is outside"},
 		"secret":  {scenarioBody("x", "header: "+secret), "looks like it holds a GitHub token"},
 		"comment": {scenarioBody("x", "# "+secret), "looks like it holds a GitHub token"},
 	} {
@@ -219,9 +226,13 @@ func TestDASTScenarioRefused(t *testing.T) {
 
 	sc := e.createScenario(base, owner, "s")
 	path := base + "/scenarios/" + sc["id"].(string)
+	withDelete := map[string]any{"version": 1, "body": scenarioBody("s", "methods: DELETE", "paths: /api/{id}")}
+	e.expect(e.do("PATCH", path, owner, withDelete), 422, "SCENARIO_INVALID")
+	config(func(c *dast.Config) { c.Methods = append(c.Methods, "DELETE") })
+	e.expect(e.do("PATCH", path, owner, withDelete), 200, "")
 	e.expect(e.do("PATCH", path, owner, map[string]any{"version": 1}), 422, "VALIDATION_FAILED")
 	e.expect(e.do("PATCH", path, owner, map[string]any{"enabled": false}), 422, "VALIDATION_FAILED")
-	e.expect(e.do("PATCH", path, owner, map[string]any{"version": 1, "body": "bad"}), 422, "SCENARIO_INVALID")
+	e.expect(e.do("PATCH", path, owner, map[string]any{"version": 2, "body": "bad"}), 422, "SCENARIO_INVALID")
 }
 
 func TestDASTScenarioAccess(t *testing.T) {
@@ -378,8 +389,16 @@ func TestDASTSchedules(t *testing.T) {
 	path := base + "/schedules/" + s["id"].(string)
 	up := schedule("scenario")
 	up["weekdays"], up["enabled"] = []int{7}, false
-	r = e.do("PUT", path, admin, up)
-	if e.expect(r, 200, ""); r.obj()["next_run_at"] != "2026-11-01T15:30:00Z" || r.obj()["enabled"] != false || r.obj()["profile"] != "scenario" {
+	// An org admin manages targets but may not run scans: a schedule would do it
+	// for them. Deleting one only takes a scan away.
+	for _, who := range []string{admin, dev, viewer} {
+		e.expect(e.do("POST", base+"/schedules", who, schedule("passive")), 403, "FORBIDDEN")
+		e.expect(e.do("PUT", path, who, up), 403, "FORBIDDEN")
+	}
+	// It runs as whoever wrote it last.
+	r = e.do("PUT", path, lead, up)
+	if e.expect(r, 200, ""); r.obj()["next_run_at"] != "2026-11-01T15:30:00Z" || r.obj()["enabled"] != false || r.obj()["profile"] != "scenario" ||
+		r.obj()["created_by"].(map[string]any)["email"] != lead {
 		t.Fatal(r.body)
 	}
 
@@ -406,7 +425,7 @@ func TestDASTSchedules(t *testing.T) {
 		e.expect(e.do("POST", base+"/schedules", owner, schedule("passive")), 201, "")
 	}
 	e.expect(e.do("POST", base+"/schedules", owner, schedule("passive")), 422, "VALIDATION_FAILED")
-	e.expect(e.do("DELETE", path, owner, nil), 204, "")
+	e.expect(e.do("DELETE", path, admin, nil), 204, "")
 	e.expect(e.do("DELETE", path, owner, nil), 404, "NOT_FOUND")
 	e.expect(e.do("PUT", path, owner, schedule("passive")), 404, "NOT_FOUND")
 	if n := len(e.do("GET", base+"/schedules", viewer, nil).items()); n != 9 {

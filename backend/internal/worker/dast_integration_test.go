@@ -189,7 +189,9 @@ func newDynWorld(t *testing.T) *dynWorld {
 	owner(t, it.org,
 		fmt.Sprintf(`INSERT INTO dast_target (id, org_id, project_id, key, name, base_url, environment, verification_token, verified_method, verified_at, created_by)
 			VALUES ('%s', '%s', '%s', 'shop', 'Shop', 'https://shop.example.com', 'staging', '%s', 'dns', now(), '%s')`,
-			w.target, it.org, it.project, strings.Repeat("a", 32), it.user))
+			w.target, it.org, it.project, strings.Repeat("a", 32), it.user),
+		fmt.Sprintf(`INSERT INTO org_member (org_id, user_id, role) VALUES ('%s', '%s', 'member')`, it.org, it.user),
+		fmt.Sprintf(`INSERT INTO project_member (org_id, project_id, user_id, role) VALUES ('%s', '%s', '%s', 'owner')`, it.org, it.project, it.user))
 	cfg := dast.DefaultConfig()
 	cfg.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200}
 	w.configure(cfg)
@@ -471,12 +473,24 @@ func TestDASTWeakScansFixNothing(t *testing.T) {
 		if status != c.status || code != c.code || w.issueStates() != c.fixed {
 			t.Errorf("%s: %s %s, issues %s", name, status, code, w.issueStates())
 		}
-		if status == "partial" && sum.GateProblem() == "" {
+		if status == "partial" && dast.GateProblem(status, &sum) == "" {
 			t.Errorf("%s: passes the gate", name)
 		}
 		if slices.Contains([]string{dast.ErrNotVerified, dast.ErrTargetBlocked, dast.ErrNotApproved, dast.ErrOutsideWindow, dast.ErrDisabled}, code) && len(w.procs) != proxies {
 			t.Errorf("%s: a proxy was started", name)
 		}
+	}
+
+	// nuclei proves its own finding gone; what zap would have seen is unknown.
+	w.good()
+	w.clean()
+	w.auth, w.status, w.grant, w.refuse, w.startErr, w.verified = map[string]dast.AuthState{"alice": dast.AuthOK}, map[string]sandbox.ToolStatus{"zap": sandbox.Failed}, launch.Grant{}, "", nil, verify.Result{Method: verify.HTTP}
+	w.env.DAST.Enabled, w.env.DAST.Own = true, nil
+	w.env.DAST.Images["egress"] = "warden:1@sha256:" + strings.Repeat("d", 64)
+	id := w.queue("full", allTools)
+	w.runDAST(id)
+	if status, _, sum := w.scanState(id); status != "partial" || dast.GateProblem(status, &sum) != "tools" || w.issueStates() != "40012=open cve-x=fixed" {
+		t.Errorf("one tool failed: %s, gate problem %q, issues %s", status, dast.GateProblem(status, &sum), w.issueStates())
 	}
 	var verr *string
 	w.one(fmt.Sprintf(`SELECT verify_error FROM dast_target WHERE id = '%s'`, w.target), &verr)
@@ -862,6 +876,63 @@ func TestDASTSchedules(t *testing.T) {
 	sweep()
 	if next, _, lastError, _ := state(id); !next || lastError != dast.ErrDisabled {
 		t.Fatal(next, lastError)
+	}
+}
+
+// A schedule runs as its author, who must still be allowed to start a scan;
+// launch itself, not the fake, refuses the archived project.
+func TestDASTScheduleCreator(t *testing.T) {
+	w := newDynWorld(t)
+	var jobs int
+	old := enqueueDAST
+	enqueueDAST = func(context.Context, DB, RunDASTArgs) error { jobs++; return nil }
+	defer func() { enqueueDAST = old }()
+	w.env.DAST.Create = func(ctx context.Context, db DB, r launch.Request) (uuid.UUID, error) {
+		return launch.Create(ctx, db, r)
+	}
+	id := uuid.New()
+	owner(t, w.org, fmt.Sprintf(`INSERT INTO dast_schedule (id, org_id, target_id, profile, weekdays, time_of_day, timezone, next_run_at, created_by)
+		VALUES ('%s', '%s', '%s', 'passive', '{1,2,3,4,5,6,7}', '02:00', 'UTC', now(), '%s')`, id, w.org, w.target, w.user))
+	member := func(role string) string {
+		return fmt.Sprintf(`UPDATE project_member SET role = '%s' WHERE user_id = '%s'`, role, w.user)
+	}
+	orgRole := func(role string) string {
+		return fmt.Sprintf(`UPDATE org_member SET role = '%s' WHERE user_id = '%s'`, role, w.user)
+	}
+	active := func(on bool) string {
+		return fmt.Sprintf(`UPDATE app_user SET is_active = %v WHERE id = '%s'`, on, w.user)
+	}
+	archived := func(at string) string {
+		return fmt.Sprintf(`UPDATE project SET archived_at = %s WHERE id = '%s'`, at, w.project)
+	}
+	const settle = `UPDATE scan SET status = 'completed', finished_at = now()`
+	for _, c := range []struct {
+		name string
+		set  []string
+		want string
+	}{
+		{"project owner", nil, ""},
+		{"project archived", []string{archived("now()")}, launch.ErrProjectArchived},
+		{"viewer", []string{archived("NULL"), member("viewer")}, codeScheduleCreator},
+		{"org admin", []string{orgRole("org_admin")}, codeScheduleCreator},
+		{"security lead", []string{orgRole("security_lead")}, ""},
+		{"deactivated", []string{active(false)}, codeScheduleCreator},
+		{"developer again", []string{active(true), orgRole("member"), member("developer")}, ""},
+		{"out of the project", []string{fmt.Sprintf(`DELETE FROM project_member WHERE user_id = '%s'`, w.user)}, codeScheduleCreator},
+		{"out of the org", []string{orgRole("security_lead"), fmt.Sprintf(`DELETE FROM org_member WHERE user_id = '%s'`, w.user)}, codeScheduleCreator},
+	} {
+		before := jobs
+		owner(t, w.org, append(c.set, settle+fmt.Sprintf(` WHERE org_id = '%s'`, w.org),
+			fmt.Sprintf(`UPDATE dast_schedule SET next_run_at = now() - interval '1 minute' WHERE id = '%s'`, id))...)
+		if err := w.env.SweepDAST(t.Context()); err != nil {
+			t.Fatal(c.name, err)
+		}
+		var next, enabled bool
+		var got string
+		w.one(fmt.Sprintf(`SELECT next_run_at > now(), enabled, coalesce(last_error, '') FROM dast_schedule WHERE id = '%s'`, id), &next, &enabled, &got)
+		if got != c.want || !next || !enabled || (jobs > before) != (c.want == "") {
+			t.Errorf("%s: last_error %q, want %q; %d jobs, next %v, enabled %v", c.name, got, c.want, jobs-before, next, enabled)
+		}
 	}
 }
 

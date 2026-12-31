@@ -9,7 +9,8 @@
 //
 // Outbox payloads carry ids only. Everything a notification shows is loaded at
 // dispatch time from a fixed list of columns: org name, project key, issue key,
-// title, severity, status and the actor's display name. Snippets,
+// title, severity, status, the actor's display name and, of a dynamic scan
+// target, key, environment and version. Snippets,
 // descriptions, file contents, comment bodies and secrets are never selected,
 // so they can't reach an email.
 package notify
@@ -41,14 +42,20 @@ const (
 	// WebhookDisabled: a webhook was turned off after repeated failed
 	// deliveries (org admins and security leads).
 	WebhookDisabled = "webhook.disabled"
+	// DASTApprovalRequested: active dynamic scans of a target wait for a
+	// security lead; DASTApprovalDecided: one approved, rejected or revoked it.
+	DASTApprovalRequested = "dast_approval.requested"
+	DASTApprovalDecided   = "dast_approval.decided"
 )
 
 // Types lists every event type, in the order preferences are shown.
-var Types = []string{IssueAssigned, IssueReopened, ExceptionRequested, ExceptionDecided, ScanFinished, SLADueSoon, SLAOverdue, ComponentMalicious, WebhookDisabled}
+var Types = []string{IssueAssigned, IssueReopened, ExceptionRequested, ExceptionDecided, ScanFinished, SLADueSoon, SLAOverdue, ComponentMalicious, WebhookDisabled,
+	DASTApprovalRequested, DASTApprovalDecided}
 
 // WebhookTypes are the event types a webhook can subscribe to. SLA digests are
 // per user and webhook.disabled is about the webhook itself, so neither is sent.
-var WebhookTypes = []string{ScanFinished, IssueAssigned, IssueReopened, ExceptionRequested, ExceptionDecided, ComponentMalicious}
+var WebhookTypes = []string{ScanFinished, IssueAssigned, IssueReopened, ExceptionRequested, ExceptionDecided, ComponentMalicious,
+	DASTApprovalRequested, DASTApprovalDecided}
 
 // WebhookTest is the type of the delivery POST .../webhooks/{id}/test sends;
 // it has no outbox event.
@@ -66,12 +73,15 @@ type Payload struct {
 	IssueID     *uuid.UUID `json:"issue_id,omitempty"`
 	ScanID      *uuid.UUID `json:"scan_id,omitempty"`
 	ExceptionID *uuid.UUID `json:"exception_id,omitempty"`
+	// ApprovalID of dast_approval.*.
+	ApprovalID *uuid.UUID `json:"approval_id,omitempty"`
 	// ActorID is who caused the event; nil for the system.
 	ActorID *uuid.UUID `json:"actor_id,omitempty"`
 	// UserID is the recipient for single-recipient events (assignee,
-	// exception requester, digest owner).
+	// exception or approval requester, digest owner).
 	UserID *uuid.UUID `json:"user_id,omitempty"`
-	// Decision of exception.decided: approve or reject.
+	// Decision of exception.decided and dast_approval.decided: approve or
+	// reject, or revoke of the latter.
 	Decision string `json:"decision,omitempty"`
 	// Date of an SLA digest (YYYY-MM-DD, UTC).
 	Date string `json:"date,omitempty"`

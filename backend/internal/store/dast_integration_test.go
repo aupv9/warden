@@ -22,14 +22,18 @@ import (
 	"github.com/aupv9/warden/backend/internal/dast/verify"
 	"github.com/aupv9/warden/backend/internal/db"
 	"github.com/aupv9/warden/backend/internal/ids"
+	"github.com/aupv9/warden/backend/internal/notify"
 	"github.com/aupv9/warden/backend/internal/secretbox"
 	"github.com/aupv9/warden/backend/internal/service"
 	"github.com/aupv9/warden/backend/internal/store"
+	"github.com/aupv9/warden/backend/internal/webhook"
 )
 
 type okVerifier struct{ res verify.Result }
 
-func (v *okVerifier) Check(context.Context, dast.Origin, string, bool) verify.Result { return v.res }
+func (v *okVerifier) Check(context.Context, dast.Origin, string, bool) (verify.Result, error) {
+	return v.res, nil
+}
 
 func dastService(t *testing.T, w *world, keys *secretbox.Keyring) (*service.Service, *okVerifier) {
 	t.Helper()
@@ -276,7 +280,8 @@ func TestDASTCredentialsAgainstSchema(t *testing.T) {
 	}
 	cfg := x.Config
 	cfg.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200}
-	must(svc.UpdateDASTTarget(ctx, owner, f.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg, Version: ptr(1)}))
+	must(svc.UpdateDASTTarget(ctx, owner, f.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg,
+		Version: ptr(must(svc.DASTTarget(ctx, owner, f.project, x.ID)).Version)}))
 	must(svc.TestDASTCredential(ctx, owner, f.project, x.ID, b.ID))
 	ownerOne(t, f.id, `SELECT count(*) FROM river_job WHERE kind = 'test_dast_credential' AND queue = 'dast' AND args->>'credential_id' = $1`, []any{b.ID.String()}, &n)
 	if n != 1 {
@@ -302,6 +307,122 @@ func TestDASTCredentialsAgainstSchema(t *testing.T) {
 	}
 	if done, _, err = store.ReencryptDASTCredentials(ctx, w.db, next); err != nil || done != 0 {
 		t.Fatal(done, err)
+	}
+}
+
+// Every version, and every approval of one, names whom its scans can sign in
+// as. Changing that makes a version, which stops a scan that runs on the last.
+func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
+	w := newWorld(t)
+	svc, _ := dastService(t, w, nil)
+	f := w.org("DCV")
+	owner, lead := w.actor("DCVowner", f.id), w.actor("DCVlead", f.id)
+	x := dastTarget(t, svc, w, f, "DCV", "shop")
+	cfg := x.Config
+	cfg.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200}
+	must(svc.UpdateDASTTarget(ctx, owner, f.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg, Version: ptr(1)}))
+	secret := &dast.CredentialSecret{Value: "s3" + strings.Repeat("Kx", 12)}
+	target := func() service.DASTTarget { return must(svc.DASTTarget(ctx, owner, f.project, x.ID)) }
+	// running starts a full scan of the approved current version; check asks
+	// what the worker asks before and while it runs.
+	running := func() uuid.UUID {
+		t.Helper()
+		ownerExec(t, f.id, `UPDATE scan SET status = 'cancelled', finished_at = now() WHERE org_id = $1 AND kind = 'dast' AND status = 'queued'`, f.id)
+		approveDAST(t, svc, owner, lead, f.project, x.ID)
+		return must(svc.CreateDASTScan(ctx, owner, f.project, x.ID, service.CreateDASTScanInput{Profile: "full"})).ID
+	}
+	check := func(scan uuid.UUID, want string) {
+		t.Helper()
+		err := db.WithOrg(ctx, w.pool, f.id, func(tx pgx.Tx) error {
+			_, err := launch.Check(ctx, tx, scan, time.Now())
+			return err
+		})
+		var le *launch.Error
+		if want == "" && err != nil || want != "" && (!errors.As(err, &le) || le.Code != want) {
+			t.Fatalf("want %q, got %v", want, err)
+		}
+	}
+
+	bob := must(svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: "bob", IsDefault: true, Kind: dast.CredBearer, Secret: *secret}))
+	steps := []struct {
+		name   string
+		change func() error
+		stops  bool
+		actors []service.DASTActor
+	}{
+		{"add", func() error {
+			_, err := svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: "alice", Kind: dast.CredHeader,
+				Config: dast.CredentialConfig{HeaderName: "X-Key"}, Secret: *secret})
+			return err
+		}, true, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
+		{"secret", func() error {
+			_, err := svc.UpdateDASTCredential(ctx, owner, f.project, x.ID, bob.ID, service.UpdateDASTCredentialInput{Secret: secret})
+			return err
+		}, false, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
+		{"delete", func() error { return svc.DeleteDASTCredential(ctx, owner, f.project, x.ID, bob.ID) }, true,
+			[]service.DASTActor{{Name: "alice", Kind: "header", IsDefault: true}}},
+	}
+	for _, s := range steps {
+		scan, before := running(), target()
+		check(scan, "")
+		if err := s.change(); err != nil {
+			t.Fatal(s.name, err)
+		}
+		after := target()
+		if !s.stops {
+			check(scan, "")
+			if after.Version != before.Version || after.Approval != "approved" {
+				t.Fatal(s.name, after.Version, after.Approval)
+			}
+		} else {
+			check(scan, dast.ErrNotApproved)
+			if after.Version != before.Version+1 || after.Approval == "approved" {
+				t.Fatal(s.name, after.Version, after.Approval)
+			}
+			approveDAST(t, svc, owner, lead, f.project, x.ID)
+			check(scan, dast.ErrNotApproved) // the new approval isn't the running scan's
+		}
+		a := must(svc.DASTTargetApprovals(ctx, owner, f.project, x.ID)).Items[0]
+		v := must(svc.DASTVersions(ctx, owner, f.project, x.ID, service.PageParams{})).Items[0]
+		if v.Version != after.Version || !slices.Equal(v.Actors, s.actors) || !slices.Equal(a.Actors, s.actors) || v.Config.AuthCheck == nil {
+			t.Fatalf("%s: %+v %+v", s.name, a.Actors, v)
+		}
+	}
+	// The approver of the first version still sees the actors it had: none.
+	if all := must(svc.DASTTargetApprovals(ctx, owner, f.project, x.ID)).Items; len(all[len(all)-1].Actors) != 0 {
+		t.Fatalf("%+v", all[len(all)-1])
+	}
+}
+
+// Who can approve hears of a request, who asked hears of the decision, and a
+// webhook of both.
+func TestDASTApprovalNotifications(t *testing.T) {
+	w := newWorld(t)
+	svc, _ := dastService(t, w, nil)
+	f := w.org("DAN")
+	owner := w.actor("DANowner", f.id)
+	hook := ids.New()
+	ownerExec(t, f.id, `INSERT INTO webhook (id, org_id, kind, name, url_enc, secret_enc, key_id, url_hint, events, project_ids, created_by)
+		VALUES ($1, $2, 'generic', 'siem', '\x00', '\x00', 'k1', 'x', $3, $4, $5)`, hook, f.id,
+		[]string{notify.DASTApprovalRequested, notify.DASTApprovalDecided}, []uuid.UUID{f.project}, owner.UserID)
+	dastTarget(t, svc, w, f, "DAN", "shop")
+	d := w.dispatcher(nil)
+	d.Webhooks = &webhook.Queue{BaseURL: "https://warden.example", Now: time.Now, Log: d.Log}
+	if err := d.DispatchOrg(ctx, f.id); err != nil {
+		t.Fatal(err)
+	}
+	var got, bodies string
+	ownerOne(t, f.id, `SELECT string_agg(u.email || ' ' || n.type || ' ' || n.title || ' ' || n.email_state, '|' ORDER BY n.type DESC, u.email)
+		FROM notification n JOIN app_user u ON u.id = n.user_id WHERE n.org_id = $1`, []any{f.id}, &got)
+	want := w.users["DANlead"].Email + " dast_approval.requested Approval requested for dynamic scans of DAN target shop pending|" +
+		w.users["DANowner"].Email + " dast_approval.decided Dynamic scans of DAN target shop: approval approved pending"
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	ownerOne(t, f.id, `SELECT string_agg(payload::text, '|' ORDER BY event_id) FROM webhook_delivery WHERE webhook_id = $1`, []any{hook}, &bodies)
+	if strings.Count(bodies, `"dast_approval": {`) != 2 || !strings.Contains(bodies, `"decision": null`) || !strings.Contains(bodies, `"decision": "approve"`) ||
+		strings.Contains(bodies, dastReason) || strings.Contains(bodies, "example.com") {
+		t.Fatal(bodies)
 	}
 }
 
@@ -496,8 +617,9 @@ func TestDASTIsolationAndGrants(t *testing.T) {
 		}
 		return n
 	}
+	rows := map[string]int{"dast_target_version": 2} // adding the credential made one
 	for _, table := range tables {
-		if own, other, none := count(a.id, table), count(b.id, table), count(uuid.Nil, table); own != 1 || other != 0 || none != 0 {
+		if own, other, none := count(a.id, table), count(b.id, table), count(uuid.Nil, table); own != max(rows[table], 1) || other != 0 || none != 0 {
 			t.Errorf("%s: own %d, other org %d, no org %d", table, own, other, none)
 		}
 		// Writing a row that says it is A's, from B.
@@ -545,7 +667,7 @@ func TestDASTIsolationAndGrants(t *testing.T) {
 	// B's switch and cancellation don't reach A's scans.
 	cfg := x.Config
 	cfg.AuthCheck = &dast.AuthCheck{Path: "/me", Status: 200}
-	must(svc.UpdateDASTTarget(ctx, owner, a.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg, Version: ptr(1)}))
+	must(svc.UpdateDASTTarget(ctx, owner, a.project, x.ID, service.UpdateDASTTargetInput{Config: &cfg, Version: ptr(2)}))
 	must(svc.CreateDASTScan(ctx, owner, a.project, x.ID, service.CreateDASTScanInput{Profile: "passive"}))
 	must(svc.SetDASTPaused(ctx, intruder, service.DASTPauseInput{Paused: ptr(true)}))
 	if n := scanCount(t, a.id, `status = 'queued'`); n != 1 {

@@ -116,6 +116,9 @@ func TestDASTGate(t *testing.T) {
 			t.Fatal(want, g)
 		}
 	}
+	if g := gate(e.f.AddDASTScan(target, e.u[dev], "partial", dast.Full, &dast.Summary{Endpoints: 9, MinEndpoints: 9}), ""); g["pass"] != false || g["problem"] != "tools" {
+		t.Fatal(g)
+	}
 	if g := gate(e.f.AddDASTScan(target, e.u[dev], "completed", dast.Full, nil), ""); g["pass"] != false || g["problem"] != "truncated" {
 		t.Fatal(g)
 	}

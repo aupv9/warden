@@ -43,7 +43,7 @@ func (r *Repo) CountPendingDASTApprovals(ctx context.Context, v service.Visibili
 }
 
 // dastApprovalSelect shows approvals as of the time in $1.
-const dastApprovalSelect = `SELECT x.id, t.id, t.project_id, t.key, t.name, t.base_url, t.environment, v.version, v.version = t.current_version,
+const dastApprovalSelect = `SELECT x.id, t.id, t.project_id, t.key, t.name, t.base_url, t.environment, v.version, v.version = t.current_version, v.actors,
 		x.reason, x.scan_window,
 		CASE WHEN x.status IN ('pending', 'approved') AND x.expires_at <= $1 THEN 'expired' ELSE x.status END,
 		u.id, u.email::text, u.display_name, d.id, d.email::text, d.display_name, x.note, x.expires_at, x.decided_at, x.created_at` +
@@ -59,7 +59,7 @@ func scanDASTApproval(row pgx.CollectableRow) (service.DASTApproval, error) {
 		dEmail, dName *string
 	)
 	err := row.Scan(&x.ID, &x.Target.ID, &x.Target.ProjectID, &x.Target.Key, &x.Target.Name, &x.Target.BaseURL, (*string)(&x.Target.Environment),
-		&x.Version, &x.Current, &x.Reason, &window, &x.Status, &x.RequestedBy.ID, &x.RequestedBy.Email, &x.RequestedBy.DisplayName,
+		&x.Version, &x.Current, &x.Actors, &x.Reason, &window, &x.Status, &x.RequestedBy.ID, &x.RequestedBy.Email, &x.RequestedBy.DisplayName,
 		&dID, &dEmail, &dName, &x.Note, &x.ExpiresAt, &x.DecidedAt, &x.CreatedAt)
 	x.DecidedBy = userRef(dID, dEmail, dName)
 	if err == nil && window != nil {

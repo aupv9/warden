@@ -134,7 +134,7 @@ func TestDastBlockingIssue(t *testing.T) {
 // even if the server said pass.
 func TestDastGateProblem(t *testing.T) {
 	for problem, want := range map[string]string{
-		"truncated": "cut short", "auth": "signed in", "coverage": "fewer endpoints", "inconclusive": "no conclusion", "new\x1b[2J": "new?[2J",
+		"truncated": "cut short", "auth": "signed in", "coverage": "fewer endpoints", "inconclusive": "no conclusion", "tools": "a tool failed", "new\x1b[2J": "new?[2J",
 	} {
 		for _, pass := range []bool{true, false} {
 			s := newDastServer(t)
@@ -221,6 +221,9 @@ func TestDastErrorCodes(t *testing.T) {
 		if gateProblems[s.GateProblem()] == "" {
 			t.Errorf("%q has no text", s.GateProblem())
 		}
+	}
+	if p := dast.GateProblem("partial", &dast.Summary{}); gateProblems[p] == "" {
+		t.Errorf("%q has no text", p)
 	}
 	for _, p := range dast.Profiles {
 		if !strings.Contains(strings.Join(dastProfiles, " "), string(p)) {

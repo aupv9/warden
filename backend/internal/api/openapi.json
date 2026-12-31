@@ -1732,7 +1732,9 @@
               "sla.due_soon",
               "sla.overdue",
               "component.malicious",
-              "webhook.disabled"
+              "webhook.disabled",
+              "dast_approval.requested",
+              "dast_approval.decided"
             ]
           },
           "title": {
@@ -1791,7 +1793,9 @@
               "sla.due_soon",
               "sla.overdue",
               "component.malicious",
-              "webhook.disabled"
+              "webhook.disabled",
+              "dast_approval.requested",
+              "dast_approval.decided"
             ]
           },
           "email": {
@@ -2666,9 +2670,10 @@
               "auth",
               "coverage",
               "inconclusive",
+              "tools",
               null
             ],
-            "description": "Dynamic scans: why the scan can't pass whatever it found; it didn't look at everything it should have."
+            "description": "Dynamic scans: why the scan can't pass whatever it found; it didn't look at everything it should have. tools: the scan is partial because a tool failed or not all it found could be kept."
           }
         },
         "required": [
@@ -3343,7 +3348,9 @@
           "issue.reopened",
           "exception.requested",
           "exception.decided",
-          "component.malicious"
+          "component.malicious",
+          "dast_approval.requested",
+          "dast_approval.decided"
         ]
       },
       "Webhook": {
@@ -3634,6 +3641,8 @@
               "exception.requested",
               "exception.decided",
               "component.malicious",
+              "dast_approval.requested",
+              "dast_approval.decided",
               "webhook.test"
             ]
           },
@@ -3731,6 +3740,8 @@
               "exception.requested",
               "exception.decided",
               "component.malicious",
+              "dast_approval.requested",
+              "dast_approval.decided",
               "webhook.test"
             ]
           },
@@ -3966,6 +3977,60 @@
               }
             ],
             "description": "Who caused the event; null for Warden itself. Never an email address."
+          },
+          "dast_approval": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The target's key."
+                  },
+                  "environment": {
+                    "$ref": "#/components/schemas/DastEnvironment"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "The target version the approval is for."
+                  },
+                  "decision": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "approve",
+                      "reject",
+                      "revoke",
+                      null
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Absolute link to the web UI (smtp.public_base_url)."
+                  }
+                },
+                "required": [
+                  "id",
+                  "target",
+                  "environment",
+                  "version",
+                  "decision",
+                  "url"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approval a dynamic scan target's active profiles need. Never its reason, the note or the target's address."
           }
         },
         "required": [
@@ -3977,7 +4042,8 @@
           "scan",
           "issue",
           "exception",
-          "actor"
+          "actor",
+          "dast_approval"
         ],
         "additionalProperties": false,
         "description": "The body of a generic webhook. It carries what a notification email may show and no more: never snippets, descriptions, file contents, comments, emails or secrets. Fields may be added; receivers should ignore unknown ones. webhook.test has org only."
@@ -5291,6 +5357,13 @@
               }
             ]
           },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DastActor"
+            },
+            "description": "The target's credentials when the version was made."
+          },
           "created_by": {
             "$ref": "#/components/schemas/UserRef"
           },
@@ -5303,6 +5376,7 @@
           "version",
           "config",
           "api_spec",
+          "actors",
           "created_by",
           "created_at"
         ],
@@ -5344,6 +5418,28 @@
           "timezone"
         ],
         "additionalProperties": false
+      },
+      "DastActor": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DastCredentialKind"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The actor crawls and active scans use."
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "is_default"
+        ],
+        "additionalProperties": false,
+        "description": "Whom a target version's scans can sign in as."
       },
       "DastApproval": {
         "type": "object",
@@ -5392,6 +5488,13 @@
           "current": {
             "type": "boolean",
             "description": "Whether version is still the target's current one."
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DastActor"
+            },
+            "description": "The actors of that version: whom the approved scans can sign in as."
           },
           "reason": {
             "type": "string"
@@ -5460,6 +5563,7 @@
           "target",
           "version",
           "current",
+          "actors",
           "reason",
           "window",
           "status",
@@ -5896,7 +6000,7 @@
               "string",
               "null"
             ],
-            "description": "Why the last run didn't start (an error code)."
+            "description": "Why the last run didn't start (an error code). SCHEDULE_CREATOR_NOT_ALLOWED: created_by may no longer run scans here."
           },
           "created_by": {
             "$ref": "#/components/schemas/UserRef"
@@ -5920,7 +6024,8 @@
           "created_by",
           "created_at"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "A schedule runs as created_by, who is whoever last wrote it, and only while they hold run_dast in the project."
       },
       "DastScheduleRequest": {
         "type": "object",
@@ -18032,7 +18137,7 @@
         ],
         "operationId": "createDastCredential",
         "summary": "Add a credential (manage_dast_targets)",
-        "description": "At most 20 per target. Not for API tokens.",
+        "description": "At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18179,6 +18284,7 @@
         ],
         "operationId": "updateDastCredential",
         "summary": "Change a credential (manage_dast_targets)",
+        "description": "Changing kind, config or is_default makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop. A new secret alone keeps the version and its approval.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18284,6 +18390,7 @@
         ],
         "operationId": "deleteDastCredential",
         "summary": "Delete a credential (manage_dast_targets)",
+        "description": "Deleting one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.",
         "responses": {
           "204": {
             "description": "Deleted"
@@ -18730,8 +18837,8 @@
           "dast"
         ],
         "operationId": "createDastSchedule",
-        "summary": "Add a schedule (manage_dast_targets)",
-        "description": "At most 10 per target. A run that can't start is skipped, with last_error.",
+        "summary": "Add a schedule (manage_dast_targets and run_dast)",
+        "description": "At most 10 per target. It runs as whoever wrote it last, and only while they may run scans in the project. A run that can't start is skipped, with last_error.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18867,7 +18974,8 @@
           "dast"
         ],
         "operationId": "updateDastSchedule",
-        "summary": "Replace a schedule (manage_dast_targets)",
+        "summary": "Replace a schedule (manage_dast_targets and run_dast)",
+        "description": "It runs as whoever wrote it last, and only while they may run scans in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19282,7 +19390,7 @@
         ],
         "operationId": "createDastScenario",
         "summary": "Add a scenario (manage_dast_scenarios)",
-        "description": "At most 200 per target. 422 SCENARIO_INVALID lists the problems.",
+        "description": "At most 200 per target. Its paths must be in the scope of the target's current settings and its methods among those they allow. 422 SCENARIO_INVALID lists the problems.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19420,6 +19528,7 @@
         ],
         "operationId": "validateDastScenario",
         "summary": "Check a scenario without storing it (manage_dast_scenarios)",
+        "description": "Its paths must be in the scope of the target's current settings and its methods among those they allow.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19758,6 +19867,7 @@
         ],
         "operationId": "updateDastScenario",
         "summary": "Change a scenario (manage_dast_scenarios)",
+        "description": "Its paths must be in the scope of the target's current settings and its methods among those they allow. 422 SCENARIO_INVALID lists the problems.",
         "requestBody": {
           "required": true,
           "content": {

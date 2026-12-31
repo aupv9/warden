@@ -42,7 +42,8 @@ func (r *Repo) InsertDASTSchedule(ctx context.Context, s service.DASTSchedule) e
 
 func (r *Repo) UpdateDASTSchedule(ctx context.Context, s service.DASTSchedule, at time.Time) error {
 	_, err := r.tx.Exec(ctx, `UPDATE dast_schedule SET profile = $2, weekdays = $3, time_of_day = $4, timezone = $5, enabled = $6,
-			next_run_at = $7, updated_at = $8 WHERE id = $1`, s.ID, s.Profile, s.Weekdays, s.Time, s.Timezone, s.Enabled, s.NextRunAt.T(), at)
+			next_run_at = $7, updated_at = $8, created_by = $9 WHERE id = $1`, s.ID, s.Profile, s.Weekdays, s.Time, s.Timezone, s.Enabled,
+		s.NextRunAt.T(), at, s.CreatedBy.ID)
 	return mapErr(err)
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/auditlog"
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/dast/launch"
+	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/metrics"
 	"github.com/aupv9/warden/backend/internal/scan/zipcheck"
 )
@@ -54,6 +55,8 @@ const (
 	// Schedules' last_error besides launch's codes.
 	codeScheduleMissed  = "SCHEDULE_MISSED"
 	codeScheduleInvalid = "SCHEDULE_INVALID"
+	// codeScheduleCreator: who the schedule runs as may no longer start a scan.
+	codeScheduleCreator = "SCHEDULE_CREATOR_NOT_ALLOWED"
 )
 
 func (e *Env) SweepDAST(ctx context.Context) error {
@@ -112,6 +115,7 @@ func (e *Env) failStaleDAST(ctx context.Context, org uuid.UUID) error {
 
 type dueSchedule struct {
 	ID, TargetID, CreatedBy uuid.UUID
+	ProjectID               uuid.UUID
 	Profile                 string
 	Weekdays                []int
 	TimeOfDay, Timezone     string
@@ -138,7 +142,7 @@ func (e *Env) runSchedule(ctx context.Context, org uuid.UUID) (found bool, err e
 	var started bool
 	err = e.Tx(ctx, org, func(db DB) error {
 		now := e.Now().UTC()
-		rows, err := db.Query(ctx, `SELECT s.id, s.target_id, s.created_by, s.profile, s.weekdays, s.time_of_day, s.timezone, s.next_run_at, t.key
+		rows, err := db.Query(ctx, `SELECT s.id, s.target_id, s.created_by, t.project_id, s.profile, s.weekdays, s.time_of_day, s.timezone, s.next_run_at, t.key
 			FROM dast_schedule s JOIN dast_target t ON t.id = s.target_id
 			WHERE s.enabled AND s.next_run_at <= $1 ORDER BY s.next_run_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, now)
 		if err != nil {
@@ -201,8 +205,25 @@ func nullString(s string) *string {
 	return &s
 }
 
+// mayRunDAST: a schedule outlives its author's role, account or membership.
+func mayRunDAST(ctx context.Context, db DB, org, project, user uuid.UUID) (bool, error) {
+	var orgRole, projectRole string
+	err := db.QueryRow(ctx, `SELECT m.role::text, coalesce((SELECT p.role::text FROM project_member p WHERE p.project_id = $3 AND p.user_id = m.user_id), '')
+		FROM org_member m JOIN app_user u ON u.id = m.user_id WHERE m.org_id = $1 AND m.user_id = $2 AND u.is_active`, org, user, project).
+		Scan(&orgRole, &projectRole)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && rbac.Can(rbac.RunDAST, rbac.Role(orgRole), rbac.Role(projectRole), false), err
+}
+
 // launchScheduled creates the scan as its schedule's author and enqueues it.
 func (e *Env) launchScheduled(ctx context.Context, db DB, org uuid.UUID, s dueSchedule, now time.Time) (uuid.UUID, error) {
+	if ok, err := mayRunDAST(ctx, db, org, s.ProjectID, s.CreatedBy); err != nil {
+		return uuid.Nil, err
+	} else if !ok {
+		return uuid.Nil, &launch.Error{Code: codeScheduleCreator}
+	}
 	id, err := e.DAST.Create(ctx, db, launch.Request{OrgID: org, TargetID: s.TargetID, Profile: dast.Profile(s.Profile), UserID: s.CreatedBy, Now: now})
 	if err != nil {
 		return id, err

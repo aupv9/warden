@@ -151,3 +151,26 @@ func (s Scope) Path(escaped string) bool {
 func (s Scope) Allows(method, escapedPath string) bool {
 	return slices.Contains(s.Methods, method) && s.Path(escapedPath)
 }
+
+// Template reports whether a path with {placeholders} can be in scope, each
+// placeholder standing for part of one segment. It is for telling an author
+// early: the proxy decides on the path really sent.
+func (s Scope) Template(p string) bool {
+	if !strings.Contains(p, "{") {
+		return s.Path(p)
+	}
+	segs := strings.Split(p, "/")
+	open := func(seg string) bool { return strings.Contains(seg, "{") }
+	fixed := strings.ToLower(strings.Join(segs[:slices.IndexFunc(segs, open)], "/"))
+	if slices.ContainsFunc(s.Exclude, func(e string) bool { return under(fixed, strings.ToLower(e)) }) {
+		return false
+	}
+	return slices.ContainsFunc(s.Include, func(in string) bool {
+		for i, want := range strings.Split(strings.TrimSuffix(in, "/"), "/") {
+			if i >= len(segs) || segs[i] != want && !open(segs[i]) {
+				return false
+			}
+		}
+		return true
+	})
+}

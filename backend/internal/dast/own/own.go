@@ -1,7 +1,9 @@
-package worker
+// Package own keeps Warden's own services out of reach of a target: the worker
+// denies their addresses to every dynamic scan, and the API to the check of who
+// controls a host, which fetches from a host nobody has proved anything about.
+package own
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"log/slog"
@@ -17,16 +19,17 @@ import (
 
 	"github.com/aupv9/warden/backend/internal/config"
 	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/verify"
 	"github.com/aupv9/warden/backend/internal/webhook"
 )
 
 // A target in dast.allow_private_cidrs must not turn out to be Warden's own
 // database, object store or identity provider. dast.deny_cidrs can say so by
-// hand; this adds what the worker's settings resolve to when a scan starts.
+// hand; this adds what this process's settings resolve to at that moment.
 
-type ownHost struct {
-	setting, host string
-	// required: without its address no scan starts. The database and the
+type host struct {
+	setting, name string
+	// required: without its address nothing is sent. The database and the
 	// object store are what an attacker inside a scan would look for.
 	required bool
 	// privateOnly: Warden's public names may share an address with targets
@@ -34,8 +37,9 @@ type ownHost struct {
 	privateOnly bool
 }
 
-type ownAddresses struct {
-	hosts  []ownHost
+// Addresses are the hosts of Warden's settings.
+type Addresses struct {
+	hosts  []host
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 	log    *slog.Logger
 
@@ -43,15 +47,15 @@ type ownAddresses struct {
 	last map[string][]netip.Addr // the last good answers
 }
 
-func newOwnAddresses(cfg *config.Config, log *slog.Logger) *ownAddresses {
-	o := &ownAddresses{log: log, last: map[string][]netip.Addr{},
+func New(cfg *config.Config, log *slog.Logger) *Addresses {
+	o := &Addresses{log: log, last: map[string][]netip.Addr{},
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		}}
-	add := func(setting, host string, required, privateOnly bool) {
-		host = strings.Trim(host, "[]")
-		if host != "" && !strings.HasPrefix(host, "/") && !slices.ContainsFunc(o.hosts, func(h ownHost) bool { return h.host == host && !h.privateOnly }) {
-			o.hosts = append(o.hosts, ownHost{setting, host, required, privateOnly})
+	add := func(setting, name string, required, privateOnly bool) {
+		name = strings.Trim(name, "[]")
+		if name != "" && !strings.HasPrefix(name, "/") && !slices.ContainsFunc(o.hosts, func(h host) bool { return h.name == name && !h.privateOnly }) {
+			o.hosts = append(o.hosts, host{setting, name, required, privateOnly})
 		}
 	}
 	addURL := func(setting, raw string, required, privateOnly bool) {
@@ -80,27 +84,27 @@ func newOwnAddresses(cfg *config.Config, log *slog.Logger) *ownAddresses {
 	return o
 }
 
-// resolve returns the addresses as Deny ranges.
-func (o *ownAddresses) resolve(ctx context.Context) (dast.AddressPolicy, error) {
+// Resolve returns the addresses as Deny ranges.
+func (o *Addresses) Resolve(ctx context.Context) (dast.AddressPolicy, error) {
 	var out dast.AddressPolicy
 	for _, h := range o.hosts {
 		var ips []netip.Addr
-		if ip, err := netip.ParseAddr(h.host); err == nil {
+		if ip, err := netip.ParseAddr(h.name); err == nil {
 			ips = []netip.Addr{ip}
 		} else {
-			found, err := o.lookup(ctx, h.host)
+			found, err := o.lookup(ctx, h.name)
 			o.mu.Lock()
 			if err == nil && len(found) > 0 {
-				o.last[h.host] = found
+				o.last[h.name] = found
 			}
 			// A failed lookup leaves the last good answer standing.
-			ips = o.last[h.host]
+			ips = o.last[h.name]
 			o.mu.Unlock()
 			if len(ips) == 0 {
 				if h.required {
 					return dast.AddressPolicy{}, fmt.Errorf("%s doesn't resolve, so its address can't be kept out of reach", h.setting)
 				}
-				o.log.Warn("dynamic scan: a host of Warden's own settings doesn't resolve and isn't denied by address; list it in dast.deny_cidrs", "setting", h.setting)
+				o.log.Warn("dynamic scans: a host of Warden's own settings doesn't resolve and isn't denied by address; list it in dast.deny_cidrs", "setting", h.setting)
 			}
 		}
 		for _, ip := range ips {
@@ -116,25 +120,22 @@ func (o *ownAddresses) resolve(ctx context.Context) (dast.AddressPolicy, error) 
 	return out, nil
 }
 
-// systemResolvers are the worker's own DNS servers, for the proxy: gVisor
-// can't use Docker's embedded one. A loopback server (Docker's 127.0.0.11,
-// systemd-resolved) means nothing inside another container; with no other,
-// the proxy uses its container's.
-func systemResolvers(path string) []string {
-	f, err := os.Open(path)
+// Verifier is verify.Checker with Warden's own addresses denied, as the worker
+// has them when it checks again before a scan.
+type Verifier struct {
+	Own       *Addresses
+	Address   dast.AddressPolicy
+	Resolvers []string
+}
+
+// Check fails when an address that must be denied is unknown: nothing was sent
+// then, and it says nothing about the host.
+func (v *Verifier) Check(ctx context.Context, origin dast.Origin, token string, insecure bool) (verify.Result, error) {
+	own, err := v.Own.Resolve(ctx)
 	if err != nil {
-		return nil
+		return verify.Result{}, err
 	}
-	defer f.Close()
-	var out []string
-	for sc := bufio.NewScanner(f); sc.Scan(); {
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 2 || fields[0] != "nameserver" {
-			continue
-		}
-		if ip, err := netip.ParseAddr(fields[1]); err == nil && !ip.IsLoopback() && ip.Zone() == "" {
-			out = append(out, netip.AddrPortFrom(ip, 53).String())
-		}
-	}
-	return out
+	c := verify.Checker{Resolvers: v.Resolvers,
+		Address: dast.AddressPolicy{AllowPrivate: v.Address.AllowPrivate, Deny: slices.Concat(v.Address.Deny, own.Deny)}}
+	return c.Check(ctx, origin, token, insecure), nil
 }

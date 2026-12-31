@@ -48,6 +48,7 @@ type dastTargetRow struct {
 
 type dastVersionRow struct {
 	service.NewDASTVersion
+	Actors []service.DASTActor
 }
 
 type dastApprovalRow struct {
@@ -182,7 +183,14 @@ func (f *Fake) InsertDASTVersion(_ context.Context, v service.NewDASTVersion) er
 	if v.KeepSpec && len(list) > 0 {
 		v.Spec = list[len(list)-1].Spec
 	}
-	put(&f.st.dast.versions, v.TargetID, append(slices.Clone(list), dastVersionRow{v}))
+	actors := []service.DASTActor{}
+	for _, c := range f.st.dast.creds {
+		if c.TargetID == v.TargetID {
+			actors = append(actors, service.DASTActor{Name: c.Actor, Kind: c.Kind, IsDefault: c.IsDefault})
+		}
+	}
+	slices.SortFunc(actors, func(a, b service.DASTActor) int { return strings.Compare(a.Name, b.Name) })
+	put(&f.st.dast.versions, v.TargetID, append(slices.Clone(list), dastVersionRow{v, actors}))
 	return f.fail("InsertDASTVersion")
 }
 
@@ -315,7 +323,7 @@ func (f *Fake) DASTVersions(_ context.Context, targetID uuid.UUID, after *servic
 		if v.OrgID != f.org || after != nil && v.Version >= after.Version || len(out) == limit {
 			continue
 		}
-		x := service.DASTTargetVersion{Version: v.Version, CreatedBy: f.ref(v.CreatedBy), CreatedAt: service.Time(v.At)}
+		x := service.DASTTargetVersion{Version: v.Version, Actors: v.Actors, CreatedBy: f.ref(v.CreatedBy), CreatedAt: service.Time(v.At)}
 		if err := json.Unmarshal(v.Config, &x.Config); err != nil {
 			return nil, err
 		}
@@ -359,13 +367,13 @@ func (f *Fake) CountDASTEndpoints(_ context.Context, targetID uuid.UUID, ops [][
 
 func (f *Fake) dastApproval(a dastApprovalRow, now time.Time) service.DASTApproval {
 	t := f.st.dast.targets[a.TargetID]
-	version := 0
+	version, actors := 0, []service.DASTActor(nil)
 	for _, v := range f.st.dast.versions[a.TargetID] {
 		if v.ID == a.VersionID {
-			version = v.Version
+			version, actors = v.Version, v.Actors
 		}
 	}
-	out := service.DASTApproval{ID: a.ID, Version: version, Current: version == t.Current, Reason: a.Reason, Window: a.Window, Status: a.Status,
+	out := service.DASTApproval{ID: a.ID, Version: version, Current: version == t.Current, Actors: actors, Reason: a.Reason, Window: a.Window, Status: a.Status,
 		Target:      service.DASTApprovalTarget{ID: t.ID, ProjectID: t.ProjectID, Key: t.Key, Name: t.Name, BaseURL: t.BaseURL, Environment: t.Environment},
 		RequestedBy: f.ref(a.RequestedBy), DecidedBy: f.refp(a.DecidedBy), Note: a.Note,
 		ExpiresAt: service.Time(a.ExpiresAt), DecidedAt: timep(a.DecidedAt), CreatedAt: service.Time(a.CreatedAt)}
