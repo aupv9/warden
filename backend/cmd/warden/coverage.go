@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/domain/coverage"
 )
 
@@ -34,6 +35,7 @@ var reasonLabels = map[coverage.Reason]string{
 	coverage.Timeout:                "timed out",
 	coverage.ToolError:              "failed in the scanner",
 	coverage.UnresolvedDependencies: "manifests without a lockfile",
+	coverage.Limited:                "minified, very large or slow files that got a shorter analysis",
 }
 
 // settle fills in the gate's completeness from the scan. A server from before
@@ -67,6 +69,65 @@ func (g *gate) settle(s scanResp, allowIncomplete bool) {
 func ranOpengrep(s scanResp) bool {
 	return slices.Contains(s.Tools, "opengrep") ||
 		slices.ContainsFunc(s.ToolRuns, func(r toolRun) bool { return r.Tool == "opengrep" })
+}
+
+// ignoredContext is what the gate left out for one of --ignore-context's
+// values, as the server counted it.
+type ignoredContext struct {
+	Context string         `json:"code_context"`
+	Counts  map[string]int `json:"counts"`
+	KEV     int            `json:"kev"`
+}
+
+// contextNames are the values the CLI prints; a server can't make it say more.
+var contextNames = map[string]string{codecontext.Test: "test code", codecontext.Vendored: "vendored code", codecontext.Generated: "generated code"}
+
+// notCounted says, for each context that the gate ignored, what is in it. A
+// gate never ignores anything silently: an empty context is named too.
+func (g gate) notCounted(count func(severity string, n int) string, sep string) []string {
+	var out []string
+	for _, i := range g.Ignored {
+		name, ok := contextNames[i.Context]
+		if !ok {
+			continue
+		}
+		var n []string
+		for _, s := range []string{"critical", "high", "medium", "low"} {
+			n = append(n, count(s, i.Counts[s]))
+		}
+		if i.KEV > 0 {
+			n = append(n, fmt.Sprintf("known exploited %d", i.KEV))
+		}
+		out = append(out, name+" ("+strings.Join(n, sep)+")")
+	}
+	return out
+}
+
+// scope is " outside test code and vendored code" for a gate that ignores them.
+func (g gate) scope() string {
+	var names []string
+	for _, i := range g.Ignored {
+		if n, ok := contextNames[i.Context]; ok {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return " outside " + strings.Join(names, " and ")
+}
+
+// printIgnored says what --ignore-context left out. A server from before it
+// ignores the parameter and counts everything, which is the safe way round but
+// not what was asked for.
+func (c client) printIgnored(g gate) {
+	if len(c.o.ignoreContext) > 0 && g.IgnoreContext == nil {
+		c.printf("==> warning: this server doesn't know --ignore-context; every issue counts\n")
+		return
+	}
+	if n := g.notCounted(func(s string, n int) string { return fmt.Sprintf("%s %d", s, n) }, ", "); len(n) > 0 {
+		c.printf("==> not counted (--ignore-context): %s\n", strings.Join(n, "; "))
+	}
 }
 
 func (g gate) incomplete() bool { return g.Complete != nil && !*g.Complete }

@@ -82,6 +82,10 @@ public class InjectionController : ControllerBase
         using var reader = new StreamReader(Request.Body);
         // ok: path-traversal
         using var form = new StreamReader(upload.OpenReadStream());
+        // ok: path-traversal
+        System.IO.File.WriteAllText(Path.Combine(name, Guid.NewGuid().ToString()), string.Empty);
+        // ruleid: path-traversal
+        System.IO.File.WriteAllText(Path.Combine(name, Guid.NewGuid() + ".txt"), string.Empty);
         // ruleid: path-traversal
         return PhysicalFile("/srv/files/" + name, "application/pdf");
     }

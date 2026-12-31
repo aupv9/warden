@@ -160,19 +160,28 @@ func (f *Fake) seen(scan uuid.UUID) []uuid.UUID {
 	return out
 }
 
-func (f *Fake) ScanIssueCounts(_ context.Context, scan uuid.UUID) (service.SeverityCounts, int, error) {
+func (f *Fake) ScanIssueCounts(_ context.Context, scan uuid.UUID) ([]service.ContextCounts, error) {
 	if err := f.fail("ScanIssueCounts"); err != nil {
-		return service.SeverityCounts{}, 0, err
+		return nil, err
 	}
-	var c service.SeverityCounts
-	kev := 0
+	by := map[string]*service.ContextCounts{}
 	for _, id := range f.seen(scan) {
-		c.Add(f.st.Issues[id].Severity, 1)
-		if f.intel(f.st.Issues[id].CVE).KEVAdded != nil {
-			kev++
+		i := f.st.Issues[id]
+		c := by[i.context()]
+		if c == nil {
+			c = &service.ContextCounts{Context: i.context()}
+			by[c.Context] = c
+		}
+		c.Counts.Add(i.Severity, 1)
+		if f.intel(i.CVE).KEVAdded != nil {
+			c.KEV++
 		}
 	}
-	return c, kev, nil
+	var out []service.ContextCounts
+	for _, c := range by {
+		out = append(out, *c)
+	}
+	return out, nil
 }
 
 // AddScanReopen records that scan reopened issue, as results.Process does: a
@@ -185,7 +194,8 @@ func (f *Fake) AddScanReopen(issue, scan uuid.UUID) {
 }
 
 // ScanNewIssues: created means IssueRow.ScanID (first seen) is the scan; reopened
-// means a system event with the scan's reopen note.
+// means a system event with the scan's reopen note, or its note of a rule that
+// rates the flaw worse.
 func (f *Fake) ScanNewIssues(_ context.Context, scan uuid.UUID, issueIDs []uuid.UUID) ([]uuid.UUID, error) {
 	if err := f.fail("ScanNewIssues"); err != nil {
 		return nil, err
@@ -198,7 +208,8 @@ func (f *Fake) ScanNewIssues(_ context.Context, scan uuid.UUID, issueIDs []uuid.
 		}
 		reopened := slices.ContainsFunc(f.st.Events, func(e eventRow) bool {
 			return e.IssueID == id && e.ActorID == nil && e.Type == results.EventStatusChanged && e.To != nil &&
-				*e.To == "reopened" && e.Note != nil && *e.Note == results.ReopenNote(scan)
+				*e.To == "reopened" && e.Note != nil && *e.Note == results.ReopenNote(scan) ||
+				e.IssueID == id && e.ActorID == nil && e.Type == results.EventSeverityChanged && e.Note != nil && *e.Note == results.WorseNote(scan)
 		})
 		if i.ScanID == scan || reopened {
 			out = append(out, id)
@@ -207,23 +218,23 @@ func (f *Fake) ScanNewIssues(_ context.Context, scan uuid.UUID, issueIDs []uuid.
 	return out, nil
 }
 
-func (f *Fake) ScanIssues(_ context.Context, scan uuid.UUID, severities []string, kev bool, now time.Time, limit int) ([]service.IssueSummary, error) {
+func (f *Fake) ScanIssues(_ context.Context, scan uuid.UUID, q service.ScanIssueQuery) ([]service.IssueSummary, error) {
 	if err := f.fail("ScanIssues"); err != nil {
 		return nil, err
 	}
 	var out []service.IssueSummary
 	for _, id := range f.seen(scan) {
 		i := f.st.Issues[id]
-		if slices.Contains(severities, i.Severity) || kev && f.intel(i.CVE).KEVAdded != nil {
-			out = append(out, f.summary(id, now))
+		if (slices.Contains(q.Severities, i.Severity) || q.KEV && f.intel(i.CVE).KEVAdded != nil) && !slices.Contains(q.IgnoreContexts, i.context()) {
+			out = append(out, f.summary(id, q.Now))
 		}
 	}
 	rank := func(s string) int { return slices.Index([]string{"critical", "high", "medium", "low", "info"}, s) }
 	slices.SortFunc(out, func(a, b service.IssueSummary) int {
-		return cmp.Or(cmp.Compare(rank(a.Severity), rank(b.Severity)), cmp.Compare(a.Key, b.Key))
+		return cmp.Or(cmp.Compare(rank(a.Severity), rank(b.Severity)), appFirst(a, b), cmp.Compare(a.Key, b.Key))
 	})
-	if len(out) > limit {
-		out = out[:limit]
+	if len(out) > q.Limit {
+		out = out[:q.Limit]
 	}
 	return out, nil
 }

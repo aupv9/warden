@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/domain/compliance"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
@@ -49,6 +50,7 @@ type IssueFilter struct {
 	OWASP        string
 	Dependency   string
 	Reachability string
+	CodeContext  []string
 	Q            string
 	Sort         string
 	PageParams
@@ -94,6 +96,13 @@ func (s *Service) issueQuery(a *Actor, f IssueFilter) (IssueQuery, error) {
 			continue
 		}
 		q.Confidences = appendUnique(q.Confidences, c)
+	}
+	for _, c := range splitValues(f.CodeContext) {
+		if !slices.Contains(codecontext.All, c) {
+			fe.add("code_context", "unknown code context "+strconv.Quote(c))
+			continue
+		}
+		q.CodeContexts = appendUnique(q.CodeContexts, c)
 	}
 	if f.OWASP != "" {
 		if !knownOWASP(f.OWASP) {
@@ -243,7 +252,7 @@ func appendUnique(s []string, v string) []string {
 
 func issueCursor(sort string) func(IssueSummary) any {
 	return func(i IssueSummary) any {
-		c := IssueCursor{Sort: sort, ID: i.ID}
+		c := IssueCursor{Sort: sort, ID: i.ID, Other: i.CodeContext != codecontext.App && (sort == SortDueAt || sort == SortSeverity)}
 		switch sort {
 		case SortDueAt:
 			if i.DueAt != nil {

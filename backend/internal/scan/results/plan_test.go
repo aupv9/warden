@@ -32,7 +32,7 @@ func runs(st map[string]sandbox.ToolStatus) []sandbox.ToolRun {
 }
 
 func existing(f sarif.Finding, st issuestate.Status, lastSeen uuid.UUID) ExistingIssue {
-	return ExistingIssue{ID: uuid.New(), Fingerprint: fpOf(f), Tool: f.Tool, Status: st, Severity: f.Severity, LastSeenScanID: lastSeen}
+	return ExistingIssue{ID: uuid.New(), Fingerprint: fpOf(f), Tool: f.Tool, RuleID: f.RuleID, FilePath: f.FilePath, Status: st, Severity: f.Severity, LastSeenScanID: lastSeen}
 }
 
 var (
@@ -361,5 +361,27 @@ func TestAutoFixNeedsTheRuleToHaveLooked(t *testing.T) {
 		Findings: map[string][]sarif.Finding{"opengrep": {fA}}})
 	if len(p.Seen) != 1 || len(p.New) != 0 {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// A run that didn't get to some files keeps what it found in the others, and
+// fixes issues in those only.
+func TestPartialRunCountsForTheFilesItSaw(t *testing.T) {
+	kept, gone, unseen := finding("opengrep", "sqli", "a.py", 1), finding("opengrep", "sqli", "b.py", 2), finding("opengrep", "sqli", "slow.py", 3)
+	fresh := finding("opengrep", "sqli", "c.py", 4)
+	in := PlanInput{
+		ScanID: scanB, GuardRatio: 0.5,
+		Runs:      []sandbox.ToolRun{{Tool: "opengrep", Status: sandbox.Timeout, Partial: true}},
+		Findings:  map[string][]sarif.Finding{"opengrep": {kept, fresh}},
+		Existing:  []ExistingIssue{existing(kept, issuestate.Open, scanA), existing(gone, issuestate.Open, scanA), existing(unseen, issuestate.Open, scanA)},
+		Unscanned: map[string]map[string][]string{"opengrep": {"slow.py": nil}},
+	}
+	p, err := BuildPlan(in)
+	if err != nil || len(p.New) != 1 || len(p.Seen) != 1 || len(p.Fix) != 1 || p.Fix[0].FilePath != "b.py" || p.ToolCounts["opengrep"] != 2 {
+		t.Errorf("%+v %v", p, err)
+	}
+	in.Runs[0].Partial = false
+	if p, err := BuildPlan(in); err != nil || len(p.New)+len(p.Seen)+len(p.Fix) != 0 {
+		t.Errorf("a run that timed out without results: %+v %v", p, err)
 	}
 }

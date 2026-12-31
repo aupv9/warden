@@ -39,6 +39,15 @@ rules:
                         delegate { return true; }
                     - pattern: |
                         delegate ($T1 $A, $T2 $B, $T3 $C, $T4 $D) { return true; }
+      # Under a condition that says so: a setting of the operator (insecure, skip_tls_verify) or a loopback address
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if (<... $OPT ...>) $THEN
+            - metavariable-regex:
+                metavariable: $OPT
+                regex: (?i)^[$\w.>()-]*(insecure|is_?loopback|is_?local(host)?|untrusted|self_?signed|trust_?(all|any|server|cert)|(skip|ignore|disable|without|allow|accept|bypass|no)_?(all|any|invalid|bad)?_?(tls|ssl|cert|host_?name|verif|valid|check|x509))[$\w]*(\([^()]*\))?$
 
   - id: jwt-signature-not-verified
     languages: [csharp]
@@ -134,7 +143,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:

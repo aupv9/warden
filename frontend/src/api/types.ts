@@ -211,7 +211,9 @@ export interface Scan {
   file_size: number;
   tools: Tool[];
   error_code: string | null;
-  stats: { new: number; fixed: number; reopened: number; total: number };
+  /** v0.8: `merged` counts issues closed because another one stands for the same flaw; they are
+   *  not in `fixed`. */
+  stats: { new: number; fixed: number; reopened: number; total: number; merged: number };
   created_by: UserRef;
   created_at: Timestamp;
   queued_at: Timestamp | null;
@@ -258,7 +260,8 @@ export type CoverageReason =
   | "parse_error"
   | "timeout"
   | "tool_error"
-  | "unresolved_dependencies";
+  | "unresolved_dependencies"
+  | "limited";
 
 export interface CoverageSkip {
   /** The scanner; "" for the upload check, before any scanner ran. */
@@ -387,8 +390,14 @@ export interface IssueSummary {
   /** v0.8 wave 2: whether the project's code imports the vulnerable package; null: unknown. Like
    *  KEV and EPSS it only ranks: never severity, status or SLA. */
   reachability: Reachability | null;
+  /** v0.8: whose code the issue is in, from its path and the start of the file. Ranking only, and
+   *  "app" whenever the server isn't sure. */
+  code_context: CodeContext;
+  /** v0.8: other rules that report the same flaw at the same place. */
+  also_rules: string[];
 }
 
+export type CodeContext = "app" | "test" | "vendored" | "generated";
 export type Confidence = "high" | "medium" | "low";
 export type DependencyKind = "direct" | "indirect";
 export type Reachability = "imported" | "not_imported";
@@ -444,6 +453,8 @@ export interface Issue extends IssueSummary {
   /** v0.8 wave 2: OWASP Top 10 2021 category ids ("A03:2021"), derived from the CWEs when read.
    *  Optional until the endpoint has it (contract.check.ts). */
   owasp: string[];
+  /** v0.8: set on an issue that was closed (Fixed) because this other one stands for the same flaw. */
+  duplicate_of: { id: UUID; key: string } | null;
 }
 
 export interface IssueImageLayer {
@@ -497,7 +508,8 @@ export type IssueEventType =
   | "severity_changed"
   | "commented"
   | "exception_requested"
-  | "exception_decided";
+  | "exception_decided"
+  | "merged";
 
 export interface IssueEvent {
   id: UUID;
@@ -666,6 +678,10 @@ export interface Gate {
   incomplete_tools: string[];
   /** Whether an incomplete scan fails the gate (default true; `warden scan --allow-incomplete`). */
   fail_on_incomplete: boolean;
+  /** v0.8: contexts the caller asked not to count (`warden scan --ignore-context`), and what that
+   *  left out of the counts and of `blocking`. */
+  ignore_context: Exclude<CodeContext, "app">[];
+  ignored: { code_context: Exclude<CodeContext, "app">; counts: SeverityCounts; kev: number }[];
 }
 
 // ---- v0.8 wave 2: compliance and upgrades ----

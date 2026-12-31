@@ -1,0 +1,39 @@
+namespace Example.Data;
+
+public class CustomerStore
+{
+    private const string Table = "Customers";
+
+    public DataSet Find(string email, string table, string column)
+    {
+        // ruleid: sql-quoted-argument
+        var adapter = new SqlDataAdapter("SELECT * FROM Customers WHERE Email = '" + email + "'", _conn);
+        string sql = "SELECT * FROM Customers WHERE Name LIKE '%" + email.Trim() + "%' AND Active = 1";
+        // ruleid: sql-quoted-argument
+        var cmd = new MySqlCommand(sql, _conn);
+        // ruleid: sql-quoted-argument
+        cmd.CommandText = $"SELECT * FROM Customers WHERE Email = '{email}'";
+        // ok: sql-quoted-argument
+        cmd.CommandText = "UPDATE " + Table + " SET Active = 1 WHERE Email = @email";
+        // ok: sql-quoted-argument
+        cmd.CommandText = $"SELECT {column} FROM {table} WHERE Email = @email";
+        // ok: sql-quoted-argument
+        cmd.CommandText = "SELECT * FROM Customers WHERE Email = '" + email.Replace("'", "''") + "'";
+        // ok: sql-quoted-argument
+        cmd.CommandText = "SELECT * FROM " + table + " WHERE Kind = '" + Table + "'";
+        return Fill(adapter);
+    }
+
+    public void Run(SqlCommand command, string sql)
+    {
+        // ok: sql-quoted-argument
+        command.CommandText = sql;
+    }
+
+    // Only this class calls it, with names of its own.
+    private static void CheckColumn(SqlCommand command, string table, string column)
+    {
+        // ok: sql-quoted-argument
+        command.CommandText = $"SELECT COUNT(1) FROM pragma_table_xinfo('{table}') WHERE lower(name) = '{column}'";
+    }
+}

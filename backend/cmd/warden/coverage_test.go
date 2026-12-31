@@ -113,3 +113,65 @@ func TestCommentBodySaysWhatIsMissing(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+func TestIgnoreContext(t *testing.T) {
+	ignoring := map[string]any{"status": "completed", "finished": true, "pass": true, "fail_on": "high", "counts": map[string]int{"low": 1}, "blocking": []any{},
+		"ignore_context": []string{"test", "vendored"}, "ignored": []any{
+			map[string]any{"code_context": "test", "counts": map[string]int{"critical": 1, "high": 2}, "kev": 0},
+			map[string]any{"code_context": "vendored", "counts": map[string]int{}, "kev": 1},
+			map[string]any{"code_context": "x\x1b[2J", "counts": map[string]int{}, "kev": 0}}}
+	f := newFakeServer(t)
+	f.gate = ignoring
+	r := f.run(t, f.token, testDeps(), "--ignore-context", "test, vendored,test")
+	if r.code != exitPass || strings.Join(f.ignoreContext, " ") != "test vendored" || strings.Contains(r.stdout, "\x1b") ||
+		!strings.Contains(r.stdout, "==> not counted (--ignore-context): test code (critical 1, high 2, medium 0, low 0); vendored code (critical 0, high 0, medium 0, low 0, known exploited 1)\n") ||
+		!strings.Contains(r.stdout, "no active issues at or above high outside test code and vendored code (") {
+		t.Fatalf("%v %+v", f.ignoreContext, r)
+	}
+	// Nothing is asked for by default, and nothing said.
+	f = newFakeServer(t)
+	if r := f.run(t, f.token, testDeps()); r.code != exitPass || f.ignoreContext != nil || strings.Contains(r.stdout, "ignore-context") {
+		t.Fatalf("%v %+v", f.ignoreContext, r)
+	}
+	// An older server counts everything: the gate is stricter than asked, and
+	// says so.
+	f = newFakeServer(t)
+	failingGate(f)
+	if r := f.run(t, f.token, testDeps(), "--ignore-context", "test"); r.code != exitGateFailed || !strings.Contains(r.stdout, "doesn't know --ignore-context; every issue counts") {
+		t.Fatalf("%+v", r)
+	}
+	for _, bad := range []string{"app", "test,app", "Test", "all"} {
+		if r := newFakeServer(t).run(t, f.token, testDeps(), "--ignore-context", bad); r.code != exitError || !strings.Contains(r.stderr, "--ignore-context: must be test, vendored or generated") {
+			t.Fatalf("%s: %+v", bad, r)
+		}
+	}
+}
+
+func TestCommentBodySaysWhatIsNotCounted(t *testing.T) {
+	c := bodyClient()
+	g := gate{Status: "completed", Finished: true, Pass: true, FailOn: "high", Counts: map[string]int{}, IgnoreContext: []string{"test"},
+		Ignored: []ignoredContext{{Context: "test", Counts: map[string]int{"critical": 1}}}}
+	body := c.commentBody(g, "x")
+	checkBody(t, c, body)
+	if !strings.Contains(body, "### Warden: passed\n\nNo active issues at or above High outside test code.\n") ||
+		!strings.Contains(body, "\n**Not counted:** this gate ignores test code (Critical 1 · High 0 · Medium 0 · Low 0).\n") {
+		t.Fatal(body)
+	}
+	// A failing gate that ignores nothing marks where each issue is.
+	g = gate{Status: "completed", Finished: true, FailOn: "high", Counts: map[string]int{"high": 2}, Blocking: []issue{
+		{Key: "WEB-1", Severity: "high", CodeContext: "app"}, {Key: "WEB-2", Severity: "high", CodeContext: "vendored", KEV: true}}}
+	body = c.commentBody(g, "x")
+	checkBody(t, c, body)
+	if strings.Contains(body, "Not counted") || strings.Count(body, "In vendored code") != 1 || strings.Contains(body, "In app") {
+		t.Fatal(body)
+	}
+}
+
+func TestLimitedFilesAreNamed(t *testing.T) {
+	f := newFakeServer(t)
+	f.scanExtra = map[string]any{"coverage": map[string]any{"files": 9, "languages": []any{},
+		"skipped": []any{map[string]any{"tool": "opengrep", "reason": "limited", "count": 4, "examples": []string{}}}}}
+	if r := f.run(t, f.token, testDeps()); !strings.Contains(r.stdout, "4 minified, very large or slow files that got a shorter analysis (opengrep)") {
+		t.Fatalf("%+v", r)
+	}
+}

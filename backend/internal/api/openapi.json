@@ -601,13 +601,18 @@
               },
               "total": {
                 "type": "integer"
+              },
+              "merged": {
+                "type": "integer",
+                "description": "Issues closed because another issue stands for the same flaw. Not counted in fixed."
               }
             },
             "required": [
               "new",
               "fixed",
               "reopened",
-              "total"
+              "total",
+              "merged"
             ],
             "additionalProperties": false
           },
@@ -999,6 +1004,16 @@
               null
             ],
             "description": "Whether the project's code imports the vulnerable package; null when unknown. Only ranks: never changes severity, status or SLA."
+          },
+          "code_context": {
+            "$ref": "#/components/schemas/CodeContext"
+          },
+          "also_rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it."
           }
         },
         "required": [
@@ -1026,7 +1041,9 @@
           "external_tool",
           "confidence",
           "dependency",
-          "reachability"
+          "reachability",
+          "code_context",
+          "also_rules"
         ],
         "additionalProperties": false
       },
@@ -1463,6 +1480,41 @@
               "$ref": "#/components/schemas/OWASPCategory"
             },
             "description": "OWASP Top 10 2021 categories, from the issue's CWEs by OWASP's own lists. A tool that names no CWE implies one: Gitleaks CWE-798 (A07), Trivy vulnerabilities and malicious packages CWE-1035 (A06), Checkov CWE-16 (A05)."
+          },
+          "code_context": {
+            "$ref": "#/components/schemas/CodeContext"
+          },
+          "also_rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it."
+          },
+          "duplicate_of": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on an issue that was closed (status fixed) because this other one stands for the same flaw."
           }
         },
         "required": [
@@ -1513,7 +1565,10 @@
           "reachability",
           "data_flow",
           "dependency_path",
-          "owasp"
+          "owasp",
+          "code_context",
+          "also_rules",
+          "duplicate_of"
         ],
         "additionalProperties": false
       },
@@ -1534,7 +1589,8 @@
               "severity_changed",
               "commented",
               "exception_requested",
-              "exception_decided"
+              "exception_decided",
+              "merged"
             ]
           },
           "actor": {
@@ -2717,7 +2773,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`."
+            "description": "Ids from blocking that this scan created or reopened, or whose flaw another rule now rates worse than any did before (the rest were already open), for `warden scan --comment`."
           },
           "complete": {
             "type": "boolean",
@@ -2732,6 +2788,48 @@
           },
           "fail_on_incomplete": {
             "type": "boolean"
+          },
+          "ignore_context": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "test",
+                "vendored",
+                "generated"
+              ]
+            },
+            "description": "The code contexts the caller asked to ignore."
+          },
+          "ignored": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code_context": {
+                  "type": "string",
+                  "enum": [
+                    "test",
+                    "vendored",
+                    "generated"
+                  ]
+                },
+                "counts": {
+                  "$ref": "#/components/schemas/SeverityCounts"
+                },
+                "kev": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "code_context",
+                "counts",
+                "kev"
+              ],
+              "additionalProperties": false
+            },
+            "description": "What ignore_context left out of counts, kev and blocking: one entry for each context asked for."
           }
         },
         "required": [
@@ -2747,7 +2845,9 @@
           "blocking_new",
           "complete",
           "incomplete_tools",
-          "fail_on_incomplete"
+          "fail_on_incomplete",
+          "ignore_context",
+          "ignored"
         ],
         "additionalProperties": false,
         "description": "counts: active issues (open, assigned, in_progress, reopened) seen in this scan. false_positive and risk_accepted issues never block."
@@ -4875,8 +4975,10 @@
               "parse_error",
               "timeout",
               "tool_error",
-              "unresolved_dependencies"
-            ]
+              "unresolved_dependencies",
+              "limited"
+            ],
+            "description": "limited: a minified, bundled, very large or very slow file that got a shorter analysis."
           },
           "count": {
             "type": "integer",
@@ -5127,6 +5229,16 @@
           "issue_ids"
         ],
         "additionalProperties": false
+      },
+      "CodeContext": {
+        "type": "string",
+        "enum": [
+          "app",
+          "test",
+          "vendored",
+          "generated"
+        ],
+        "description": "Where the finding's code is, by its path and, for generated or minified files, its content: the application's own (app, also when unsure), a test, somebody else's code in the repository (vendored), or generated or minified. Only labels, filters and ranks: never changes severity, status or SLA."
       }
     }
   },
@@ -8297,6 +8409,19 @@
             "explode": true
           },
           {
+            "name": "code_context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CodeContext"
+              }
+            },
+            "description": "Repeatable. Where the code is. Issues that no scan has looked at since the upgrade to 0.8 count as app.",
+            "explode": true
+          },
+          {
             "name": "owasp",
             "in": "query",
             "required": false,
@@ -8339,7 +8464,7 @@
               "type": "string",
               "maxLength": 200
             },
-            "description": "Title, rule_id or file_path substring, or an issue key such as WEB-41."
+            "description": "Title, rule_id, also_rules or file_path substring, or an issue key such as WEB-41."
           },
           {
             "name": "sort",
@@ -8354,7 +8479,8 @@
                 "-epss"
               ],
               "default": "due_at"
-            }
+            },
+            "description": "Within one due date (due_at) or severity (-severity), the application's own code (code_context app) comes first."
           },
           {
             "name": "limit",
@@ -8604,6 +8730,19 @@
               }
             },
             "description": "Repeatable. The rule's confidence; issues whose rule states none (every tool but Opengrep) match no value.",
+            "explode": true
+          },
+          {
+            "name": "code_context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CodeContext"
+              }
+            },
+            "description": "Repeatable. Where the code is. Issues that no scan has looked at since the upgrade to 0.8 count as app.",
             "explode": true
           },
           {
@@ -10256,6 +10395,24 @@
               "default": true
             },
             "description": "Fail a scan that finished without one of its tools (incomplete_tools): what a scanner that crashed or timed out would have found is unknown."
+          },
+          {
+            "name": "ignore_context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "test",
+                  "vendored",
+                  "generated"
+                ]
+              }
+            },
+            "description": "Repeatable. Code contexts whose issues don't count, whatever they are (secrets and KEV included). None by default: whoever writes the code chooses its paths, so moving a file into tests/ would get it past the gate. ignored in the answer says what was left out.",
+            "explode": true
           }
         ],
         "responses": {
@@ -12794,7 +12951,7 @@
         ],
         "operationId": "exportIssuesCSV",
         "summary": "The issue list as CSV (same filters and visibility)",
-        "description": "Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, confidence, owasp (space-separated category ids). An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.",
+        "description": "Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, confidence, owasp (space-separated category ids), code_context. An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.",
         "parameters": [
           {
             "name": "project_id",
@@ -12954,6 +13111,19 @@
             "explode": true
           },
           {
+            "name": "code_context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CodeContext"
+              }
+            },
+            "description": "Repeatable. Where the code is. Issues that no scan has looked at since the upgrade to 0.8 count as app.",
+            "explode": true
+          },
+          {
             "name": "owasp",
             "in": "query",
             "required": false,
@@ -12996,7 +13166,7 @@
               "type": "string",
               "maxLength": 200
             },
-            "description": "Title, rule_id or file_path substring, or an issue key such as WEB-41."
+            "description": "Title, rule_id, also_rules or file_path substring, or an issue key such as WEB-41."
           },
           {
             "name": "sort",
@@ -13011,7 +13181,8 @@
                 "-epss"
               ],
               "default": "due_at"
-            }
+            },
+            "description": "Within one due date (due_at) or severity (-severity), the application's own code (code_context app) comes first."
           }
         ],
         "responses": {

@@ -17,15 +17,27 @@ rules:
       security-severity: "7.4"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
-    pattern-either:
-      - pattern: |
-          void checkServerTrusted(X509Certificate[] $CHAIN, String $TYPE, ...) { }
-      - pattern: |
-          void checkServerTrusted(X509Certificate[] $CHAIN, String $TYPE, ...) { return; }
-      - pattern: InsecureTrustManagerFactory.INSTANCE
-      - pattern: TrustAllStrategy.INSTANCE
-      - pattern: new TrustAllStrategy()
-      - pattern: $B.loadTrustMaterial(..., ($CHAIN, $TYPE) -> true)
+    patterns:
+      - pattern-either:
+          - pattern: |
+              void checkServerTrusted(X509Certificate[] $CHAIN, String $TYPE, ...) { }
+          - pattern: |
+              void checkServerTrusted(X509Certificate[] $CHAIN, String $TYPE, ...) { return; }
+          - pattern: InsecureTrustManagerFactory.INSTANCE
+          - pattern: TrustAllStrategy.INSTANCE
+          - pattern: new TrustAllStrategy()
+          - pattern: $B.loadTrustMaterial(..., ($CHAIN, $TYPE) -> true)
+      # Under a condition that says so: a setting of the operator (insecure, skip_tls_verify) or a loopback address
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if (<... $OPT ...>) { ... }
+                - pattern: |
+                    if (<... $OPT ...>) $THEN;
+            - metavariable-regex:
+                metavariable: $OPT
+                regex: (?i)^[$\w.>()-]*(insecure|is_?loopback|is_?local(host)?|untrusted|self_?signed|trust_?(all|any|server|cert)|(skip|ignore|disable|without|allow|accept|bypass|no)_?(all|any|invalid|bad)?_?(tls|ssl|cert|host_?name|verif|valid|check|x509))[$\w]*(\([^()]*\))?$
 
   - id: tls-hostname-verification-disabled
     languages: [java]
@@ -44,22 +56,34 @@ rules:
       security-severity: "7.4"
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
-    pattern-either:
-      - pattern: |
-          boolean verify(String $HOST, SSLSession $S) { return true; }
-      - patterns:
-          - pattern-either:
-              - pattern: $C.$SET(($HOST, $S) -> true)
-              - pattern: $C.$SET(($HOST, $S) -> { return true; })
-          - metavariable-regex:
-              metavariable: $SET
-              regex: (?i).*hostnameVerifier$
-      - pattern: HostnameVerifier $V = ($HOST, $S) -> true;
-      - pattern: NoopHostnameVerifier.INSTANCE
-      - pattern: new NoopHostnameVerifier()
-      - pattern: new AllowAllHostnameVerifier()
-      - pattern: SSLSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
-      - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+    patterns:
+      - pattern-either:
+          - pattern: |
+              boolean verify(String $HOST, SSLSession $S) { return true; }
+          - patterns:
+              - pattern-either:
+                  - pattern: $C.$SET(($HOST, $S) -> true)
+                  - pattern: $C.$SET(($HOST, $S) -> { return true; })
+              - metavariable-regex:
+                  metavariable: $SET
+                  regex: (?i).*hostnameVerifier$
+          - pattern: HostnameVerifier $V = ($HOST, $S) -> true;
+          - pattern: NoopHostnameVerifier.INSTANCE
+          - pattern: new NoopHostnameVerifier()
+          - pattern: new AllowAllHostnameVerifier()
+          - pattern: SSLSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+          - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+      # Under a condition that says so: a setting of the operator (insecure, skip_tls_verify) or a loopback address
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    if (<... $OPT ...>) { ... }
+                - pattern: |
+                    if (<... $OPT ...>) $THEN;
+            - metavariable-regex:
+                metavariable: $OPT
+                regex: (?i)^[$\w.>()-]*(insecure|is_?loopback|is_?local(host)?|untrusted|self_?signed|trust_?(all|any|server|cert)|(skip|ignore|disable|without|allow|accept|bypass|no)_?(all|any|invalid|bad)?_?(tls|ssl|cert|host_?name|verif|valid|check|x509))[$\w]*(\([^()]*\))?$
 
   - id: jwt-signature-not-verified
     languages: [java]
@@ -118,7 +142,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern-either:

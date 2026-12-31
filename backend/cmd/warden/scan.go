@@ -57,6 +57,7 @@ type issue struct {
 	PackageName    *string `json:"package_name"`
 	PackageVersion *string `json:"package_version"`
 	KEV            bool    `json:"kev"`
+	CodeContext    string  `json:"code_context"`
 }
 
 type gate struct {
@@ -73,6 +74,9 @@ type gate struct {
 	// Complete is nil from servers before fail_on_incomplete; settle fills it.
 	Complete        *bool    `json:"complete"`
 	IncompleteTools []string `json:"incomplete_tools"`
+	// IgnoreContext is nil from servers before --ignore-context.
+	IgnoreContext []string         `json:"ignore_context"`
+	Ignored       []ignoredContext `json:"ignored"`
 	// From the scan, not the gate (settle).
 	runs    []toolRun
 	noRules []coverage.Language
@@ -261,6 +265,10 @@ func scan(ctx context.Context, o options, d deps) (int, error) {
 	}
 	// Older servers ignore this parameter (settle makes up for it).
 	gatePath += "&fail_on_incomplete=" + strconv.FormatBool(!o.allowIncomplete)
+	// So do they this one (printIgnored).
+	for _, x := range o.ignoreContext {
+		gatePath += "&ignore_context=" + url.QueryEscape(x)
+	}
 	var g gate
 	if err := c.call(ctx, "GET", gatePath, nil, &g); err != nil {
 		return exitError, err
@@ -458,8 +466,9 @@ func (c client) cancelScan(scanPath string) {
 func (c client) report(g gate, scanID string) int {
 	counts := fmt.Sprintf("critical %d, high %d, medium %d, low %d", g.Counts["critical"], g.Counts["high"], g.Counts["medium"], g.Counts["low"])
 	c.printGaps(g)
+	c.printIgnored(g)
 	if g.Pass {
-		c.printf("PASS: scan %s (%s); no active issues at or above %s (%s)\n", clean(scanID), clean(g.Status), clean(g.FailOn), counts)
+		c.printf("PASS: scan %s (%s); no active issues at or above %s%s (%s)\n", clean(scanID), clean(g.Status), clean(g.FailOn), g.scope(), counts)
 		return exitPass
 	}
 	if !g.Finished { // not expected: the CLI waits for the scan to finish

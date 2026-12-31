@@ -39,12 +39,13 @@ func newWorld() world {
 			Findings: map[string][]sarif.Finding{"opengrep": {a, b, n}}},
 		steps: []dbtest.Step{
 			{Prefix: "SELECT status FROM scan WHERE id = $1 AND project_id = $2 FOR UPDATE", Rows: row("running")},
-			{Prefix: "SELECT issue_seq FROM project WHERE id = $1 FOR UPDATE", Rows: row(7)},
+			{Prefix: "SELECT key FROM project WHERE id = $1 FOR UPDATE", Rows: row("WEB")},
 			{Prefix: "SELECT sla_days, license_policy FROM organization", Rows: row([]byte(`{"critical":7,"high":30,"medium":90,"low":180}`), []byte(`{}`))},
+			{Prefix: "SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool = 'opengrep' ORDER BY id FOR UPDATE"},
 			{Prefix: "SELECT id, fingerprint", Rows: [][]any{
-				{uuid.New(), fpOf(a), "opengrep", a.RuleID, a.FilePath, "open", "low", false, prev},
-				{uuid.New(), fpOf(b), "opengrep", b.RuleID, b.FilePath, "fixed", "high", false, prev},
-				{uuid.New(), fpOf(c), "opengrep", c.RuleID, c.FilePath, "in_progress", "high", false, prev},
+				{uuid.New(), fpOf(a), "opengrep", a.RuleID, a.FilePath, "open", "low", false, prev, 1, nil, nil, nil, false, false, false},
+				{uuid.New(), fpOf(b), "opengrep", b.RuleID, b.FilePath, "fixed", "high", false, prev, 2, nil, nil, nil, false, false, false},
+				{uuid.New(), fpOf(c), "opengrep", c.RuleID, c.FilePath, "in_progress", "high", false, prev, 3, nil, nil, nil, false, false, false},
 			}},
 			{Prefix: "SELECT assign_rules FROM project", Rows: row([]byte(`[]`))},
 			{Prefix: "UPDATE project SET issue_seq = issue_seq + $2", Rows: row(8), Args: func(args []any) error {
@@ -83,7 +84,7 @@ func newWorld() world {
 			{Prefix: "INSERT INTO issue_event", Affected: 1, Args: eventType(EventStatusChanged)},
 			{Prefix: "UPDATE scan_tool_run SET findings_count", Affected: 1},
 			{Prefix: "UPDATE scan SET status = $2, error_code = NULL", Affected: 1, Args: func(args []any) error {
-				if args[1] != "partial" || string(args[2].([]byte)) != `{"new":1,"fixed":1,"reopened":1,"total":3}` ||
+				if args[1] != "partial" || string(args[2].([]byte)) != `{"new":1,"fixed":1,"reopened":1,"total":3,"merged":0}` ||
 					string(args[5].([]byte)) != `[]` {
 					return fmt.Errorf("%v %s %s", args[1], args[2], args[5])
 				}
@@ -170,7 +171,7 @@ func TestProcessRejectsCorruptSLA(t *testing.T) {
 
 func TestProcessRejectsBadIssueRows(t *testing.T) {
 	w := newWorld()
-	steps := append(w.steps[:3:3], dbtest.Step{Prefix: "SELECT id, fingerprint", Rows: [][]any{{"short"}}})
+	steps := append(w.steps[:4:4], dbtest.Step{Prefix: "SELECT id, fingerprint", Rows: [][]any{{"short"}}})
 	if _, err := Process(context.Background(), dbtest.New(t, steps...), w.in); err == nil {
 		t.Fatal("bad rows accepted")
 	}

@@ -29,8 +29,9 @@ func assignWorld(rules string, members [][]any) (Input, []dbtest.Step, uuid.UUID
 	}
 	steps := []dbtest.Step{
 		{Prefix: "SELECT status FROM scan", Rows: row("running")},
-		{Prefix: "SELECT issue_seq FROM project", Rows: row(0)},
+		{Prefix: "SELECT key FROM project", Rows: row("WEB")},
 		{Prefix: "SELECT sla_days, license_policy FROM organization", Rows: row([]byte(`{}`), []byte(`{}`))},
+		{Prefix: "SELECT id FROM issue WHERE"},
 		{Prefix: "SELECT id, fingerprint"},
 		{Prefix: "SELECT assign_rules FROM project", Rows: row([]byte(rules))},
 		{Prefix: "SELECT pm.user_id FROM project_member", Rows: members},
@@ -85,17 +86,17 @@ func TestProcessAutoAssignsNewIssues(t *testing.T) {
 
 // openSteps: the rule lookup ends without an assignment; the issue stays open.
 func openSteps(steps []dbtest.Step, withMembers bool) []dbtest.Step {
-	out := append([]dbtest.Step{}, steps[:5]...)
+	out := append([]dbtest.Step{}, steps[:6]...)
 	if withMembers {
-		out = append(out, steps[5])
+		out = append(out, steps[6])
 	}
-	out = append(out, steps[6], dbtest.Step{Prefix: "INSERT INTO issue (", Affected: 1, Args: func(args []any) error {
+	out = append(out, steps[7], dbtest.Step{Prefix: "INSERT INTO issue (", Affected: 1, Args: func(args []any) error {
 		if args[23] != "open" || args[24].(*uuid.UUID) != nil {
 			return fmt.Errorf("%v %v", args[23], args[24])
 		}
 		return nil
 	}})
-	return append(out, steps[8], steps[12], steps[13], steps[14], steps[15])
+	return append(out, steps[9], steps[13], steps[14], steps[15], steps[16])
 }
 
 func TestProcessWithoutEligibleRules(t *testing.T) {
@@ -117,7 +118,7 @@ func TestProcessWithoutEligibleRules(t *testing.T) {
 
 	// Corrupt rules fail the processing rather than assigning wrongly.
 	in, steps, _ = assignWorld("{", nil)
-	db = dbtest.New(t, steps[:5]...)
+	db = dbtest.New(t, steps[:6]...)
 	if _, err := Process(context.Background(), db, in); err == nil {
 		t.Fatal("corrupt rules accepted")
 	}

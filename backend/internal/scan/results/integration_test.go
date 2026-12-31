@@ -215,7 +215,7 @@ func TestProcessLifecycle(t *testing.T) {
 	ownerTx(t, f.org, func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT status || ' ' || stats::text || ' ' || (finished_at IS NOT NULL)::text FROM scan WHERE id = $1`, s1).Scan(&stats)
 	})
-	if stats != `completed {"new": 3, "fixed": 0, "total": 3, "reopened": 0} true` { // jsonb key order
+	if stats != `completed {"new": 3, "fixed": 0, "total": 3, "merged": 0, "reopened": 0} true` { // jsonb key order
 		t.Fatal(stats)
 	}
 	if f.count(`SELECT findings_count FROM scan_tool_run WHERE scan_id = $1`, s1) != 3 {

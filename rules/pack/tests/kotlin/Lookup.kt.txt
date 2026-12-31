@@ -1,0 +1,29 @@
+package example
+
+private val ORDERS = mapOf("name" to "u.name", "age" to "u.age")
+
+@RestController
+class LookupController(private val jdbcTemplate: JdbcTemplate) {
+    @GetMapping("/users")
+    fun list(@RequestParam sort: String, @RequestParam params: Map<String, String>): List<User> {
+        // ok: sql-injection
+        jdbcTemplate.query("SELECT * FROM users u ORDER BY " + ORDERS[sort], mapper)
+        // ok: sql-injection
+        jdbcTemplate.query("SELECT * FROM users u ORDER BY " + ORDERS.getOrDefault(sort, "u.name"), mapper)
+        // ruleid: sql-injection
+        return jdbcTemplate.query("SELECT * FROM users u ORDER BY " + params["sort"], mapper)
+    }
+
+    @GetMapping("/go")
+    fun go(@RequestParam next: String, @RequestParam other: String): String {
+        if (isValidUrl(other)) {
+            // ruleid: open-redirect
+            return "redirect:$other"
+        }
+        if (!policy.isAllowedRedirect(next)) {
+            return "error"
+        }
+        // ok: open-redirect
+        return "redirect:$next"
+    }
+}

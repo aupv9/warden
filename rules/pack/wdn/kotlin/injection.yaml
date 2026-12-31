@@ -23,7 +23,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -96,6 +96,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: $X.toInt()
       - pattern: $X.toLong()
@@ -201,7 +211,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -268,6 +278,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: $X.toInt()
       - pattern: $X.toLong()
@@ -349,7 +369,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -416,6 +436,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: FilenameUtils.getName(...)
       - pattern: File(...).name
@@ -550,7 +580,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -617,6 +647,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: URLEncoder.encode(...)
       - pattern: $X.encodeURLParameter(...)
@@ -743,6 +783,37 @@ rules:
                       ...
                   - pattern-inside: |
                       if (<... Uri.parse($X) ...>) { ... } else { ... }
+          - pattern: $X
+      # isAllowedHost(url): the program's own check, by its name. Not isValidUrl(): that is often only the syntax
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK(..., $X, ...)
+              - pattern: $M.$CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|private)\w*$
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN
+                  ...
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                  ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|private)\w*$
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -794,7 +865,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -861,6 +932,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: URLEncoder.encode(...)
       - pattern: $X.encodeURLParameter(...)
@@ -988,6 +1069,37 @@ rules:
                   - pattern-inside: |
                       if (<... Uri.parse($X) ...>) { ... } else { ... }
           - pattern: $X
+      # isAllowedHost(url): the program's own check, by its name. Not isValidUrl(): that is often only the syntax
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK(..., $X, ...)
+              - pattern: $M.$CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|local|relative|redirect|same_?(site|host|origin)|tothe|tothis)\w*$
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN
+                  ...
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $M.$CHECK(..., $X, ...) ...>) $THEN
+                  ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|local|relative|redirect|same_?(site|host|origin)|tothe|tothis)\w*$
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1021,7 +1133,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -1142,7 +1254,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -1209,6 +1321,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: $X.toInt()
       - pattern: $X.toLong()
@@ -1294,7 +1416,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: '($R: HttpServletRequest).$GET(...)'
@@ -1361,6 +1483,16 @@ rules:
           - metavariable-regex:
               metavariable: $SERVICE
               regex: (?i)^(this\.)?(?!entity|jdbc|http|rest|web|session)\w*(service|repository|repo|mapper|dao|manager|facade|client|provider)$
+      # A value from the program's own table, picked with a request's key
+      - exact: true
+        patterns:
+          - pattern: $TABLE.$GET(...)
+          - metavariable-regex:
+              metavariable: $TABLE
+              regex: ^([\w.]+\.)?[A-Z][A-Z0-9_]+$
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(get|getOrDefault|getValue)$
       - pattern: UUID.fromString(...)
       - pattern: $X.toInt()
       - pattern: $X.toLong()
@@ -1447,7 +1579,7 @@ rules:
       license: MIT
       references: ["https://security.snyk.io/research/zip-slip-vulnerability"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - pattern: "($E: ZipEntry).name"
       - pattern: "($E: ZipArchiveEntry).name"

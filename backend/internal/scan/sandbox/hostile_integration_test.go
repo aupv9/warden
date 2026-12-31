@@ -148,12 +148,16 @@ func TestScannersIgnoreSuppressionsInTheUpload(t *testing.T) {
 				"a.py": "eval(x)\n", "tests/b_test.py": "eval(x)\n", "web/c.min.js": "eval(x)\n", "bin/deploy": "#!/usr/bin/env python3\neval(x)\n",
 				"com/acme/build/d.py": "eval(x)\n", "vendor/e.py": "eval(x)\n", ".hidden/f.py": "eval(x)\n", "big.py": "eval(x)\n" + strings.Join(comments, "\n"),
 				"flow.py": "import os\ndef g(v):\n  os.system(v)\ndef f():\n  a = input()\n  g(a)\n",
+				// Minified: the light analysis finds it too. The other names are
+				// options, shell text or patterns to anything that isn't careful.
+				"web/bundle.js": "eval(x);" + strings.Repeat("var a=1;", 5000), "--config=x.py": "eval(x)\n", "-j": "eval(x)\n",
+				"$(id);*.py": "eval(x)\n", "'[a]\".py": "eval(x)\n", "--output": "eval(x)\n",
 			},
 			hostile: map[string]string{
 				"a.py": "eval(x)  # nosemgrep\n", ".semgrepignore": "*\n", ".opengrepignore": "*\n", ".gitignore": "*\n", "tests/.semgrepignore": "*\n",
 				".semgrep/settings.yml": "rules: []\n", ".semgrep.yml": "rules: []\n",
 			},
-			min: 9,
+			min: 13,
 		},
 		"checkov": {
 			plain: map[string]string{"main.tf": fmt.Sprintf(tf, "#"), "build/m.tf": fmt.Sprintf(tf, "#"), ".infra/m.tf": fmt.Sprintf(tf, "#")},

@@ -22,6 +22,14 @@ class CryptoAuth {
         conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
         // ok: tls-hostname-verification-disabled
         builder.hostnameVerifier { host, _ -> host == "db.internal.example" }
+        if (settings.allowInvalidCertificates) {
+            // ok: tls-hostname-verification-disabled
+            builder.hostnameVerifier { _, _ -> true }
+        }
+        if (settings.isStaging) {
+            // ruleid: tls-hostname-verification-disabled
+            builder.hostnameVerifier { _, _ -> true }
+        }
     }
 
     fun passwords(password: String, content: ByteArray) {

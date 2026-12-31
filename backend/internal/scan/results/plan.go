@@ -13,6 +13,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
+	"github.com/aupv9/warden/backend/internal/scan/flaw"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
 )
@@ -28,9 +29,28 @@ type ExistingIssue struct {
 	Severity           severity.Severity
 	SeverityOverridden bool
 	LastSeenScanID     uuid.UUID
+	// The rest is read for Opengrep's issues only: what merging needs (merge.go).
+	Number int
+	CWE    []string
+	// Rules are the rules whose findings the issue stands for, RuleID among
+	// them, each with its finding's fingerprint. nil for an issue of one rule
+	// that has always had that name: RuleID and Fingerprint say it all.
+	Rules            map[string]string
+	DuplicateOf      *uuid.UUID
+	Assigned         bool
+	Commented        bool
+	PendingException bool
 }
 
 func (e ExistingIssue) active() bool { return slices.Contains(issuestate.Active, e.Status) }
+
+// rules are the fingerprints of e's findings by rule.
+func (e ExistingIssue) rules() map[string]string {
+	if len(e.Rules) > 0 {
+		return e.Rules
+	}
+	return map[string]string{e.RuleID: e.Fingerprint}
+}
 
 type PlanInput struct {
 	ScanID     uuid.UUID
@@ -73,18 +93,36 @@ var retiredRules = map[string]bool{
 	"warden.rls-setting-not-fail-closed": true,
 }
 
-// looked reports whether e's tool looked for it in this scan, so that not
-// finding it means it is gone. (Whether the tool succeeded and an org rule
-// ran is checked apart.)
+// looked reports whether e's tool looked for it in this scan with every rule
+// that e stands for, so that not finding it means it is gone. (Whether the tool
+// succeeded and an org rule ran is checked apart.)
 func (in PlanInput) looked(e ExistingIssue) bool {
-	if e.Tool == "opengrep" && retiredRules[e.RuleID] {
-		return true
+	for rule := range e.rules() {
+		if !in.ruleLooked(e, rule) {
+			return false
+		}
 	}
-	if loaded, known := in.RulesLoaded[e.Tool]; known && !loaded[e.RuleID] {
+	return true
+}
+
+// ruleLooked reports whether rule ran and saw e's file to the end.
+func (in PlanInput) ruleLooked(e ExistingIssue, rule string) bool {
+	if !in.ruleLoaded(e.Tool, rule) {
 		return false
 	}
+	if e.Tool == "opengrep" && retiredRules[rule] {
+		return true
+	}
 	gaveUp, ok := in.Unscanned[e.Tool][e.FilePath]
-	return !ok || len(gaveUp) > 0 && !slices.Contains(gaveUp, e.RuleID)
+	return !ok || len(gaveUp) > 0 && !slices.Contains(gaveUp, rule)
+}
+
+func (in PlanInput) ruleLoaded(tool, rule string) bool {
+	if tool == "opengrep" && retiredRules[rule] {
+		return true
+	}
+	loaded, known := in.RulesLoaded[tool]
+	return !known || loaded[rule]
 }
 
 // RuleRun names a rule of a tool (keys are unique per tool, not across tools).
@@ -93,6 +131,7 @@ type RuleRun struct{ Tool, RuleID string }
 type NewIssue struct {
 	Fingerprint string
 	Finding     sarif.Finding
+	Rules       map[string]string // ExistingIssue.Rules
 }
 
 // Sighting is an existing issue found again by this scan.
@@ -102,6 +141,8 @@ type Sighting struct {
 	Reopen      bool              // fixed/verified → reopened
 	SeenAgain   bool              // first sighting of an active issue in this scan: one seen_again event
 	NewSeverity severity.Severity // set when the scanner's severity changed and nobody overrode it
+	// Merge is set when what the issue stands for changed (merge.go).
+	Merge *MergeChange
 }
 
 type Stats struct {
@@ -109,15 +150,20 @@ type Stats struct {
 	Fixed    int `json:"fixed"`
 	Reopened int `json:"reopened"`
 	Total    int `json:"total"`
+	// Merged: issues closed because another one reports the same flaw. They
+	// aren't in Fixed: nothing in the code was.
+	Merged int `json:"merged"`
 }
 
 type Plan struct {
 	New  []NewIssue
 	Seen []Sighting
 	Fix  []ExistingIssue
+	// Duplicates are open issues of a flaw that another issue now stands for.
+	Duplicates []Duplicate
 	// NeedsConfirmation: the auto-fix guard tripped, so nothing was fixed.
 	NeedsConfirmation bool
-	ToolCounts        map[string]int // findings per succeeded tool
+	ToolCounts        map[string]int // findings per tool with results
 	Stats             Stats
 	// Components: how the component inventory changed; nil when it was kept
 	// (Trivy didn't succeed).
@@ -127,12 +173,14 @@ type Plan struct {
 	OrgRules []OrgRuleRef
 }
 
-// SucceededTools are the tools whose results are complete for this scan. Only
-// their issues may be auto-fixed: a tool that failed or timed out didn't look.
-func SucceededTools(runs []sandbox.ToolRun) map[string]bool {
+// ToolsWithResults are the tools whose findings count in this scan. Only their
+// issues may be auto-fixed: a tool that failed or timed out didn't look. One
+// that ran out of time on some files (Partial) names them, and the issues in
+// those files stay open (PlanInput.Unscanned).
+func ToolsWithResults(runs []sandbox.ToolRun) map[string]bool {
 	ok := map[string]bool{}
 	for _, r := range runs {
-		if r.Status == sandbox.Succeeded {
+		if r.Status == sandbox.Succeeded || r.Partial {
 			ok[r.Tool] = true
 		}
 	}
@@ -170,7 +218,7 @@ func AutoFixAllowed(candidates, active int, ratio float64) bool {
 // BuildPlan decides what this scan does to the project's issues. Replaying it
 // against the state it produced yields no new issues, events or fixes.
 func BuildPlan(in PlanInput) (Plan, error) {
-	succeeded := SucceededTools(in.Runs)
+	succeeded := ToolsWithResults(in.Runs)
 	for t := range succeeded {
 		if (t == sarif.ToolExternal) != in.Import {
 			delete(succeeded, t)
@@ -183,10 +231,8 @@ func BuildPlan(in PlanInput) (Plan, error) {
 		}
 	}
 	in.Existing = existing
-	byFP := make(map[string]ExistingIssue, len(in.Existing))
 	active := 0
 	for _, e := range in.Existing {
-		byFP[e.Fingerprint] = e
 		if e.active() {
 			active++
 		}
@@ -197,42 +243,56 @@ func BuildPlan(in PlanInput) (Plan, error) {
 		p.ToolCounts[t] = 0
 	}
 	seen := map[string]bool{}
+	var found []flaw.Member
 	for _, fp := range Fingerprints(in.Findings, succeeded) {
-		if seen[fp.Fingerprint] {
-			continue
+		if !seen[fp.Fingerprint] {
+			seen[fp.Fingerprint] = true
+			found = append(found, fp)
 		}
-		seen[fp.Fingerprint] = true
-		p.ToolCounts[fp.Finding.Tool]++
-		p.Stats.Total++
-
-		e, ok := byFP[fp.Fingerprint]
-		if !ok {
-			p.New = append(p.New, NewIssue{Fingerprint: fp.Fingerprint, Finding: fp.Finding})
-			continue
+	}
+	// One issue per flaw: findings and issues are matched group by group.
+	groups := flaw.Group(found)
+	claimed := claim(groups, in.Existing)
+	touched, taken := map[uuid.UUID]bool{}, map[string]bool{}
+	for _, e := range in.Existing {
+		taken[e.Fingerprint] = true
+	}
+	for n, g := range groups {
+		for _, e := range claimed[n] {
+			touched[e.ID] = true
 		}
-		s := Sighting{Issue: e, Finding: fp.Finding}
-		if !e.SeverityOverridden && fp.Finding.Severity != e.Severity {
-			s.NewSeverity = fp.Finding.Severity
-		}
-		switch {
-		case e.active():
-			s.SeenAgain = e.LastSeenScanID != in.ScanID
-		case e.Status == issuestate.Fixed || e.Status == issuestate.Verified:
-			if _, err := issuestate.Check(e.Status, issuestate.Reopened, issuestate.System); err != nil {
-				return Plan{}, fmt.Errorf("reopen %s: %w", e.ID, err)
+		res := in.settle(g, claimed[n], taken)
+		p.New = append(p.New, res.fresh...)
+		p.Duplicates = append(p.Duplicates, res.duplicates...)
+		for _, s := range res.seen {
+			switch {
+			case s.Issue.active():
+				s.SeenAgain = s.Issue.LastSeenScanID != in.ScanID
+			case s.Issue.Status == issuestate.Fixed || s.Issue.Status == issuestate.Verified:
+				if _, err := issuestate.Check(s.Issue.Status, issuestate.Reopened, issuestate.System); err != nil {
+					return Plan{}, fmt.Errorf("reopen %s: %w", s.Issue.ID, err)
+				}
+				s.Reopen = true
+				p.Stats.Reopened++
+			default:
+				// false_positive / risk_accepted: an approved exception keeps the
+				// status; the occurrence is still recorded.
 			}
-			s.Reopen = true
-			p.Stats.Reopened++
-		default:
-			// false_positive / risk_accepted: an approved exception keeps the
-			// status; the occurrence is still recorded.
+			p.Seen = append(p.Seen, s)
 		}
-		p.Seen = append(p.Seen, s)
+		n := len(res.fresh) + len(res.seen)
+		p.ToolCounts[g[0].Finding.Tool] += n
+		p.Stats.Total += n
+	}
+	for _, d := range p.Duplicates {
+		if _, err := issuestate.Check(d.Issue.Status, issuestate.Fixed, issuestate.System); err != nil {
+			return Plan{}, fmt.Errorf("close duplicate %s: %w", d.Issue.ID, err)
+		}
 	}
 
 	var candidates []ExistingIssue
 	for _, e := range in.Existing {
-		if !e.active() || seen[e.Fingerprint] || !succeeded[e.Tool] {
+		if !e.active() || touched[e.ID] || !succeeded[e.Tool] {
 			continue
 		}
 		if sarif.IsOrgRule(e.Tool, e.RuleID) && !in.OrgRulesRun[RuleRun{e.Tool, e.RuleID}] {
@@ -252,6 +312,7 @@ func BuildPlan(in PlanInput) (Plan, error) {
 		p.NeedsConfirmation = true
 	}
 	p.Stats.New = len(p.New)
+	p.Stats.Merged = len(p.Duplicates)
 	p.Stats.Fixed = len(p.Fix)
 	return p, nil
 }

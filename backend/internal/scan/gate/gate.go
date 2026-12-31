@@ -19,6 +19,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
+	"github.com/aupv9/warden/backend/internal/scan/flaw"
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
 )
 
@@ -107,6 +108,36 @@ type Row struct {
 	Location    string `json:"location"`
 	Title       string `json:"title"`
 	Accepted    bool   `json:"accepted"`
+	// Also are the other rules that report the same flaw. The row is accepted
+	// only when the baseline has each of them (merge).
+	Also []AlsoRule `json:"also,omitempty"`
+}
+
+type AlsoRule struct {
+	Rule        string `json:"rule"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// merge makes one finding of each flaw, as results processing makes one issue
+// (internal/scan/flaw). An accepted finding stays a row of its own: like an
+// approved exception on an issue, the baseline speaks for the rule it names,
+// not for another one that reports the same place.
+func merge(items []flaw.Member, accepted map[string]bool) [][]flaw.Member {
+	var out [][]flaw.Member
+	for _, g := range flaw.Group(items) {
+		var rest []flaw.Member
+		for _, m := range g {
+			if accepted[m.Fingerprint] {
+				out = append(out, []flaw.Member{m})
+			} else {
+				rest = append(rest, m)
+			}
+		}
+		if len(rest) > 0 {
+			out = append(out, rest)
+		}
+	}
+	return out
 }
 
 // Run prints the summary to w and returns the exit code (0 pass, 1 fail).
@@ -150,8 +181,8 @@ func Run(opts Options, w io.Writer) (int, error) {
 		if in.ImageLayers != nil {
 			findings = sarif.CollapseImageLayers(findings)
 		}
-		for _, item := range fingerprint.Assign(findings, sarif.Finding.Key, sarif.Finding.Line) {
-			f := item.Finding
+		for _, members := range merge(fingerprint.Assign(findings, sarif.Finding.Key, sarif.Finding.Line), accepted) {
+			item, f := members[0], flaw.Merge(members, "")
 			counts[f.Severity]++
 			loc := f.FilePath + ":"
 			if f.StartLine != nil {
@@ -166,6 +197,9 @@ func Run(opts Options, w io.Writer) (int, error) {
 			row := Row{
 				Fingerprint: item.Fingerprint, Tool: in.Tool, Rule: f.RuleID, Severity: string(f.Severity),
 				Location: loc, Title: f.Title, Accepted: accepted[item.Fingerprint],
+			}
+			for _, m := range members[1:] {
+				row.Also = append(row.Also, AlsoRule{m.Finding.RuleID, m.Fingerprint})
 			}
 			report = append(report, row)
 			if severity.Rank(f.Severity) <= threshold && !row.Accepted {
@@ -192,6 +226,9 @@ func Run(opts Options, w io.Writer) (int, error) {
 		}
 		fmt.Fprintf(w, "  [%s] %s:%s %s — %s\n", mark, r.Tool, r.Rule, r.Location, r.Title)
 		fmt.Fprintf(w, "           fingerprint %s\n", r.Fingerprint)
+		for _, a := range r.Also {
+			fmt.Fprintf(w, "           also %s, fingerprint %s\n", a.Rule, a.Fingerprint)
+		}
 	}
 	for _, p := range problems {
 		fmt.Fprintf(w, "  baseline: %s\n", p)

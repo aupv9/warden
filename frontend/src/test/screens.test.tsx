@@ -1179,7 +1179,7 @@ describe("v0.5 wave 2: export, verify, filters", () => {
       expect(r.headers.get("Content-Disposition")).toMatch(/^attachment; filename="warden-issues-acme-engineering-\d{4}-\d{2}-\d{2}\.csv"$/);
       expect(r.headers.get("X-Warden-Truncated")).toBeNull();
       const lines = (await r.text()).trim().split("\r\n");
-      expect(lines[0]).toBe("key,project,title,severity,status,tool,rule_id,file_path,line,target,cve,kev,epss,assignee,due_at,created_at,updated_at");
+      expect(lines[0]).toBe("key,project,title,severity,status,tool,rule_id,file_path,line,target,cve,kev,epss,assignee,due_at,created_at,updated_at,confidence,owasp,code_context");
       // The same filters as the list: two issues match (see "issue list with filters from the URL"),
       // then (v0.7) the end line with their count.
       expect(lines).toHaveLength(4);

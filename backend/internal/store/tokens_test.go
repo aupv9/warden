@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,11 +16,11 @@ func TestRepoTokens(t *testing.T) {
 	hash := strings.Repeat("f", 64)
 	tokRow := []any{tok, "CI", "abcdefgh", []string{"scan:write"}, user, "a@b.c", "A", now, now, nil, nil}
 	r, tx := repoWith(on(map[string][][]any{
-		"FROM warden_lookup_token":        {{tok, org, proj, user, hash, []string{"scan:write"}, now, nil}},
-		"FROM app_user WHERE id":          {{user, "sub", "a@b.c", "A", true, nil, nil}},
-		"FROM api_token t JOIN app_user":  {tokRow},
-		"SELECT i.severity::text, count(": {{"critical", 2, 1}, {"low", 1, 0}},
-		"JOIN occurrence o":               {issueRow(iss, proj, scan, false)},
+		"FROM warden_lookup_token":                                         {{tok, org, proj, user, hash, []string{"scan:write"}, now, nil}},
+		"FROM app_user WHERE id":                                           {{user, "sub", "a@b.c", "A", true, nil, nil}},
+		"FROM api_token t JOIN app_user":                                   {tokRow},
+		"SELECT coalesce(i.code_context, 'app'), i.severity::text, count(": {{"app", "critical", 2, 1}, {"app", "low", 1, 0}, {"test", "low", 3, 1}},
+		"JOIN occurrence o":                                                {issueRow(iss, proj, scan, false)},
 	}))
 	rec, err := r.LookupToken(ctx, "abcdefgh")
 	if err != nil || rec.Hash != hash || rec.OrgID != org || rec.UserID != user || rec.RevokedAt != nil {
@@ -48,13 +49,19 @@ func TestRepoTokens(t *testing.T) {
 			t.Fatalf("token hash read outside the lookup function: %s", sql)
 		}
 	}
-	if c, kev, err := r.ScanIssueCounts(ctx, scan); err != nil || c.Critical != 2 || c.Low != 1 || kev != 1 {
-		t.Fatal(c, kev, err)
+	if c, err := r.ScanIssueCounts(ctx, scan); err != nil || !slices.Equal(c, []service.ContextCounts{
+		{Context: "app", Counts: service.SeverityCounts{Critical: 2, Low: 1}, KEV: 1}, {Context: "test", Counts: service.SeverityCounts{Low: 3}, KEV: 1}}) {
+		t.Fatal(c, err)
 	}
-	if l, err := r.ScanIssues(ctx, scan, []string{"critical", "high"}, true, now, 100); err != nil || len(l) != 1 || l[0].ID != iss {
+	gate := service.ScanIssueQuery{Severities: []string{"critical", "high"}, KEV: true, Now: now, Limit: 100}
+	if _, err := r.ScanIssues(ctx, scan, gate); err != nil || strings.Contains(tx.sqls[len(tx.sqls)-1], "<> ALL") {
+		t.Fatal("a gate that ignores nothing filters", err)
+	}
+	gate.IgnoreContexts = []string{"test"}
+	if l, err := r.ScanIssues(ctx, scan, gate); err != nil || len(l) != 1 || l[0].ID != iss {
 		t.Fatal(l, err)
 	}
-	if q := tx.sqls[len(tx.sqls)-1]; !strings.Contains(q, "OR vi.kev)") {
+	if q := tx.sqls[len(tx.sqls)-1]; !strings.Contains(q, "OR vi.kev) AND coalesce(i.code_context, 'app') <> ALL(") {
 		t.Fatal(q)
 	}
 
@@ -69,10 +76,10 @@ func TestRepoTokens(t *testing.T) {
 		t.Fatal(l, err)
 	}
 	bad, _ := repoWith(failing)
-	if _, _, err := bad.ScanIssueCounts(ctx, scan); !errors.Is(err, errDB) {
+	if _, err := bad.ScanIssueCounts(ctx, scan); !errors.Is(err, errDB) {
 		t.Fatal(err)
 	}
-	if _, err := bad.ScanIssues(ctx, scan, nil, false, now, 1); !errors.Is(err, errDB) {
+	if _, err := bad.ScanIssues(ctx, scan, gate); !errors.Is(err, errDB) {
 		t.Fatal(err)
 	}
 	if err := bad.TouchToken(ctx, tok, now); !errors.Is(err, errDB) {
@@ -94,7 +101,8 @@ func TestRepoScanNewIssues(t *testing.T) {
 		t.Fatal(l, err)
 	}
 	// The reopen is matched by the exact note the scan writes, never a prefix.
-	if len(args) != 5 || args[4] != "found again in scan "+scan.String() || args[2] != "created" {
+	if len(args) != 7 || args[4] != "found again in scan "+scan.String() || args[2] != "created" ||
+		args[5] != "severity_changed" || args[6] != "another rule rates it higher in scan "+scan.String() {
 		t.Fatal(args)
 	}
 	empty, _ := repoWith(nil)
