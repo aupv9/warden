@@ -138,13 +138,15 @@ func (s *Session) lastTLS(ctx context.Context) *dast.TLSInfo {
 	defer cancel()
 	select {
 	case <-s.reported:
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.report.TLS
-	case <-s.gone:
+	case <-s.gone: // comes right after reported as well, so it doesn't tell
 	case <-ctx.Done():
 	}
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.report == nil {
+		return nil
+	}
+	return s.report.TLS
 }
 
 func (s *Session) CA() []byte {
@@ -395,6 +397,11 @@ func (s *Session) validReport(r *dast.EgressReport) bool {
 			!strings.HasPrefix(e.Path, "/") || len(e.Path) > maxPath || !utf8.ValidString(e.Path) || printable(e.Path, maxPath) != e.Path {
 			return false
 		}
+		if len(e.Params) > dast.MaxParams || len(e.Params) > 0 && !e.Normal || slices.ContainsFunc(e.Params, func(n string) bool {
+			return n == "" || len(n) > dast.MaxParamName || printable(n, dast.MaxParamName) != n
+		}) {
+			return false
+		}
 		seen[k] = true
 		sum += e.Requests
 	}
@@ -403,8 +410,11 @@ func (s *Session) validReport(r *dast.EgressReport) bool {
 	}
 	if t := r.TLS; t != nil {
 		if s.policy.Origin.Scheme != "https" || !slices.Contains([]string{"", "expired", "not_yet_valid", "name_mismatch", "untrusted"}, t.VerifyError) ||
-			t.KeyBits < 0 || len(t.OldVersions) > 2 {
+			t.KeyBits < 0 || len(t.OldVersions) > 2 || len(t.OldVersions) == 2 && t.OldVersions[0] == t.OldVersions[1] {
 			return false
+		}
+		if t.OldVersions == nil {
+			t.OldVersions = []string{}
 		}
 		for _, v := range t.OldVersions {
 			if v != "TLS 1.0" && v != "TLS 1.1" {
@@ -417,6 +427,11 @@ func (s *Session) validReport(r *dast.EgressReport) bool {
 	}
 	if r.Endpoints == nil {
 		r.Endpoints = []dast.Endpoint{}
+	}
+	for i := range r.Endpoints {
+		if r.Endpoints[i].Params == nil {
+			r.Endpoints[i].Params = []string{}
+		}
 	}
 	if r.Blocked == nil {
 		r.Blocked = map[string]int64{}

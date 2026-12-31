@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -66,10 +67,10 @@ func TestForwardAndReport(t *testing.T) {
 	}
 	rep := r.report()
 	want := []dast.Endpoint{
-		{Client: "zap", Method: "GET", Path: "/away", Requests: 1, Last: 302, Normal: true},
-		{Client: "zap", Method: "GET", Path: "/none", Requests: 1, Last: 404},
-		{Client: "zap", Method: "GET", Path: "/users/{id}", Requests: 1, Last: 200, Normal: true},
-		{Client: "zap", Method: "POST", Path: "/users/{id}", Requests: 1, Last: 200, Normal: true},
+		{Client: "zap", Method: "GET", Path: "/away", Requests: 1, Last: 302, Normal: true, Params: []string{}},
+		{Client: "zap", Method: "GET", Path: "/none", Requests: 1, Last: 404, Params: []string{}},
+		{Client: "zap", Method: "GET", Path: "/users/{id}", Requests: 1, Last: 200, Normal: true, Params: []string{}},
+		{Client: "zap", Method: "POST", Path: "/users/{id}", Requests: 1, Last: 200, Normal: true, Params: []string{"q"}},
 	}
 	if fmt.Sprint(rep.Endpoints) != fmt.Sprint(want) || rep.Requests != 4 || rep.Halted != "" || rep.TLS != nil {
 		t.Errorf("%+v", rep)
@@ -90,6 +91,14 @@ func TestRefused(t *testing.T) {
 	}
 	plain := "GET http://" + host + "/"
 	post := "POST http://" + host + "/"
+	typed := func(ct, body string) string {
+		return req(post, "Content-Type: "+ct+"\r\nContent-Length: "+itoa(len(body))+"\r\n") + body
+	}
+	form := func(body string) string { return typed("application/x-www-form-urlencoded", body) }
+	const multi = "multipart/form-data; boundary=b"
+	part := func(params string) string {
+		return "--b\r\nContent-Disposition: form-data; " + params + "\r\n\r\nDELETE\r\n"
+	}
 	want := map[string]int64{dast.BlockClient: -1} // the first only gets the challenge
 	for _, c := range []struct {
 		name, msg string
@@ -124,6 +133,33 @@ func TestRefused(t *testing.T) {
 		{"_method in JSON", req(post, "Content-Type: application/json\r\nContent-Length: 20\r\n") + `{"_method":"DELETE"}`, 403, dast.BlockScope},
 		{"_method in a multipart form", req(post, "Content-Type: multipart/form-data; boundary=b\r\nTransfer-Encoding: chunked\r\n") +
 			"4b\r\n--b\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\nDELETE\r\n--b--\r\n     \r\n0\r\n\r\n", 403, dast.BlockScope},
+		{"_method in a form, as PHP names it", form("%2Emethod=DELETE"), 403, dast.BlockScope},
+		{"_method in a form, with a space", form("+_method=DELETE"), 403, dast.BlockScope},
+		{"_method in a form, cut at NUL", form("a=1&_method%00%zz=DELETE"), 403, dast.BlockScope},
+		{"_method in a form, as Rack names it", form("[_method]=DELETE"), 403, dast.BlockScope},
+		{"_method in a form, for IIS", form("%u005fmethod=DELETE"), 403, dast.BlockScope},
+		{"the header's name in a form", form("X-HTTP-Method-Override=DELETE"), 403, dast.BlockScope},
+		{".method in the query", req(post+"?.method=DELETE", "Content-Length: 0\r\n"), 403, dast.BlockScope},
+		{"_method in JSON, escaped", typed("application/json", `{"_m\u0065thod":"DELETE"}`), 403, dast.BlockScope},
+		{"_method in JSON, twice", typed("application/json", `{"_method":"DELETE","_method":"POST"}`), 403, dast.BlockScope},
+		{"_method in JSON called text", typed("text/plain", ` {"_method":"DELETE"}`), 403, dast.BlockScope},
+		{"_method in loose JSON", typed("application/json", `{"_m\u0065thod":"DELETE",}`), 400, dast.BlockRequest},
+		{"_method in UTF-16", typed("application/json", "{\x00\"\x00_\x00m\x00e\x00t\x00h\x00o\x00d\x00\"\x00:\x00\"\x00D\x00E\x00L\x00E\x00T\x00E\x00\"\x00}\x00"), 400, dast.BlockRequest},
+		{"compressed body", req(post, "Content-Encoding: gzip\r\nContent-Length: 5\r\n") + "hello", 400, dast.BlockRequest},
+		{"multipart .method", typed(multi, part("name=\".method\"")+"--b--\r\n"), 403, dast.BlockScope},
+		{"multipart with a backslash", typed(multi, part(`name="_me\thod"`)+"--b--\r\n"), 403, dast.BlockScope},
+		{"multipart in single quotes", typed(multi, part("name='_method'")+"--b--\r\n"), 403, dast.BlockScope},
+		{"multipart, not form-data", typed(multi, "--b\r\nContent-Disposition: attachment; name=_method\r\n\r\nDELETE\r\n--b--\r\n"), 403, dast.BlockScope},
+		{"multipart with a stray parameter", typed(multi+"; y", part(`name="_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"multipart after a comma", typed("multipart/form-data, x; boundary=b", part(`name="_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"multipart with two boundaries", typed("multipart/form-data; xboundary=c; boundary=b", strings.ReplaceAll(part(`name="_method"`), "--b", "--c")+"--c--\r\n"+part(`name="a"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"multipart without a boundary", typed("multipart/form-data", part(`name="a"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"part with a stray parameter", typed(multi, part(`name="_method"; y`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"part with two names", typed(multi, part(`name="_method"; name*=utf-8''x`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"part without a name", typed(multi, "--b\r\nX: y\r\n\r\nDELETE\r\n--b--\r\n"), 400, dast.BlockRequest},
+		{"part after the end", typed(multi, part(`name="a"`)+"--b--\r\n"+part(`name="_method"`)+"--b--\r\n"), 400, dast.BlockRequest},
+		{"part after a bare newline", typed(multi, "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\n--b\nContent-Disposition: form-data; name=\"_method\"\n\nDELETE\r\n--b--\r\n"), 400, dast.BlockRequest},
+		{"multipart that doesn't end", typed(multi, part(`name="_method"`)), 400, dast.BlockRequest},
 
 		{"CL and TE", req(post, "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n") + "0\r\n\r\n", 400, dast.BlockRequest},
 		{"two CLs", req(post, "Content-Length: 5\r\nContent-Length: 5\r\n") + "hello", 400, dast.BlockRequest},
@@ -172,10 +208,18 @@ func TestAccepted(t *testing.T) {
 	target := newRecorder(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) })
 	r := startRig(t, testPolicy(t, target.URL), hooks{}).ready()
 	host, auth := target.host(), proxyAuth("zap")
+	typed := func(ct, body string) string {
+		return "POST http://" + host + "/?payment_method=DELETE HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Content-Type: " + ct + "\r\nContent-Length: " + itoa(len(body)) + "\r\n\r\n" + body
+	}
 	for name, msg := range map[string]string{
-		"offers h2c":      "GET http://" + host + " HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Connection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABk\r\n\r\n",
-		"HTTP/1.0":        "GET http://" + host + "/?x HTTP/1.0\r\n" + auth + "\r\n",
-		"chunked":         "POST http://" + host + "/ HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+		"offers h2c":              "GET http://" + host + " HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Connection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABk\r\n\r\n",
+		"HTTP/1.0":                "GET http://" + host + "/?x HTTP/1.0\r\n" + auth + "\r\n",
+		"chunked":                 "POST http://" + host + "/ HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+		"other methods":           typed("application/json", `{"payment_method":"DELETE","x":{"_method":"DELETE"}}`),
+		"broken JSON":             typed("application/json", `{"payment_method":"DELETE",}`),
+		"_method that is allowed": typed("application/json", `{"_method":"post"}`),
+		"a browser's upload": typed("multipart/form-data; boundary=----WebKitFormBoundaryX1",
+			"------WebKitFormBoundaryX1\r\nContent-Disposition: form-data; name=\"f\"; filename=\"\xc3\xa9.txt\"\r\nContent-Type: text/plain\r\n\r\n--b _method=DELETE\r\n--x\r\n------WebKitFormBoundaryX1--\r\n"),
 		"leading newline": "\r\nGET http://" + host + "/ HTTP/1.1\r\nHost: " + strings.ToUpper(host) + "\r\n" + auth + "\r\n",
 	} {
 		if got := r.raw(msg); got.status != 200 {
@@ -293,20 +337,54 @@ func TestTunnel(t *testing.T) {
 	}
 }
 
-func TestOldTLSIsReported(t *testing.T) {
-	target := httptest.NewUnstartedServer(http.NotFoundHandler())
-	target.TLS = &tls.Config{MinVersion: tls.VersionTLS10}
-	target.StartTLS()
-	defer target.Close()
-	p := testPolicy(t, target.URL)
-	r := startRig(t, p, hooks{roots: target.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, tune: func(p *proxy) { go func() { p.up.oldVersions(p.ctx) }() }}).ready()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
-		get(t, r.client("zap"), target.URL+"/")
+// resetting closes the connections of a listener that drop picks, by their
+// number, without a word of TLS.
+type resetting struct {
+	net.Listener
+	n    atomic.Int32
+	drop func(n int32) bool
+}
+
+func (l *resetting) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil && l.drop(l.n.Add(1)) {
+		_ = c.(*net.TCPConn).SetLinger(0)
+		_ = c.Close()
+		return l.Accept()
 	}
-	if rep := r.report(); rep.TLS == nil || rep.TLS.VerifyError != "" || !strings.Contains(fmt.Sprint(rep.TLS.OldVersions), "TLS 1.0") || !strings.Contains(fmt.Sprint(rep.TLS.OldVersions), "TLS 1.1") {
-		t.Errorf("%+v", rep.TLS)
+	return c, err
+}
+
+func TestOldTLSIsReported(t *testing.T) {
+	for name, c := range map[string]struct {
+		min     uint16
+		drop    func(n int32) bool
+		old     string
+		checked bool
+	}{
+		"old":              {tls.VersionTLS10, func(int32) bool { return false }, "[TLS 1.0 TLS 1.1]", true},
+		"new":              {tls.VersionTLS12, func(int32) bool { return false }, "[]", true},
+		"only 1.1":         {tls.VersionTLS11, func(int32) bool { return false }, "[TLS 1.1]", true},
+		"old, reset once":  {tls.VersionTLS10, func(n int32) bool { return n == 2 }, "[TLS 1.0 TLS 1.1]", true},
+		"old, reset":       {tls.VersionTLS10, func(n int32) bool { return n > 1 }, "[]", false},
+		"old, 1.0 dropped": {tls.VersionTLS10, func(n int32) bool { return n > 1 && n < 5 }, "[TLS 1.1]", false},
+	} {
+		target := httptest.NewUnstartedServer(http.NotFoundHandler())
+		ln := &resetting{Listener: target.Listener, drop: c.drop}
+		target.Listener = ln
+		target.TLS = &tls.Config{MinVersion: c.min}
+		target.StartTLS()
+		var p *proxy
+		r := startRig(t, testPolicy(t, target.URL), hooks{roots: target.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, tune: func(q *proxy) { p = q }}).ready()
+		// Six probes at the most, after the first connection.
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && !p.up.tlsInfo().OldChecked && ln.n.Load() < 7; {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if rep := r.report(); rep.TLS == nil || rep.TLS.VerifyError != "" || fmt.Sprint(rep.TLS.OldVersions) != c.old || rep.TLS.OldChecked != c.checked {
+			t.Errorf("%s: %+v", name, rep.TLS)
+		}
+		target.Close()
 	}
 }
 
@@ -482,6 +560,61 @@ func TestHostileAnswers(t *testing.T) {
 	}
 	if got := get(t, c, target.URL+"/"); got.body != "fine" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// An endpoint whose answers never came whole wasn't looked at.
+func TestHalfAnAnswerIsNotNormal(t *testing.T) {
+	page := bytes.Repeat([]byte("0123456789abcdef"), 4<<10)
+	var asked atomic.Int32
+	target := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/br":
+			w.Header().Set("Content-Encoding", "br")
+			_, _ = w.Write(page)
+		case "/gz":
+			w.Header().Set("Content-Encoding", "gzip")
+			b := compress(t, "gzip", page)
+			_, _ = w.Write(b[:len(b)/2])
+		case "/later":
+			if asked.Add(1) > 1 {
+				_, _ = w.Write(page)
+				return
+			}
+			fallthrough
+		case "/reset":
+			w.Header().Set("Content-Length", itoa(len(page)))
+			_, _ = w.Write(page[:6])
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		case "/long":
+			for range maxAnswer/len(page) + 1 {
+				_, _ = w.Write(page)
+			}
+		default:
+			_, _ = w.Write(page)
+		}
+	})
+	target.Config.ErrorLog = log.New(io.Discard, "", 0)
+	r := startRig(t, testPolicy(t, target.URL), hooks{}).ready()
+	c := r.client("zap")
+	for _, p := range []string{"/br", "/gz", "/reset", "/long", "/later", "/later", "/later-not", "/whole"} {
+		if got := get(t, c, target.URL+p+"?x=1"); got.status != 200 {
+			t.Errorf("%s: %+v", p, got)
+		}
+	}
+	if got := do(t, c, "HEAD", target.URL+"/head", ""); got.status != 200 {
+		t.Errorf("%+v", got)
+	}
+	got := map[string]bool{}
+	for _, e := range r.report().Endpoints {
+		got[e.Path] = e.Normal
+		if (len(e.Params) > 0) != (e.Normal && e.Method == "GET") {
+			t.Errorf("%+v", e)
+		}
+	}
+	if want := map[string]bool{"/br": false, "/gz": false, "/reset": false, "/long": false, "/later": true, "/later-not": true, "/whole": true, "/head": true}; !maps.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }
 
@@ -785,7 +918,7 @@ func TestCoverageCap(t *testing.T) {
 	c := newCoverage()
 	for i := range dast.MaxEndpoints + 10 {
 		for range 2 {
-			c.add(endpointKey{"zap", "GET", "/p" + itoa(i)}, 200, true)
+			c.add(endpointKey{"zap", "GET", "/p" + itoa(i)}, 200, true, nil)
 		}
 	}
 	if es, dropped := c.report(); len(es) != dast.MaxEndpoints || dropped != 10 {
@@ -793,7 +926,7 @@ func TestCoverageCap(t *testing.T) {
 	}
 	c = newCoverage()
 	for i := range dast.MaxEndpoints {
-		c.add(endpointKey{"zap", "GET", "/" + strings.Repeat(`"`, 1000) + itoa(i)}, 200, true)
+		c.add(endpointKey{"zap", "GET", "/" + strings.Repeat(`"`, 1000) + itoa(i)}, 200, true, nil)
 	}
 	es, dropped := c.report()
 	if b, _ := json.Marshal(es); dropped == 0 || len(b) > dast.MaxMessage/2+1<<20 {
@@ -825,7 +958,20 @@ func TestPolicyRefused(t *testing.T) {
 		"past deadline": line(func(m map[string]any) { m["deadline"] = "2020-01-01T00:00:00Z" }),
 		"weak token":    line(func(m map[string]any) { m["clients"].([]any)[0].(map[string]any)["token"] = "x" }),
 		"unknown actor": line(func(m map[string]any) { m["clients"].([]any)[0].(map[string]any)["actor"] = "x" }),
-		"scan id":       line(func(m map[string]any) { m["scan_id"] = "x\r\nY: z" }),
+		"excluded login": line(func(m map[string]any) {
+			act := loginActor("alice", "alice", secret())
+			act.Config.Login.Path = "/Admin/purge"
+			m["actors"] = []any{act}
+		}),
+		"excluded form": line(func(m map[string]any) {
+			act := loginActor("alice", "alice", secret())
+			act.Config.Login.CSRFPath, act.Config.Login.CSRFField = "/admin", "t"
+			m["actors"] = []any{act}
+		}),
+		"excluded token path": line(func(m map[string]any) {
+			m["actors"] = []any{dast.EgressActor{Name: "a", Kind: dast.CredOAuth2, Config: dast.CredentialConfig{TokenPath: "/admin/token"}, Secret: dast.CredentialSecret{ClientID: "x"}}}
+		}),
+		"scan id": line(func(m map[string]any) { m["scan_id"] = "x\r\nY: z" }),
 	} {
 		var out, errs bytes.Buffer
 		if code := Main(strings.NewReader(in), &out, &errs); code != 1 || !strings.Contains(out.String(), `"type":"error"`) {

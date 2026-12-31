@@ -205,10 +205,18 @@ type Endpoint struct {
 	Normal bool `json:"normal"`
 	// Params are the names of parameters this client sent in requests that were
 	// answered normally: query, form and multipart names, and members of a JSON
-	// body by their path ("items[0].id"). Never values. The list is bounded; a
+	// body as ZAP names them, since issue.param is compared with these: by
+	// their own key wherever they are nested, with an index for each array
+	// right around the value ("tags[0]"). Never values. The list is bounded; a
 	// name that isn't in it wasn't shown to be tested.
 	Params []string `json:"params"`
 }
+
+// Limits of Endpoint.Params.
+const (
+	MaxParams    = 256 // names of one endpoint
+	MaxParamName = 256 // bytes
+)
 
 // TLSInfo is the target's TLS as the proxy saw it.
 type TLSInfo struct {

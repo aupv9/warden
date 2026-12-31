@@ -12,10 +12,13 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/http/httpguts"
 
@@ -24,11 +27,89 @@ import (
 
 func always() bool { return true }
 
+func formDecode(s string) string {
+	d, err := url.QueryUnescape(s)
+	if err != nil {
+		return s
+	}
+	return d
+}
+
+// phpForm and phpMultipart are what PHP 8 makes of a body, written after what
+// its built-in server was seen to do, not after the code under test.
+func phpForm(body string) map[string]string {
+	out := map[string]string{}
+	for _, p := range strings.Split(body, "&") {
+		k, v, _ := strings.Cut(p, "=")
+		dec := func(s string) string {
+			return regexp.MustCompile(`%[0-9a-fA-F]{2}`).ReplaceAllStringFunc(strings.ReplaceAll(s, "+", " "), func(e string) string {
+				b, _ := hex.DecodeString(e[1:])
+				return string(b)
+			})
+		}
+		out[phpName(dec(k))] = dec(v)
+	}
+	return out
+}
+
+func phpName(n string) string {
+	n, _, _ = strings.Cut(n, "\x00")
+	n = strings.TrimLeft(n, " ")
+	if i := strings.IndexByte(n, '['); i >= 0 && strings.Contains(n[i:], "]") {
+		return n // an array
+	}
+	return strings.NewReplacer(".", "_", " ", "_", "[", "_").Replace(n)
+}
+
+func phpMultipart(ct, body string) map[string]string {
+	out := map[string]string{}
+	_, b, ok := strings.Cut(ct, "boundary")
+	if !ok || !strings.HasPrefix(strings.ToLower(ct), "multipart/form-data") {
+		return out
+	}
+	_, b, _ = strings.Cut(b, "=")
+	if strings.HasPrefix(b, `"`) {
+		b, _, _ = strings.Cut(b[1:], `"`)
+	} else if i := strings.IndexAny(b, ",;"); i >= 0 {
+		b = b[:i]
+	}
+	if b == "" {
+		return out
+	}
+	name := regexp.MustCompile(`(?i)[;\s]name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]*))`)
+	lines := strings.Split(body, "\n")
+	for i := 0; i < len(lines); i++ {
+		if strings.TrimSuffix(lines[i], "\r") != "--"+b {
+			continue
+		}
+		field := ""
+		for i++; i < len(lines) && strings.TrimSuffix(lines[i], "\r") != ""; i++ {
+			if m := name.FindStringSubmatch(lines[i]); m != nil && field == "" && strings.HasPrefix(strings.ToLower(lines[i]), "content-disposition:") {
+				field = m[1] + m[2] + m[3]
+			}
+		}
+		var value []string
+		for i++; i < len(lines) && !strings.HasPrefix(lines[i], "--"+b); i++ {
+			value = append(value, strings.TrimSuffix(lines[i], "\r"))
+		}
+		i-- // the boundary may begin the next part
+		out[phpName(field)] = strings.Join(value, "\n")
+	}
+	return out
+}
+
 // FuzzRequest: whatever a scanner sends, what leaves is exactly one request
 // that an independent parser reads as the origin's, in scope, and with
-// nothing left over that could be taken for a second one.
+// nothing left over that could be taken for a second one. No framework finds
+// another method in its parameters.
 func FuzzRequest(f *testing.F) {
 	const host = "shop.example:8080"
+	post := func(ct, body string) string {
+		return "POST http://" + host + "/shop HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: " + ct + "\r\nContent-Length: " + itoa(len(body)) + "\r\n\r\n" + body
+	}
+	part := func(name, value string) string {
+		return "--b\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n"
+	}
 	for _, s := range []string{
 		"GET http://" + host + "/shop/a?b=c HTTP/1.1\r\nHost: " + host + "\r\nX-A: b\r\nConnection: x-a\r\n\r\n",
 		"POST http://" + host + "/shop HTTP/1.1\r\nHost: " + host + "\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nGET /\r\n0\r\n\r\n",
@@ -36,6 +117,14 @@ func FuzzRequest(f *testing.F) {
 		"GET http://" + host + "/shop/%2e%2e/x%/admin HTTP/1.1\r\nHost: " + host + "\r\nTransfer_Encoding: chunked\r\nX-Original-URL: /shop/admin\r\n\r\n",
 		"GET http://" + host + "@evil/ HTTP/1.1\r\nHost: evil\r\n X: y\r\n\r\n",
 		"GET /shop HTTP/1.1\r\nHost: " + host + "\r\n\r\n",
+		post("application/json", `{"_m\u0065thod":"DELETE"}`),
+		post("application/json", `{"_method":"DELETE",}`),
+		post("application/x-www-form-urlencoded", "%2Emethod=DELETE"),
+		post("application/x-www-form-urlencoded", "a=1&_method%00%zz=DELETE"),
+		post("multipart/form-data; boundary=b; y", part("_method", "DELETE")+"--b--\r\n"),
+		post("multipart/form-data; xboundary=c; boundary=b", strings.ReplaceAll(part("_method", "DELETE"), "--b", "--c")+part("a", "1")+"--b--\r\n"),
+		post("multipart/form-data; boundary=b", part("a", "1")+"--b--\r\n"+part("_method", "DELETE")+"--b--\r\n"),
+		post("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name='_method'; y\r\n\r\nDELETE\r\n--b--\r\n"),
 	} {
 		f.Add([]byte(s), false)
 		f.Add([]byte(s), true)
@@ -51,7 +140,7 @@ func FuzzRequest(f *testing.F) {
 		}
 		r, connect, err := parseHead(head, false)
 		if err != nil || connect || r.scheme != o.Scheme || !sameOrigin(r.authority, o) || r.host != "" && !sameOrigin(r.host, o) ||
-			r.readBody(br, always) != nil || !r.allowed(scope) {
+			r.readBody(br, always) != nil || r.refused(scope) != "" {
 			return
 		}
 		fields := r.fields
@@ -76,6 +165,27 @@ func FuzzRequest(f *testing.F) {
 		}
 		if slices.ContainsFunc([]string{q.URL.Path, strings.ToLower(q.URL.Path)}, func(p string) bool { return p == "/shop/admin" || strings.HasPrefix(p, "/shop/admin/") }) {
 			t.Fatalf("an excluded path: %q", out)
+		}
+		_, query, _ := strings.Cut(q.RequestURI, "?")
+		read := []map[string]string{phpForm(query)}
+		switch ct := q.Header.Get("Content-Type"); {
+		case strings.Contains(strings.ToLower(ct), "json"):
+			var m map[string]any
+			_ = json.Unmarshal(r.body, &m)
+			v, _ := m["_method"].(string)
+			read = append(read, map[string]string{"_method": v})
+		case len(r.body) > 0:
+			read = append(read, phpForm(string(r.body)), phpMultipart(ct, string(r.body)))
+		}
+		for _, m := range read {
+			if strings.EqualFold(m["_method"], "DELETE") {
+				t.Fatalf("PHP makes a DELETE of %q", out)
+			}
+		}
+		for _, n := range r.names {
+			if len(n) > dast.MaxParamName || !utf8.ValidString(n) || strings.ContainsFunc(n, unicode.IsControl) {
+				t.Fatalf("the name %q", n)
+			}
 		}
 		keys := 0
 		for name, vs := range q.Header {
@@ -106,7 +216,8 @@ func FuzzScrub(f *testing.F) {
 		f.Add([]byte(s), uint8(0), uint8(1))
 		f.Add([]byte("x="+s+"&"), uint8(2), uint8(4))
 	}
-	s := newScrubber([]string{secret})
+	seen := strings.Repeat("Zq9-seen", 12) + ".end" // longer than seenPrefix
+	s := newScrubber([]string{secret}, []string{seen})
 	f.Fuzz(func(t *testing.T, in []byte, at, mode uint8) {
 		// The secret itself in one of the spellings, inside the input.
 		var sp string
@@ -127,7 +238,14 @@ func FuzzScrub(f *testing.F) {
 			sp = hex.EncodeToString([]byte(secret))
 		}
 		i := min(int(at), len(in))
-		out := s.clean(slices.Concat(in[:i], []byte(sp), in[i:]))
+		out, ok := s.clean(slices.Concat(in[:i], []byte(sp), in[i:]), &work{left: 1 << 30})
+		if !ok {
+			t.Fatal("gave up")
+		}
+		// A token seen in an answer goes as a whole, and ends the search nowhere early.
+		if got, ok := s.clean(slices.Concat(in[:i], []byte(" "+seen+" "+sp)), &work{left: 1 << 30}); !ok || bytes.Contains(got, []byte("Zq9-seen.end")) || mode%8 == 1 && bytes.Contains(got, []byte(secret)) {
+			t.Fatalf("%q", got)
+		}
 		core := base64.StdEncoding.EncodeToString([]byte("abc" + secret))[4:24]
 		for name, decode := range map[string]func(string) string{
 			"raw":    func(s string) string { return s },

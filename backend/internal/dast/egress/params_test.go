@@ -1,0 +1,115 @@
+package egress
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aupv9/warden/backend/internal/dast"
+)
+
+func names(t *testing.T, query, ct, body string) []string {
+	t.Helper()
+	r := &request{method: "POST", path: "/", query: query, body: []byte(body), fields: []field{{"Content-Type", ct}}}
+	if why := r.refused(dast.Scope{Include: []string{"/"}, Methods: []string{"POST"}}); why != "" {
+		t.Errorf("%s: refused as %s", body, why)
+	}
+	return r.names
+}
+
+// The names for JSON are what ZAP 2.17.1's JsonParamParser returns for the same
+// text; it was run on each of these.
+func TestParamNames(t *testing.T) {
+	const js, form = "application/json; charset=utf-8", "application/x-www-form-urlencoded"
+	for _, c := range []struct{ query, ct, body, want string }{
+		{"?a=1&b&=x&a=2&%63=3&%zz=1&d%00=1&%ff=1&e+f=1;g=2", "", "", "a|b|c|e f"},
+		{"?id[]=1&id[]=2&x[k]=1", "", "", "id[]|id[0]|id[1]|x[k]"},
+		{"?q=1", form, "a.b=1&c", "q|a.b|c"},
+		{"?q=1", "text/plain", "a.b=1&c", "q"},
+		{"", "multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"n\"\r\n\r\n1\r\n--b--\r\n", "x|f"},
+		{"", js, `{"a":"1","b":2,"c":true,"d":null,"e":{"f":-1.5e3,"a":"x"}}`, "a|b|f"},
+		{"", js, `{"tags":["x",1,true,["y"]],"items":[{"id":1},{"id":2,"n":[]}],"o":{}}`, "tags[0]|tags[1]|tags[3][0]|id"},
+		{"", js, ` [ "a" , {"b" : [ [ 1 ] ]} ] `, "@items[0]|b[0][0]"},
+		{"", js, `"text"`, "@items"},
+		{"", js, `5`, ""},
+		{"", js, `{"a\u0062\"":1,"é":2}`, `a\u0062\"|é`},
+		{"", js, `{"a":1`, ""},
+	} {
+		if got := strings.Join(names(t, c.query, c.ct, c.body), "|"); got != c.want {
+			t.Errorf("%s %s: %s, want %s", c.query, c.body, got, c.want)
+		}
+	}
+	var many strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&many, "&p%d=1", i)
+	}
+	if got := names(t, "?"+strings.Repeat("a", dast.MaxParamName+1)+"=1", form, many.String()); len(got) != dast.MaxParams || got[0] != "p0" {
+		t.Errorf("%d names", len(got))
+	}
+	start := time.Now()
+	if got := names(t, "", js, strings.Repeat("[", 9999)+"1"+strings.Repeat("]", 9999)); len(got) != 0 || time.Since(start) > time.Second {
+		t.Errorf("%d names after %v", len(got), time.Since(start))
+	}
+}
+
+// Names count only for answers that were normal, in a session that held, and
+// never with a secret in them.
+func TestParamsAreProof(t *testing.T) {
+	pass := secret()
+	a := newApp(t, map[string]string{"alice": pass})
+	fresh := strings.Repeat("f1", 20)
+	a.extra = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("bad") {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		if r.URL.Path == "/refresh" {
+			fmt.Fprintf(w, `{"token":%q}`, fresh)
+		}
+	}
+	r := startRig(t, appPolicy(t, a, loginActor("alice", "alice", pass)), hooks{tune: func(p *proxy) { p.keepTick = time.Hour }}).ready()
+	r.auth("alice")
+	c := r.client("scenario+alice")
+	get(t, c, a.URL+"/x?lost=1")
+	a.forget()
+	get(t, c, a.URL+"/private") // finds out, signs in again
+	get(t, c, a.URL+"/x?a=value-1&"+strings.NewReplacer("%", "%25", "&", "%26", "+", "%2B", `"`, "%22").Replace(pass)+"=1&my-"+fresh+"=1")
+	get(t, c, a.URL+"/x?bad=1&worse=1")
+	get(t, c, a.URL+"/refresh")
+	rep := r.report()
+	got := map[string][]string{}
+	for _, e := range rep.Endpoints {
+		if e.Params == nil {
+			t.Errorf("%s: null", e.Path)
+		}
+		got[e.Path] = e.Params
+	}
+	if !slices.Equal(got["/x"], []string{"a"}) || len(got) != 3 {
+		t.Errorf("%v", got)
+	}
+	if b, _ := json.Marshal(rep); strings.Contains(string(b), "value-1") || strings.Contains(string(b), fresh) || strings.Contains(string(b), pass[:20]) {
+		t.Errorf("%s", b)
+	}
+}
+
+func TestParamsFitTheReport(t *testing.T) {
+	c, p := newCoverage(), newPending()
+	for i := range dast.MaxEndpoints {
+		var ns []string
+		for j := range dast.MaxParams + 10 {
+			ns = append(ns, itoa(j)+strings.Repeat(`"`, i%3*100))
+		}
+		k := endpointKey{"zap", "GET", "/" + strings.Repeat(`"`, 500) + itoa(i)}
+		c.add(k, 200, true, ns)
+		c.add(k, 200, false, []string{"not normal"})
+		p.add(k, ns)
+	}
+	es, _ := c.report()
+	b, _ := json.Marshal(dast.Event{Type: dast.EventReport, Report: &dast.EgressReport{Endpoints: es}})
+	if len(es[0].Params) != dast.MaxParams || slices.Contains(es[0].Params, "not normal") || len(b) >= dast.MaxMessage || c.names > maxNameBytes || p.bytes > maxNameBytes {
+		t.Errorf("%d names, %d bytes", len(es[0].Params), len(b))
+	}
+}

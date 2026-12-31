@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
@@ -103,7 +104,7 @@ func auth(actor string, s dast.AuthState) dast.Event {
 func report() *dast.EgressReport {
 	return &dast.EgressReport{
 		Requests: 5, Blocked: map[string]int64{"scope": 1}, Auth: map[string]dast.AuthState{"alice": "ok", "bob": "ok"},
-		Endpoints: []dast.Endpoint{{Client: "zap", Method: "GET", Path: "/a", Requests: 3, Last: 200, Normal: true}},
+		Endpoints: []dast.Endpoint{{Client: "zap", Method: "GET", Path: "/a", Requests: 3, Last: 200, Normal: true, Params: []string{"id", "tags[0]"}}},
 		TLS:       &dast.TLSInfo{Version: "TLS 1.3", Subject: "CN=a\x1b[31m"},
 	}
 }
@@ -138,6 +139,9 @@ func TestSession(t *testing.T) {
 		}
 	}()
 	r := s.Stop(t.Context())
+	if len(r.Endpoints[0].Params) != 2 || r.TLS.OldVersions == nil {
+		t.Errorf("%+v %+v", r.Endpoints, r.TLS)
+	}
 	if r.Halted != "" || r.Requests != 5 || r.TLS.Subject != "CN=a[31m" || !p.closed() {
 		t.Errorf("%+v", r)
 	}
@@ -288,6 +292,12 @@ func TestReportsRefused(t *testing.T) {
 		"found":      func(r *dast.EgressReport) { r.Auth["bob"] = dast.AuthOK },
 		"tls error":  func(r *dast.EgressReport) { r.TLS.VerifyError = "x" },
 		"tls old":    func(r *dast.EgressReport) { r.TLS.OldVersions = []string{"SSL"} },
+		"tls twice":  func(r *dast.EgressReport) { r.TLS.OldVersions = []string{"TLS 1.0", "TLS 1.0"} },
+		"no name":    func(r *dast.EgressReport) { r.Endpoints[0].Params = []string{""} },
+		"odd name":   func(r *dast.EgressReport) { r.Endpoints[0].Params = []string{"a\x1b"} },
+		"long name":  func(r *dast.EgressReport) { r.Endpoints[0].Params = []string{strings.Repeat("a", dast.MaxParamName+1)} },
+		"many names": func(r *dast.EgressReport) { r.Endpoints[0].Params = make([]string, dast.MaxParams+1) },
+		"unproven":   func(r *dast.EgressReport) { r.Endpoints[0].Normal = false },
 		"no report":  nil,
 		"many paths": func(r *dast.EgressReport) { r.Endpoints = make([]dast.Endpoint, dast.MaxEndpoints+1) },
 	} {
@@ -316,6 +326,8 @@ func FuzzReport(f *testing.F) {
 	b, _ := json.Marshal(dast.Event{Type: dast.EventReport, Report: report()})
 	f.Add(string(b))
 	f.Add(strings.Replace(string(b), `"/a"`, `"/\u0000"`, 1))
+	f.Add(strings.Replace(string(b), `"id"`, `"\u001b"`, 1))
+	f.Add(strings.Replace(string(b), `["id","tags[0]"]`, `null`, 1))
 	f.Add(strings.Replace(string(b), `"requests":5`, `"requests":-5`, 1))
 	f.Fuzz(func(t *testing.T, line string) {
 		pol := policy()
@@ -333,6 +345,14 @@ func FuzzReport(f *testing.F) {
 		for _, e := range r.Endpoints {
 			if e.Method != "GET" || e.Client != "zap" && e.Client != "scenario" || e.Path == "" || e.Path[0] != '/' || len(e.Path) > 1024 || strings.ContainsRune(e.Path, 0) {
 				t.Fatalf("%+v", e)
+			}
+			if e.Params == nil || len(e.Params) > dast.MaxParams || len(e.Params) > 0 && !e.Normal {
+				t.Fatalf("%+v", e)
+			}
+			for _, n := range e.Params {
+				if n == "" || len(n) > dast.MaxParamName || !utf8.ValidString(n) || strings.ContainsFunc(n, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+					t.Fatalf("the name %q", n)
+				}
 			}
 			sum += e.Requests
 		}

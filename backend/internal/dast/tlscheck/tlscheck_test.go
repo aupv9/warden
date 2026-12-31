@@ -14,7 +14,7 @@ func TestCheck(t *testing.T) {
 	origin, _ := dast.ParseBaseURL("https://shop.test")
 	good := func() *dast.TLSInfo {
 		return &dast.TLSInfo{Version: "TLS 1.3", Subject: "CN=shop.test", Issuer: "CN=Some CA", NotAfter: now.Add(60 * 24 * time.Hour),
-			KeyBits: 256, KeyType: "ECDSA", Signature: "SHA256-RSA"}
+			KeyBits: 256, KeyType: "ECDSA", Signature: "SHA256-RSA", OldChecked: true}
 	}
 	all := []string{Expired, Expiring, NameMismatch, OldVersion, Untrusted, WeakKey, WeakSignature}
 	for _, c := range []struct {
@@ -41,6 +41,8 @@ func TestCheck(t *testing.T) {
 		{"self-signed sha1", func(i *dast.TLSInfo) { i.Signature, i.Issuer = "SHA1-RSA", i.Subject }, nil, nil},
 		{"no signature", func(i *dast.TLSInfo) { i.Signature = "" }, nil, []string{WeakSignature}},
 		{"old", func(i *dast.TLSInfo) { i.OldVersions = []string{"TLS 1.0", "TLS 1.1"} }, []string{OldVersion}, nil},
+		{"old, half checked", func(i *dast.TLSInfo) { i.OldVersions, i.OldChecked = []string{"TLS 1.1"}, false }, []string{OldVersion}, nil},
+		{"old versions not known", func(i *dast.TLSInfo) { i.OldChecked = false }, nil, []string{OldVersion}},
 	} {
 		i := good()
 		c.edit(i)

@@ -34,7 +34,8 @@ const (
 	maxConns     = 512
 	maxConnsPeer = 256
 	bigBodies    = 4
-	maxLearned   = 128
+	maxSeen      = 128
+	maxSeenForms = 8 // of one token
 )
 
 // hooks change what a test can't otherwise reach: loopback addresses, a fake
@@ -87,13 +88,18 @@ type proxy struct {
 	checkEvery, keepTick, retryDelay, pingTimeout time.Duration
 	probeWaits                                    []time.Duration
 
-	checkOpen bool // the auth check passes without signing in; set before start
+	// nobody is what the auth check says without signing in, which must be
+	// signedOut; set before start.
+	nobody verdict
 
 	scrub atomic.Pointer[scrubbers]
 
-	mu       sync.Mutex
-	fixed    []string // the configured secrets
-	learned  []string // sessions, the latest last
+	mu    sync.Mutex
+	fixed []string // the configured secrets
+	// held are the secrets of each actor's sessions in use. They are apart from
+	// seen, which any page full of tokens fills up.
+	held     map[*actor][]string
+	seen     []string // tokens that came by in answers, the latest last
 	requests int64
 	blocked  map[string]int64
 	reason   string        // why it halted
@@ -120,7 +126,7 @@ func newProxy(policy *dast.EgressPolicy, logger *log.Logger, emit func(dast.Even
 		policy: policy, ca: ca, log: logger, emit: emit,
 		lim: newLimiter(policy.MaxRPS), health: newHealth(), cov: newCoverage(),
 		big: make(chan struct{}, bigBodies), bigOwn: make(chan struct{}, 2), turn: make(chan struct{}, 1), blocked: map[string]int64{}, halted: make(chan struct{}),
-		conns: map[net.Conn]string{}, peers: map[string]int{},
+		conns: map[net.Conn]string{}, peers: map[string]int{}, held: map[*actor][]string{}, nobody: signedOut,
 		checkEvery: checkEvery, keepTick: 5 * time.Second, retryDelay: 2 * time.Second, pingTimeout: dast.PingTimeout,
 		probeWaits: []time.Duration{0, 5 * time.Second, 10 * time.Second},
 		listen:     func() (net.Listener, error) { return net.Listen("tcp", ":"+strconv.Itoa(dast.EgressPort)) },
@@ -175,28 +181,46 @@ func ownAddresses() map[netip.Addr]bool {
 	return out
 }
 
-// learn adds secrets that came up on the way.
-func (p *proxy) learn(vs []string) {
+// learn replaces what is held for a and adds to the tokens seen, of which the
+// oldest are forgotten.
+func (p *proxy) learn(a *actor, held, seen []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	added := false
-	for _, v := range vs {
-		for _, f := range secretForms(v) {
-			if len(f) >= shortSecret && !slices.Contains(p.fixed, f) && !slices.Contains(p.learned, f) {
-				p.learned = append(p.learned, f)
-				added = true
+	changed := !slices.Equal(p.held[a], held)
+	p.held[a] = held
+	for _, v := range seen {
+		forms := secretForms(v)
+		for _, f := range forms[:min(len(forms), maxSeenForms)] {
+			if len(f) < shortSecret || slices.Contains(p.fixed, f) {
+				continue
 			}
+			i := slices.Index(p.seen, f)
+			if i >= 0 {
+				p.seen = slices.Delete(p.seen, i, i+1)
+			}
+			p.seen = append(p.seen, f)
+			changed = changed || i < 0
 		}
 	}
-	if added {
-		p.learned = p.learned[max(0, len(p.learned)-maxLearned):]
+	if changed {
+		p.seen = p.seen[max(0, len(p.seen)-maxSeen):]
 		p.rebuild()
 	}
 }
 
 // rebuild needs p.mu, or nobody else around.
 func (p *proxy) rebuild() {
-	s := newScrubber(slices.Concat(p.fixed, p.learned))
+	own := slices.Clone(p.fixed)
+	for _, vs := range p.held {
+		for _, v := range vs {
+			for _, f := range secretForms(v) {
+				if len(f) >= shortSecret {
+					own = append(own, f)
+				}
+			}
+		}
+	}
+	s := newScrubber(own, p.seen)
 	p.scrub.Store(&scrubbers{s, s.folded()})
 }
 
@@ -266,7 +290,7 @@ func (p *proxy) drain(d time.Duration) {
 	var wg sync.WaitGroup
 	for _, a := range p.actors {
 		a.mu.Lock()
-		gen, due := a.gen, len(a.pending) > 0
+		gen, due := a.gen, len(a.pending.m) > 0
 		a.mu.Unlock()
 		if due {
 			wg.Go(func() { a.recheck(ctx, gen, time.Now()) })
@@ -278,6 +302,9 @@ func (p *proxy) drain(d time.Duration) {
 func (p *proxy) report() *dast.EgressReport {
 	r := &dast.EgressReport{Blocked: map[string]int64{}, Auth: map[string]dast.AuthState{}, TLS: p.up.tlsInfo()}
 	r.Endpoints, r.Dropped = p.cov.report()
+	for i := range r.Endpoints { // again: a secret may have become known later
+		r.Endpoints[i].Params = p.shown(r.Endpoints[i].Params)
+	}
 	for _, a := range p.actors {
 		r.Auth[a.cfg.Name] = a.status()
 	}
@@ -316,15 +343,23 @@ func (p *proxy) run() {
 	go p.accept(ln)
 	p.emit(dast.Event{Type: dast.EventReady, CAPEM: string(p.ca.pem)})
 	if p.policy.Origin.Scheme == "https" {
-		go p.up.oldVersions(p.ctx)
+		go p.up.oldVersions(p.ctx, p.retryDelay)
 	}
 	if len(p.actors) == 0 {
 		return
 	}
-	// A check that anyone passes would call every lost session a good one.
+	// A check that anyone passes would call every lost session a good one, so
+	// the question needs an answer.
 	if p.policy.AuthCheck != nil {
-		nobody := &actor{p: p}
-		p.checkOpen = nobody.check(p.ctx, &session{jar: newJar(p.policy.Origin.Host)}) == signedIn
+		s := &session{jar: newJar(p.policy.Origin.Host)}
+		nobody := &actor{p: p, next: s}
+		p.nobody = unknown
+		for try := 0; try < signInTries && p.nobody == unknown; try++ {
+			if try > 0 {
+				_ = sleep(p.ctx, time.Duration(try)*p.retryDelay)
+			}
+			p.nobody = nobody.check(p.ctx, s)
+		}
 	}
 	for _, a := range p.actors {
 		go func() {
@@ -633,9 +668,14 @@ func (p *proxy) handle(c net.Conn, br *bufio.Reader, who *identity, r *request) 
 // forward decides about a request and sends it. Without an answer it returns
 // the status and the ProxyErrorHeader of a refusal.
 func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, string) {
-	if !r.allowed(p.policy.Scope) {
-		p.block(dast.BlockScope)
-		return nil, http.StatusForbidden, dast.BlockScope
+	switch why := r.refused(p.policy.Scope); why {
+	case "":
+	case dast.BlockRequest:
+		p.block(why)
+		return nil, http.StatusBadRequest, why
+	default:
+		p.block(why)
+		return nil, http.StatusForbidden, why
 	}
 	ep := endpointKey{who.client, r.method, dast.Template(r.path, p.policy.Templates)}
 	key := p.health.key(ep.method, ep.path)
@@ -660,7 +700,7 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 			return nil, http.StatusServiceUnavailable, dast.ProxyErrorHalted
 		}
 		if err != nil {
-			p.cov.add(ep, 0, false)
+			p.cov.add(ep, 0, false, nil)
 			if p.health.result(key, 0, !errors.Is(err, errAnswer), nil) {
 				p.probe()
 			}
@@ -674,13 +714,16 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 			came := time.Now()
 			cleared, changed := a.absorb(ans, r.path, gen)
 			strict := who.any || cleared
-			if cleared || changed || a.looksSignedOut(ans, who.any) {
+			out := a.looksSignedOut(ans, who.any)
+			if cleared || changed || out {
 				if !strict {
 					came = came.Add(-checkAge)
 				}
-				// No place is held while waiting for the check. Few pages that
-				// get here are this long.
-				if len(r.body) <= smallBody && mem.held {
+				// No place is held while waiting for the check: few pages that
+				// get here are this long. But some applications give the
+				// session a new value with every answer, and those must
+				// be seen whole. The check has places of its own.
+				if (cleared || out) && len(r.body) <= smallBody && mem.held {
 					if len(ans.body) > smallBody {
 						ans.body, ans.cut = bytes.Clone(ans.body[:smallBody]), true
 					}
@@ -692,16 +735,22 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 				}
 				// The target refused this one because the session was over, so
 				// it had no effect; a page that clears the session itself did.
-				if fresh && !again && a.looksSignedOut(ans, who.any) && !cleared {
+				if fresh && !again && out && !cleared {
 					continue
 				}
 			}
 		}
-		isNormal := normal(ans.status)
-		if isNormal && a != nil {
-			isNormal = a.normal(ep, gen)
+		p.sanitize(ans)
+		// Who saw half of a page can't say that nothing is wrong with it.
+		isNormal := normal(ans.status) && !ans.cut && !ans.withheld
+		var names []string
+		if isNormal {
+			names = p.shown(r.names)
 		}
-		p.cov.add(ep, ans.status, isNormal)
+		if isNormal && a != nil {
+			isNormal = a.normal(ep, gen, names)
+		}
+		p.cov.add(ep, ans.status, isNormal, names)
 		var good *probe
 		if r.method == "GET" && ans.status < 400 {
 			good = &probe{r.path + r.query, a}
@@ -709,7 +758,6 @@ func (p *proxy) forward(who *identity, r *request, mem *memory) (*answer, int, s
 		if p.health.result(key, ans.status, false, good) {
 			p.probe()
 		}
-		p.sanitize(ans)
 		return ans, 0, ""
 	}
 }
@@ -818,19 +866,37 @@ func (p *proxy) probe() {
 	}
 }
 
-// sanitize takes out what a scanner must not see.
+// sanitize takes out what a scanner must not see. An answer made to be
+// expensive to search is withheld.
 func (p *proxy) sanitize(a *answer) {
 	s := p.scrub.Load()
-	a.header = s.text.cleanHeader(a.header, s.names)
-	switch {
-	case a.withheld:
+	if a.withheld {
 		a.body = nil
-	default:
-		a.body = s.text.clean(a.body)
-		if a.cut { // the end may hold the beginning of a secret
-			a.body = a.body[:max(0, len(a.body)-s.text.longest)]
+	}
+	w := &work{ctx: p.ctx, left: 1<<20 + 16*len(a.body)}
+	var ok bool
+	if a.header, ok = s.text.cleanHeader(a.header, s.names, w); ok {
+		a.body, ok = s.text.clean(a.body, w)
+	}
+	if !ok {
+		a.header, a.body, a.withheld = http.Header{}, nil, true
+		return
+	}
+	if a.cut { // the end may hold the beginning of a secret
+		a.body = a.body[:max(0, len(a.body)-s.text.longest)]
+	}
+}
+
+// shown are the names without a secret in them.
+func (p *proxy) shown(names []string) []string {
+	s := p.scrub.Load()
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if c, ok := s.text.cleanString(n, &work{left: 1 << 20}); ok && c == n {
+			out = append(out, n)
 		}
 	}
+	return out
 }
 
 func (p *proxy) reply(c net.Conn, r *request, a *answer) error {
