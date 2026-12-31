@@ -228,6 +228,11 @@ def resolve_transcription(video_data, service):
     open("/srv/reports/" + video_data)
 
 
+def resolve_link(link):
+    # ok: path-traversal
+    open("/srv/reports/" + link)
+
+
 def pinned(request: httpx.Request, address):
     # This program's own request
     # ok: ssrf

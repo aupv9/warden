@@ -153,6 +153,11 @@ def named_check():
     return open(os.path.join(BASE, name))
 
 
+def looked_up():
+    # ok: path-traversal
+    return open(FILES[request.args["name"]])
+
+
 def named_cleaner():
     name = sanitize_filename(request.args["name"])
     # ok: path-traversal

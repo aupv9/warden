@@ -315,19 +315,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...

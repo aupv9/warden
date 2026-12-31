@@ -73,3 +73,16 @@ async def ws(websocket: WebSocket):
     os.system("run " + command)
     # ruleid: command-injection
     os.system("run " + websocket.query_params["name"])
+
+
+@app.get("/page")
+def page(name: str):
+    # ruleid: reflected-xss
+    HTMLResponse(f"<h1>{name}</h1>")
+    # ok: reflected-xss
+    HTMLResponse(templates.get_template("page.html").render(name=name))
+    # A type or a pattern doesn't matter here: the URL is fixed.
+    # ok: ssrf
+    requests.get(f"https://api.example.com/search?q={name}")
+    # ok: sql-injection
+    session.exec(select(Item).where(Item.name == name))

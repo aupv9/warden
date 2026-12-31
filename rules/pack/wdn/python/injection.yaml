@@ -173,23 +173,28 @@ rules:
                   - metavariable-regex:
                       metavariable: $CALLEE
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
-              # GraphQL resolvers (graphene, Ariadne)
-              - patterns:
-                  - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              # web.py, Falcon, AWS Lambda, Discord
+              # web.py, Falcon, GraphQL resolvers (graphene, Ariadne), AWS Lambda, Discord
               - patterns:
                   - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  # A resolver's second parameter is "info".
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               # A view of Django, Sanic
               - patterns:
                   - pattern-inside: |
@@ -480,6 +485,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -711,19 +717,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -989,6 +1000,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -1216,19 +1228,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -1494,6 +1511,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -1766,19 +1784,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -2039,6 +2062,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -2235,19 +2259,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -2508,6 +2537,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -2699,19 +2729,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -2806,6 +2841,14 @@ rules:
               regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED[$KEY]
+              - pattern: $ALLOWED.get(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
       - exact: true
         pattern: $FORM.save()
       - pattern: os.path.basename(...)
@@ -3380,19 +3423,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -3887,19 +3935,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -4390,19 +4443,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -4515,6 +4573,13 @@ rules:
       - pattern: render_template(...)
       - pattern: render_to_string(...)
       - pattern: render(...)
+      # A template file: whether it escapes is up to its environment.
+      - pattern: $ENVIRONMENT.get_template(...).render(...)
+      - patterns:
+          - pattern: $TEMPLATE.render(...)
+          - pattern-inside: |
+              $TEMPLATE = $ENVIRONMENT.get_template(...)
+              ...
       # An allow-list or a full-match test of the value
       - by-side-effect: true
         patterns:
@@ -4871,19 +4936,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -5183,19 +5253,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -5464,6 +5539,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -5645,19 +5721,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -5918,6 +5999,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
@@ -6095,19 +6177,24 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
-                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
-                  - metavariable-regex:
-                      metavariable: $INFO
-                      regex: ^_*info$
-                  - metavariable-regex:
-                      metavariable: $FUNC
-                      regex: ^(resolve_\w+|mutate)$
-              - patterns:
-                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: |
+                                def $FUNC($ROOT): ...
+                            - patterns:
+                                - pattern: |
+                                    def $FUNC($ROOT, $INFO, ...): ...
+                                - metavariable-regex:
+                                    metavariable: $INFO
+                                    regex: ^(?!_*info$)
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^(resolve_|mutate)
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...
@@ -6367,6 +6454,14 @@ rules:
               regex: ^[rR]?["']\[\^(\\w|[\w-])+\]\+?["']$
       - pattern: uuid.UUID(...)
       - pattern: UUID(...)
+      - exact: true
+        patterns:
+          - pattern-either:
+              - pattern: $ALLOWED[$KEY]
+              - pattern: $ALLOWED.get(...)
+          - metavariable-regex:
+              metavariable: $ALLOWED
+              regex: ^[A-Z][A-Z0-9_]+$
       - exact: true
         pattern: $FORM.save()
       - pattern: os.path.basename(...)
@@ -7056,6 +7151,7 @@ rules:
                       $RE = re.compile("=~/^\\^.*(\\$|\\\\Z)$/", ...)
                       ...
           - pattern: $X
+
       - exact: true
         patterns:
           - pattern-either:
