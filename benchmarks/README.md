@@ -210,9 +210,10 @@ Published numbers for the same CVEs, copied from the papers' tables:
 Most Python CVEs are found by rules that report every `eval`, `pickle.load` or shell call, which are at
 most Medium. The column "High or above" is what a gate on High would have stopped.
 
-[`cve-misses.json`](cve-misses.json) says why each missed CVE is missed. One person read the labelled
-functions and the fix, and followed a flow into other files only as far as needed to choose the
-reason, so take single entries with care.
+[`cve-misses.json`](cve-misses.json) gives one main reason for each missed CVE. The reasons come from one
+reading of the labelled functions and the fix, by an AI agent, without a second reader; a flow was
+followed into other files only as far as needed to choose. Use the counts, and check a single entry
+before building on it.
 
 <!-- cve-results:begin (written by warden-bench -update) -->
 2026-12-31, Opengrep 1.30.2, rules 3b28c5674e7758baab76fd6c5a9e24e4efb2bf8657a1a8bf4a566b55650a4b04 in 32 files, `opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`

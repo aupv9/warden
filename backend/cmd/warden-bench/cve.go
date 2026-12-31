@@ -77,8 +77,8 @@ const (
 )
 
 // missReasons are the values of benchmarks/cve-misses.json, which says why a
-// CVE isn't found, for whoever plans what to build next. Somebody read the code
-// and the fix for it; the tool only counts them.
+// CVE isn't found, for whoever plans what to build next. They were read from the code
+// and its fix by hand; the tool only counts them.
 var missReasons = []struct{ key, text string }{
 	{"cross-file", "the input and the dangerous call are in different files of the project"},
 	{"source-sink", "both are in one file, and the rules don't know the source or the call"},
