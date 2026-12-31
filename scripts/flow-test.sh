@@ -3,13 +3,20 @@
 #   scripts/flow-test.sh [java|kotlin|python]
 # CASE=<regex> runs only the cases whose directory name matches. FLOW_JARS=<dir> uses the jars there and
 # downloads nothing (scripts/flow-build.sh).
+#   scripts/flow-test.sh engine      the engine's own tests instead: scanners/joern/test
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-langs=("$@"); [ $# -gt 0 ] || langs=(java kotlin python)
 cp="$("$ROOT/scripts/flow-build.sh")"
+run() { java "-Xmx${FLOW_HEAP:-2g}" -Xss64m -cp "$cp" "$@" 2> >(grep -v '^Picked up ' >&2); }
 status=0
+if [ "${1:-}" = engine ]; then
+  for l in java kotlin python; do
+    run warden.flow.RuleTest "$ROOT/scanners/joern/test/rules" "$ROOT/scanners/joern/test/projects" "$l" || status=1
+  done
+  exit "$status"
+fi
+langs=("$@"); [ $# -gt 0 ] || langs=(java kotlin python)
 for l in "${langs[@]}"; do
-  java "-Xmx${FLOW_HEAP:-2g}" -Xss16m -Dorg.slf4j.simpleLogger.defaultLogLevel=error -cp "$cp" \
-    warden.flow.RuleTest "$ROOT/rules/flow" "$ROOT/rules/flow/tests" "$l" 2> >(grep -v '^Picked up ' >&2) || status=1
+  run warden.flow.RuleTest "$ROOT/rules/flow" "$ROOT/rules/flow/tests" "$l" || status=1
 done
 exit "$status"

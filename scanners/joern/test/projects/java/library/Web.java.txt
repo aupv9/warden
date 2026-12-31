@@ -1,0 +1,22 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+class Web {
+  void otherArgument(@RequestParam String p) throws Exception {
+    String fixed = "ls";
+    ext.Lib.note(p, fixed);
+    Runtime.getRuntime().exec(fixed);
+  }
+  void copied(@RequestParam String p) throws Exception {
+    StringBuilder b = new StringBuilder();
+    ext.Lib.copy(p, b);
+    Runtime.getRuntime().exec(b.toString()); // flow: run
+  }
+  void counted(@RequestParam String p) throws Exception {
+    Runtime.getRuntime().exec("n" + ext.Lib.count(p));
+  }
+  void builder(@RequestParam String p) throws Exception {
+    ext.Cmd c = new ext.Cmd();
+    c.add(p);
+    Runtime.getRuntime().exec(c.text()); // flow: run
+  }
+}

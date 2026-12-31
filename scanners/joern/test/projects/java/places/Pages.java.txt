@@ -1,0 +1,9 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+@Html class Pages {
+  @GetMapping String a(@RequestParam String p) {
+    return "<b>" + p; // flow: page
+  }
+  String b(@RequestParam String p) { return p; }
+}
+class Json { @GetMapping String a(@RequestParam String p) { return p; } }

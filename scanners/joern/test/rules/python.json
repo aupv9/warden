@@ -1,0 +1,137 @@
+{
+ "language": "python",
+ "sources": [
+  {
+   "kind": "call",
+   "code": "request\\.args.*"
+  },
+  {
+   "kind": "param",
+   "method_annotation": "\\w+\\.route\\(.*",
+   "not_method_annotation": ".*<(int|uuid):{name}>.*"
+  },
+  {
+   "kind": "param",
+   "base": "View|.*\\.View",
+   "name": "pk"
+  },
+  {
+   "kind": "param",
+   "beside": "request",
+   "name": "slug"
+  },
+  {
+   "kind": "param",
+   "code": ".*Header\\(.*"
+  }
+ ],
+ "sanitizers": [
+  {
+   "kind": "call",
+   "name": "int|quote"
+  }
+ ],
+ "guards": [
+  {
+   "kind": "call",
+   "name": "<operator>\\.(in|notIn)",
+   "args": [
+    1
+   ]
+  },
+  {
+   "kind": "call",
+   "name": "validate"
+  },
+  {
+   "kind": "call",
+   "name": "startswith",
+   "args": [
+    0
+   ],
+   "after": ".*realpath\\(.*"
+  }
+ ],
+ "exits": "abort",
+ "rules": [
+  {
+   "id": "run",
+   "message": "Test rule run.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "system|run",
+     "args": [
+      1,
+      "cmd"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shell",
+   "message": "Test rule shell.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "popen",
+     "args": [
+      1
+     ],
+     "where": {
+      "shell": "True"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fetch",
+   "message": "Test rule fetch.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "get",
+     "method": ".*requests.*",
+     "args": [
+      1,
+      "url"
+     ]
+    }
+   ],
+   "safe_prefix": "(https?://[^/{}]+|\\{\\})/.*"
+  }
+ ],
+ "flows": [
+  {
+   "name": "append|add|update",
+   "flows": [
+    "*->-1",
+    "*->0"
+   ]
+  },
+  {
+   "name": "\\w+",
+   "flows": [
+    "*->-1"
+   ]
+  }
+ ]
+}

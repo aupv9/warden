@@ -118,4 +118,3 @@ f4e3d0eaa6c5b91e576e2a51584eb3e60fe46c3995ce55ea068c9ff4ff9dbc3a  org/scala-lang
 92f487a505eafdd0a033e4ff4f38a81509a655c76257c64e6808dd873cc145c3  org/scala-sbt/compiler-interface/1.12.0/compiler-interface-1.12.0.jar
 1fc950a9e1a35385e79316e23c120d4fd184f6a7af0274e00a703b0dc76376af  org/scala-sbt/util-interface/1.11.5/util-interface-1.11.5.jar
 5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4  org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar
-50eae3f1cc9a78a970970518e005d3f43d5cd3262d234f47ebdf3ca3f8bc01a7  org/slf4j/slf4j-simple/2.0.7/slf4j-simple-2.0.7.jar

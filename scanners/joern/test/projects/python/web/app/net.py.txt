@@ -1,0 +1,20 @@
+import requests
+from flask import request
+
+def a(settings):
+    u = request.args["u"]
+    requests.get(u)  # flow: fetch
+    requests.get(url=f"https://{u}/x")  # flow: fetch
+    requests.get(f"https://api.example/{u}")
+    requests.get(f"{settings.API}/users/{u}")
+    requests.get("https://api.example/%s/%s" % (1, u))
+    requests.get("https://api.example/{}".format(u))
+
+def bound(cur):
+    cur.system("select %s", (request.args["u"],))
+    cur.system("select 1")
+    parts = make()
+    parts.append(request.args["u"])
+    cur.system(" ".join(parts))  # flow: run
+    for x in request.args["u"].split(","):
+        cur.system(x.strip())  # flow: run

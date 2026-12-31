@@ -1,0 +1,219 @@
+{
+ "note": "Rules for the engine's own tests: each uses parts of the matcher language, none is meant for real code.",
+ "language": "java",
+ "sources": [
+  {
+   "kind": "param",
+   "annotation": "RequestParam|PathVariable"
+  }
+ ],
+ "sanitizers": [
+  {
+   "kind": "call",
+   "name": "escapeEverything"
+  }
+ ],
+ "guards": [
+  {
+   "kind": "call",
+   "name": "matches",
+   "args": [
+    0
+   ]
+  },
+  {
+   "kind": "call",
+   "name": "contains",
+   "args": [
+    1
+   ]
+  },
+  {
+   "kind": "call",
+   "name": "requireSafe"
+  }
+ ],
+ "flows": [
+  {
+   "name": "copy",
+   "flows": [
+    "1->2"
+   ]
+  },
+  {
+   "name": "count|equals",
+   "flows": []
+  }
+ ],
+ "safe_types": "int|long|java\\.util\\.UUID",
+ "exits": "halt",
+ "rules": [
+  {
+   "id": "run",
+   "message": "Test rule run.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "exec",
+     "args": [
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "read",
+   "message": "Test rule read.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "open",
+     "args": [
+      1
+     ]
+    }
+   ],
+   "guards": [
+    {
+     "kind": "call",
+     "name": "startsWith",
+     "args": [
+      0
+     ],
+     "after": ".*\\b(normalize|canonical)\\(.*"
+    }
+   ]
+  },
+  {
+   "id": "fetch",
+   "message": "Test rule fetch.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "fetch",
+     "args": [
+      1
+     ]
+    }
+   ],
+   "safe_prefix": "(https?://[^/{}]+|\\{\\})/.*"
+  },
+  {
+   "id": "page",
+   "message": "Test rule page.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "return",
+     "method_annotation": "GetMapping",
+     "class_annotation": "Html"
+    }
+   ]
+  },
+  {
+   "id": "own-source",
+   "message": "Test rule own-source.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "shared_sources": false,
+   "sources": [
+    {
+     "kind": "call",
+     "name": "getName",
+     "type": ".*Entry"
+    }
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "write",
+     "args": [
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "parse",
+   "message": "Test rule parse.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "parse",
+     "args": [
+      1
+     ],
+     "without": ".*disallow-doctype.*"
+    }
+   ]
+  },
+  {
+   "id": "two-sinks",
+   "message": "Test rule two-sinks.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "join",
+     "args": [
+      1
+     ],
+     "guards": [
+      {
+       "kind": "call",
+       "name": "noDots",
+       "args": [
+        1
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "call",
+     "name": "path",
+     "args": [
+      1
+     ]
+    }
+   ]
+  }
+ ]
+}

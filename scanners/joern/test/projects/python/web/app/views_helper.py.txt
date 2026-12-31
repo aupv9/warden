@@ -1,0 +1,3 @@
+def checked(v):
+    if v not in ("x", "y"):
+        raise ValueError(v)

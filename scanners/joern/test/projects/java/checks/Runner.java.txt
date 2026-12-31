@@ -1,0 +1,6 @@
+package a;
+class Runner {
+  void go(String y) throws Exception {
+    Runtime.getRuntime().exec("sh " + y); // flow: run
+  }
+}

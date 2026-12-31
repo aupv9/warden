@@ -39,7 +39,7 @@ object RuleTest {
     var bad = 0
     for (language <- args.drop(2)) {
       val f = Frontends.all.find(_.language == language).getOrElse(sys.error(s"no such language: $language"))
-      val spec = Spec.parse(Files.readString(rules.resolve(s"$language.json")))
+      val spec = Spec.parse(Files.readString(rules.resolve(s"$language.json")), language)
       val only = sys.env.get("CASE").map(_.r)
       val cases = dirs(tests.resolve(language)).filter(c => only.forall(_.matches(c.getFileName.toString)))
       val t0 = System.nanoTime
@@ -49,18 +49,23 @@ object RuleTest {
         try {
           val want = unpack(c, tmp)
           covered ++= want.map(_._3)
-          val cpg = f.graph(tmp.toString)
+          val files = tree(tmp).filter(_.toString.endsWith(f.extension)).map(tmp.relativize(_).toString)
+          val Graph(cpg, lost) = f.graph(tmp, files, spec)
           try {
-            val engine = new Engine(cpg, spec)
-            val got = spec.rules.flatMap(engine.run)
+            val engine = new Engine(cpg, spec, new SourceText(tmp, language))
+            val done = spec.rules.map(r => r -> engine.run(r, System.nanoTime + 60_000_000_000L))
+            val got = done.flatMap(_._2.findings)
             val places = got.map(x => (x.steps.last.file, x.steps.last.line, x.rule.id)).toSet
             val missing = want -- places
             val extra = got.filterNot(x => want((x.steps.last.file, x.steps.last.line, x.rule.id)))
-            if (missing.isEmpty && extra.isEmpty) println(s"ok   $language/${c.getFileName} (${want.size} expected)")
+            val unfinished = done.collect { case (r, o) if !o.complete => r.id }
+            if (missing.isEmpty && extra.isEmpty && lost.isEmpty && unfinished.isEmpty) println(s"ok   $language/${c.getFileName} (${want.size} expected)")
             else {
               bad += 1
               println(s"FAIL $language/${c.getFileName}")
               for ((file, line, r) <- missing.toList.sorted) println(s"  not found: $r at $file:$line")
+              for ((file, why) <- lost.toList.sorted) println(s"  not analyzed as a whole: $file ($why)")
+              for (r <- unfinished) println(s"  didn't finish: $r")
               for (x <- extra) println(s"  not expected: ${x.rule.id}: " + x.steps.map(s => s"${s.file}:${s.line}").mkString(" -> "))
             }
           } finally cpg.close()

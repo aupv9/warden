@@ -28,7 +28,8 @@ key="$(cat "$LOCK" "${src[@]}" | sha256sum | cut -c1-16)"
 if [ ! -d "$OUT/classes-$key" ]; then
   tmp="$(mktemp -d "$OUT/tmp.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
-  java -Xmx2g -cp "$cp" dotty.tools.dotc.Main -classpath "$cp" -d "$tmp" "${src[@]}" 2> >(grep -v '^Picked up ' >&2) >&2
+  java -Xmx2g -cp "$cp" dotty.tools.dotc.Main -color:never -classpath "$cp" -d "$tmp" "${src[@]}" 2> >(grep -v '^Picked up ' >&2) >&2
+  cp -R "$ROOT/scanners/joern/resources/." "$tmp"
   mv -T "$tmp" "$OUT/classes-$key" 2>/dev/null || true # another run was faster
 fi
 echo "$OUT/classes-$key$cp"

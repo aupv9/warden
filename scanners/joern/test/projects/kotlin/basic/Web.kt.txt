@@ -1,0 +1,11 @@
+package a
+class Web(val s: Service) {
+  fun plain(@RequestParam p: String) { s.run(p) }
+  fun checked(@RequestParam p: String) { if (p !in ALLOWED) return; s.fine(p) }
+  fun let(@RequestParam p: Foo) { p.let { Runtime.getRuntime().exec(it) } // flow: run
+  }
+}
+fun early(call: Call, s: Service) {
+  val id = call.parameters["id"] ?: return
+  Runtime.getRuntime().exec(id) // flow: run
+}

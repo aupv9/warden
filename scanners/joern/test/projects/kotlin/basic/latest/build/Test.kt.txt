@@ -1,0 +1,3 @@
+package a.test
+import a.Service
+class T(val s: Service) { fun t(@RequestParam p: String) { Runtime.getRuntime().exec(p) } } // flow: run

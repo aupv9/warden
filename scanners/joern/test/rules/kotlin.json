@@ -1,0 +1,44 @@
+{
+ "language": "kotlin",
+ "sources": [
+  {
+   "kind": "param",
+   "annotation": "RequestParam"
+  },
+  {
+   "kind": "call",
+   "code": ".*parameters\\[.*",
+   "name": "<operator>\\.indexAccess"
+  }
+ ],
+ "guards": [
+  {
+   "kind": "call",
+   "name": "contains|<operator>\\.(in|notIn)",
+   "args": [
+    1
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "run",
+   "message": "Test rule run.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "exec",
+     "args": [
+      1
+     ]
+    }
+   ]
+  }
+ ]
+}

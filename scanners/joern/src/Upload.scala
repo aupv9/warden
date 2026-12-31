@@ -1,0 +1,75 @@
+package warden.flow
+
+import java.io.IOException
+import java.nio.charset.{CodingErrorAction, MalformedInputException, StandardCharsets}
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.{FileVisitResult, FileVisitor, Files, InvalidPathException, LinkOption, Path}
+import scala.collection.mutable
+
+/** The files of one language in the upload.
+  *
+  * @param present how many there are
+  * @param usable those that are given to Joern, relative to the root
+  * @param lost the others, and why
+  */
+case class Listing(present: Int, usable: List[String], bytes: Long, lost: Map[String, String])
+
+/** What the upload holds. The engine counts for itself, so that what Joern leaves out can't go unnoticed. */
+object Upload {
+  // A file of this size is generated or data. It costs Joern several hundred times its size in memory, so a few of
+  // them would take the analysis of everything else with them.
+  val MaxFileBytes = 1_000_000L
+
+  // The parsers look ahead at every open bracket, some with exponential effort, and recurse into each of them. Real
+  // code stays below 50.
+  val MaxDepth = 200
+
+  /** Lists the regular files under root by language, without following symbolic links. The second value says whether
+    * everything could be read: a directory that can't be listed may hide any file.
+    */
+  def list(root: Path, frontends: List[Frontend]): (Map[String, Listing], Boolean) = {
+    val found = frontends.map(f => f.language -> mutable.ListBuffer[(String, Long, Option[String])]()).toMap
+    var whole = true
+    Files.walkFileTree(root, new FileVisitor[Path] {
+      def preVisitDirectory(d: Path, a: BasicFileAttributes) = FileVisitResult.CONTINUE
+      def visitFile(p: Path, a: BasicFileAttributes) = {
+        if (a.isRegularFile) for (f <- frontends if endsWith(p, f.extension)) {
+          val name = root.relativize(p)
+          val (text, exact) = decode(name)
+          // Joern gets names as text, so one that text can't hold can't be opened.
+          val problem = if (!exact) Some(Lost.Tool) else if (a.size > MaxFileBytes) Some(Lost.Large) else None
+          found(f.language) += ((text, a.size, problem))
+        }
+        FileVisitResult.CONTINUE
+      }
+      def visitFileFailed(p: Path, e: IOException) = { whole = false; FileVisitResult.CONTINUE }
+      def postVisitDirectory(d: Path, e: IOException) = { if (e != null) whole = false; FileVisitResult.CONTINUE }
+    })
+    val listings = found.map { (language, files) =>
+      val checked = files.toList.sortBy(_._1).map {
+        case (name, size, None) => (name, size, unreadable(root.resolve(name), language))
+        case x => x
+      }
+      language -> Listing(checked.size, checked.collect { case (n, _, None) => n }, checked.collect { case (_, s, None) => s }.sum,
+        checked.collect { case (n, _, Some(why)) => n -> why }.toMap)
+    }
+    (listings, whole)
+  }
+
+  private def endsWith(p: Path, extension: String) = p.getFileName.toString.endsWith(extension)
+
+  private def unreadable(p: Path, language: String): Option[String] =
+    try {
+      val text = new String(Files.readAllBytes(p), StandardCharsets.UTF_8)
+      Option.when(Lexer(text, language).depth > MaxDepth)(Lost.Parse)
+    } catch { case _: IOException => Some(Lost.Tool) }
+
+  /** The name as text, and whether it names the same file. Bytes that aren't UTF-8 become U+FFFD, a run of them one
+    * (as Go's strings.ToValidUTF8 does, with which the worker compares).
+    */
+  private def decode(p: Path): (String, Boolean) = {
+    val s = p.toString
+    val same = try Path.of(s) == p && !s.contains('\uFFFD') catch { case _: InvalidPathException => false }
+    if (same) (s, true) else (s.replaceAll("\uFFFD+", "\uFFFD"), false)
+  }
+}
