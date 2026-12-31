@@ -26,6 +26,8 @@ type scanResp struct {
 	ID        string  `json:"id"`
 	Status    string  `json:"status"`
 	ErrorCode *string `json:"error_code"`
+	// Dynamic scans.
+	DAST *dastInfo `json:"dast"`
 }
 
 type createdScan struct {
@@ -50,6 +52,20 @@ type issue struct {
 	PackageName    *string `json:"package_name"`
 	PackageVersion *string `json:"package_version"`
 	KEV            bool    `json:"kev"`
+	// Dynamic findings: where instead of a file.
+	HTTPMethod *string `json:"http_method"`
+	HTTPPath   *string `json:"http_path"`
+}
+
+// endpoint is "GET /users/{id}" for a dynamic finding, else "".
+func (i issue) endpoint() string {
+	if i.HTTPPath == nil || *i.HTTPPath == "" {
+		return ""
+	}
+	if i.HTTPMethod == nil || *i.HTTPMethod == "" {
+		return *i.HTTPPath
+	}
+	return *i.HTTPMethod + " " + *i.HTTPPath
 }
 
 type gate struct {
@@ -63,6 +79,9 @@ type gate struct {
 	FailOnKEV   bool     `json:"fail_on_kev"`
 	KEV         int      `json:"kev"`
 	BlockingNew []string `json:"blocking_new"`
+	// Problem: a dynamic scan can't pass whatever it found (gateProblems).
+	Problem *string   `json:"problem"`
+	dast    *dastInfo // of the scan, for the comment
 }
 
 // apiError is a failed API call, as the server described it.
@@ -440,7 +459,12 @@ func (c client) cancelScan(scanPath string) {
 
 func (c client) report(g gate, scanID string) int {
 	counts := fmt.Sprintf("critical %d, high %d, medium %d, low %d", g.Counts["critical"], g.Counts["high"], g.Counts["medium"], g.Counts["low"])
-	if g.Pass {
+	if g.Problem != nil && g.Finished {
+		c.printf("FAIL: scan %s (%s) can't pass: %s\n", clean(scanID), clean(g.Status), explain(gateProblems, *g.Problem))
+		if len(g.Blocking) == 0 {
+			return exitGateFailed
+		}
+	} else if g.Pass {
 		c.printf("PASS: scan %s (%s); no active issues at or above %s (%s)\n", clean(scanID), clean(g.Status), clean(g.FailOn), counts)
 		return exitPass
 	}
@@ -458,6 +482,9 @@ func (c client) report(g gate, scanID string) int {
 			if i.StartLine != nil {
 				loc += ":" + strconv.Itoa(*i.StartLine)
 			}
+		}
+		if e := i.endpoint(); e != "" {
+			loc = e
 		}
 		link := web + "/orgs/" + c.o.org.String() + "/issues/" + url.PathEscape(i.ID)
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", clean(i.Key), clean(i.Severity), clean(truncate(i.Title, 70)), clean(truncate(loc, 80)), clean(link))
