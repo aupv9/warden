@@ -117,6 +117,9 @@ const opengrepTmp = "1g"
 //     per file: then the file's remaining rules don't run. Opengrep's defaults
 //     (5 s, 3 rules) let one slow file part hide the rest of the file. No
 //     threshold at all would let one generated file use up the scan's time.
+//     Reading a file for --taint-intrafile has no limit at all, so in a scan
+//     the driver stops runs that take too long (opengrep_driver.py), and leaves
+//     that flag out for minified, bundled and very large files.
 //   - -j: Opengrep starts one process per CPU of the host by default, each
 //     with its own copy of the rules and the file, whatever --cpus says.
 func opengrepFlags(jobs string) []string {
@@ -142,12 +145,13 @@ var Tools = map[string]ToolSpec{
 	"opengrep": {
 		// Measured with the mirror's 1028 rules and these flags (runc, -j 1): the
 		// OWASP Benchmark (5.7k files) took 308 CPU seconds and 1.0 GB at its peak,
-		// Gitea (6.9k files) 189 s and 0.8 GB, Warden 95 s and 0.6 GB; a second job
-		// adds under 100 MB. Not enough for everything: Ghost (10.2k files, large
-		// JS/TS) took 2344 s, 2.05 GB and, with -j 2 on a busy machine, 34 minutes,
-		// so there the scan ends partial. gVisor needs more, by a factor not measured for
-		// Opengrep; Checkov took 349 MB and 27 CPU seconds on Warden with runc, and
-		// over 2 GB and about 130 s with gVisor (see below). Hence the margin.
+		// Gitea (6.9k files) 189 s and 0.8 GB, Warden 95 s and 0.6 GB. Ghost (10.2k
+		// files, large JS/TS) took 2348 s and 3.6 GB in one run; in batches, with
+		// these limits, all of it took 18 minutes on a busy machine, with at most
+		// 1.2 GB for the two runs at a time. gVisor needs more, by a factor not
+		// measured for Opengrep; Checkov took 349 MB and 27 CPU seconds on Warden
+		// with runc, and over 2 GB and about 130 s with gVisor (see below). Hence
+		// the margin.
 		Name: "opengrep", Timeout: opengrepTimeout, CPUs: "2", Memory: "4g", TmpfsSize: opengrepTmp,
 		Command:        batched(append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("2")...)),
 		TmpExec:        true,
