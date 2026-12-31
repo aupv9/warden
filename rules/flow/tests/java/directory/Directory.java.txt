@@ -1,0 +1,23 @@
+package login;
+
+import javax.naming.directory.DirContext;
+import javax.naming.directory.SearchControls;
+import org.springframework.ldap.support.LdapEncoder;
+
+class Directory {
+    private DirContext context;
+
+    boolean exists(String user) throws Exception {
+        String filter = "(uid=" + user + ")";
+        return context.search("ou=people", filter, new SearchControls()).hasMore(); // flow: ldap-injection
+    }
+
+    boolean existsEncoded(String user) throws Exception {
+        String filter = "(uid=" + LdapEncoder.filterEncode(user) + ")";
+        return context.search("ou=people", filter, new SearchControls()).hasMore();
+    }
+
+    boolean existsBound(String user) throws Exception {
+        return context.search("ou=people", "(uid={0})", new Object[] {user}, new SearchControls()).hasMore();
+    }
+}

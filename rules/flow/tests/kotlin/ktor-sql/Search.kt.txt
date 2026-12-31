@@ -1,0 +1,3 @@
+package shop
+
+data class Search(val name: String, val limit: Int)

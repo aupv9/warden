@@ -1,0 +1,20 @@
+package greet;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class BannerController {
+    private final Banner banner = new Banner();
+
+    @GetMapping("/banner")
+    public String banner(@RequestParam String text) {
+        return "<div>" + banner.shout(text) + "</div>"; // flow: reflected-xss
+    }
+
+    @GetMapping("/banner/default")
+    public String fallback(@RequestParam String text) {
+        return "<div>" + banner.known(text) + "</div>";
+    }
+}

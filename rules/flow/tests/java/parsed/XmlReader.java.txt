@@ -1,0 +1,18 @@
+package imports;
+
+import java.io.InputStream;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Document;
+
+class XmlReader {
+    Document read(InputStream in) throws Exception {
+        DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        return builder.parse(in); // flow: xxe
+    }
+
+    Document defaults() throws Exception {
+        DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        return builder.parse(XmlReader.class.getResourceAsStream("/defaults.xml"));
+    }
+}

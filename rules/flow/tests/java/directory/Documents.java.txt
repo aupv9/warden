@@ -1,0 +1,19 @@
+package login;
+
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.BasicQuery;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+
+class Documents {
+    private MongoTemplate mongo;
+
+    Object byUser(String user) {
+        BasicQuery query = new BasicQuery("{ user: '" + user + "' }"); // flow: nosql-injection
+        return mongo.find(query, Object.class);
+    }
+
+    Object byUserBound(String user) {
+        return mongo.find(new Query(Criteria.where("user").is(user)), Object.class);
+    }
+}

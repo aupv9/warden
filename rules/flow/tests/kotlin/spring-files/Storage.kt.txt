@@ -1,0 +1,27 @@
+package files
+
+import java.io.File
+
+class Storage {
+    private val root = File("/srv/files")
+
+    fun read(name: String): String {
+        val file = File(root, name)
+        return file.readText() // flow: path-traversal
+    }
+
+    fun readChecked(name: String): String {
+        val file = File(root, name).canonicalFile
+        if (!file.toPath().startsWith(root.toPath())) throw IllegalArgumentException("outside")
+        return file.readText()
+    }
+
+    fun save(name: String, content: ByteArray) {
+        File("/srv/files/$name").writeBytes(content) // flow: path-traversal
+    }
+
+    fun saveLastElement(name: String, content: ByteArray) {
+        val last = File(name).name
+        File(root, last).writeBytes(content)
+    }
+}

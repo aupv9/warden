@@ -1,0 +1,21 @@
+package net
+
+import java.net.URL
+
+private val HOSTS = setOf("images.example.com")
+
+class Fetcher {
+    fun fetch(address: String): ByteArray {
+        val url = URL(address)
+        return url.readBytes() // flow: ssrf
+    }
+
+    fun fetchChecked(address: String): ByteArray {
+        val url = URL(address)
+        if (url.host !in HOSTS) throw IllegalArgumentException("host")
+        return url.readBytes()
+    }
+
+    // Only a part of the path comes from the request
+    fun avatar(user: String): ByteArray = URL("https://images.example.com/avatars/$user").readBytes()
+}

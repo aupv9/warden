@@ -1,0 +1,18 @@
+package files
+
+private val FORMATS = listOf("png", "jpg")
+
+class Tools {
+    fun convert(format: String) {
+        ProcessBuilder("sh", "-c", "convert in.png out.$format").start() // flow: command-injection
+    }
+
+    fun convertChecked(format: String) {
+        if (!FORMATS.contains(format)) return
+        ProcessBuilder("convert", "in.png", "out.$format").start()
+    }
+
+    fun convertFixed(format: String) {
+        if (format == "png") Runtime.getRuntime().exec("convert in.png out.png")
+    }
+}

@@ -1,0 +1,22 @@
+package imports;
+
+import java.io.IOException;
+import javax.servlet.http.HttpServlet;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+
+public class ImportServlet extends HttpServlet {
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        try {
+            new XmlReader().read(req.getInputStream());
+            new HardenedXmlReader().read(req.getInputStream());
+            new Objects().read(req.getInputStream());
+            new FilteredObjects().read(req.getInputStream());
+            new Objects().decode(req.getHeader("X-State"));
+            new Objects().size(req.getContentLength());
+        } catch (Exception e) {
+            resp.sendError(400);
+        }
+    }
+}

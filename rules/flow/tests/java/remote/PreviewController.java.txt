@@ -1,0 +1,50 @@
+package net;
+
+import java.io.IOException;
+import java.net.URL;
+import java.util.Set;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+@Controller
+public class PreviewController {
+    private static final Set<String> HOSTS = Set.of("images.example.com");
+    private final Fetcher fetcher = new Fetcher();
+    private final Navigation navigation = new Navigation();
+
+    @GetMapping("/preview")
+    public void preview(@RequestParam String url) throws IOException {
+        fetcher.fetch(url);
+        fetcher.template(url);
+    }
+
+    @GetMapping("/preview/checked")
+    public void previewChecked(@RequestParam String url) throws IOException {
+        String host = new URL(url).getHost();
+        if (!HOSTS.contains(host)) {
+            throw new IOException("host");
+        }
+        fetcher.fetchTrusted(url);
+    }
+
+    // Only a part of the path or query comes from the request
+    @GetMapping("/avatar")
+    public void avatar(@RequestParam String user) throws IOException {
+        fetcher.avatar(user);
+    }
+
+    @GetMapping("/leave")
+    public void leave(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        navigation.go(response, request.getParameter("to"));
+        navigation.goLocal(response, request.getParameter("to"));
+        navigation.goSearch(response, request.getParameter("to"));
+    }
+
+    @GetMapping("/continue")
+    public String next(@RequestParam String next) {
+        return navigation.view(next);
+    }
+}

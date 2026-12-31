@@ -1,0 +1,35 @@
+package eval
+
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.io.ObjectInputStream
+import org.springframework.expression.spel.standard.SpelExpressionParser
+import org.springframework.expression.spel.support.StandardEvaluationContext
+
+private val EXPRESSIONS = mapOf("adult" to "age >= 18")
+
+class Evaluator(private val filtered: FilteredReader) {
+    fun evaluate(expression: String): Any? {
+        val parser = SpelExpressionParser()
+        return parser.parseExpression(expression).value // flow: code-injection
+    }
+
+    // The request picks one of the program's own expressions
+    fun known(name: String): Any? {
+        val expression = EXPRESSIONS.getValue(name)
+        return SpelExpressionParser().parseExpression(expression).value
+    }
+
+    // The value is a variable of a constant expression
+    fun variable(value: String): Any? {
+        val context = StandardEvaluationContext()
+        context.setVariable("name", value)
+        return SpelExpressionParser().parseExpression("#name.length() > 3").getValue(context)
+    }
+
+    fun restore(input: InputStream): Any? = ObjectInputStream(input).readObject() // flow: unsafe-deserialization
+
+    fun restoreFiltered(input: InputStream): Any? = filtered.read(input)
+
+    fun empty(size: Int): Any? = ObjectInputStream(ByteArrayInputStream(ByteArray(size))).readObject()
+}

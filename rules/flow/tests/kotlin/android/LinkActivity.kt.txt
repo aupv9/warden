@@ -1,0 +1,16 @@
+package app
+
+import android.app.Activity
+import android.os.Bundle
+
+class LinkActivity : Activity() {
+    private val pages = Pages()
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val url = intent.getStringExtra("url") ?: return
+        pages.open(findViewById(R.id.web), url)
+        pages.openChecked(findViewById(R.id.web), url)
+        pages.openHelp(findViewById(R.id.web), intent.getIntExtra("page", 0))
+    }
+}

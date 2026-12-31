@@ -1,0 +1,24 @@
+package login;
+
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class LoginController {
+    private final Directory directory = new Directory();
+    private final Documents documents = new Documents();
+
+    @PostMapping("/login")
+    public boolean login(@RequestBody Credentials credentials) throws Exception {
+        return directory.exists(credentials.getUser())
+                || directory.existsEncoded(credentials.getUser())
+                || directory.existsBound(credentials.getUser());
+    }
+
+    @PostMapping("/profiles")
+    public Object profiles(@RequestBody Credentials credentials) {
+        documents.byUserBound(credentials.getUser());
+        return documents.byUser(credentials.getUser());
+    }
+}

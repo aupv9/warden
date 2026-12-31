@@ -1,0 +1,47 @@
+package shop.repository;
+
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+public class UserStore {
+    private static final Logger log = LoggerFactory.getLogger(UserStore.class);
+    private final JdbcTemplate jdbc;
+
+    public UserStore(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public List<?> where(String condition) {
+        return jdbc.queryForList("SELECT * FROM users WHERE " + condition); // flow: sql-injection
+    }
+
+    public List<?> byName(String name) {
+        return jdbc.queryForList("SELECT * FROM users WHERE name = ?", name);
+    }
+
+    public List<?> orderBy(String column) {
+        String sql = String.format("SELECT * FROM users ORDER BY %s", column);
+        return jdbc.queryForList(sql); // flow: sql-injection
+    }
+
+    public List<?> orderByKnown(String column) {
+        return jdbc.queryForList("SELECT * FROM users ORDER BY " + column);
+    }
+
+    public List<?> offset(int offset) {
+        return jdbc.queryForList("SELECT * FROM users LIMIT 20 OFFSET " + offset);
+    }
+
+    public List<?> logged(String sql, String who) {
+        log.info("asked for {}", who);
+        return jdbc.queryForList(sql);
+    }
+
+    public List<?> inCity(String city) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM users WHERE city = '");
+        sql.append(city).append("'");
+        return jdbc.queryForList(sql.toString()); // flow: sql-injection
+    }
+}

@@ -1,0 +1,42 @@
+package files;
+
+import java.io.IOException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+public class FileController {
+    private final Storage storage = new Storage();
+
+    @GetMapping("/files/{name}")
+    public byte[] read(@PathVariable String name) throws IOException {
+        return storage.read(name);
+    }
+
+    @GetMapping("/checked/{name}")
+    public byte[] readChecked(@PathVariable String name) throws IOException {
+        return storage.readChecked(name);
+    }
+
+    @GetMapping("/canonical/{name}")
+    public byte[] readCanonical(@PathVariable String name) throws IOException {
+        return storage.readCanonical(name);
+    }
+
+    @GetMapping("/half-checked/{name}")
+    public byte[] readHalfChecked(@PathVariable String name) throws IOException {
+        return storage.readHalfChecked(name);
+    }
+
+    @PostMapping("/files")
+    public void upload(@RequestParam("file") MultipartFile file) throws IOException {
+        storage.store(file);
+        storage.storeByExtension(file);
+        storage.storeLastElement(file);
+        storage.storeBeside(file);
+    }
+}

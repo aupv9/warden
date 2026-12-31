@@ -1,0 +1,14 @@
+package archive;
+
+import java.io.IOException;
+import java.nio.file.Path;
+
+final class Inside {
+    static Path resolve(Path dir, String name) throws IOException {
+        Path out = dir.resolve(name).normalize();
+        if (!out.startsWith(dir)) {
+            throw new IOException("entry outside of the target directory");
+        }
+        return out;
+    }
+}

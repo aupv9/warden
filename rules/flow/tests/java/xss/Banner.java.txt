@@ -1,0 +1,14 @@
+package greet;
+
+class Banner {
+    String shout(String text) {
+        return text.toUpperCase() + "!";
+    }
+
+    String known(String text) {
+        return switch (text) {
+            case "sale" -> "Sale";
+            default -> "Welcome";
+        };
+    }
+}

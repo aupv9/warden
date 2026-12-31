@@ -1,0 +1,3 @@
+package shop.data;
+
+public enum Status { OPEN, SHIPPED }

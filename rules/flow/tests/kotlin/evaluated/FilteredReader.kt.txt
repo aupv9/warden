@@ -1,0 +1,13 @@
+package eval
+
+import java.io.InputStream
+import java.io.ObjectInputFilter
+import java.io.ObjectInputStream
+
+class FilteredReader {
+    fun read(input: InputStream): Any? {
+        val objects = ObjectInputStream(input)
+        objects.setObjectInputFilter(ObjectInputFilter.Config.createFilter("eval.Report;!*"))
+        return objects.readObject()
+    }
+}
