@@ -57,6 +57,15 @@ export function LowConfidenceTag() {
   );
 }
 
+/** v0.8: the issue is in test, vendored or generated code. Ranking only, so it is quiet. */
+export function CodeContextTag({ label }: { label: string }) {
+  return (
+    <span className="tag quality-tag" title={`${label}, judging by the path and the start of the file`}>
+      {label}
+    </span>
+  );
+}
+
 export function HistoryTag() {
   return (
     <span className="tag history-tag" title="Found in git history (a history scan)">

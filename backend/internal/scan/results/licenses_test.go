@@ -92,8 +92,9 @@ func licenseWorld(policy string, trivy sandbox.ToolStatus) (Input, []dbtest.Step
 		SBOM: &SBOM{Key: "sboms/o/s.cdx.json", Size: 10, SHA256: strings.Repeat("a", 64), Components: 3, ExpiresAt: time.Now()}}
 	steps := []dbtest.Step{
 		{Prefix: "SELECT status FROM scan", Rows: row("running")},
-		{Prefix: "SELECT issue_seq FROM project", Rows: row(0)},
+		{Prefix: "SELECT key FROM project", Rows: row("WEB")},
 		{Prefix: "SELECT sla_days, license_policy FROM organization", Rows: row([]byte(`{"high":30}`), []byte(policy))},
+		{Prefix: "SELECT id FROM issue WHERE"},
 		{Prefix: "SELECT id, fingerprint"},
 	}
 	return in, steps

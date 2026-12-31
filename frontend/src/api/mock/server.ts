@@ -144,7 +144,7 @@ function advance(s: Scan): Scan {
   if (runs.every((r) => r.status !== "queued" && r.status !== "running")) {
     s.status = runs.some((r) => r.status !== "succeeded") ? "partial" : "completed";
     s.finished_at = new Date().toISOString();
-    s.stats = { new: 2, fixed: 1, reopened: 0, total: 12 };
+    s.stats = { new: 2, fixed: 1, reopened: 0, total: 12, merged: 0 };
     // v0.8: an import read its report. Name the file …invalid…, …toolarge… or …screenfail… to
     // see IMPORT_INVALID, IMPORT_TOO_LARGE (both rejected) or IMPORT_SCREEN_FAILED (failed).
     if (s.kind === "import" && s.import) {
@@ -159,13 +159,13 @@ function advance(s: Scan): Scan {
         s.status = "failed";
         s.error_code = code;
         s.tool_runs = [];
-        s.stats = { new: 0, fixed: 0, reopened: 0, total: 0 };
+        s.stats = { new: 0, fixed: 0, reopened: 0, total: 0, merged: 0 };
         return s;
       }
       const run = runs[0];
       if (run) run.tool_version = s.import.tool === "codeql" ? "2.23.1" : "1.0.0";
       s.import = { ...s.import, tool_version: run?.tool_version ?? null, results: 9, dropped: 1, screened: 1 };
-      s.stats = { new: 3, fixed: 0, reopened: 0, total: 8 };
+      s.stats = { new: 3, fixed: 0, reopened: 0, total: 8, merged: 0 };
       if (run) run.findings_count = 8;
       return s;
     }
@@ -822,7 +822,10 @@ const routes: [string, RegExp, Handler][] = [
       const failOnIncomplete = url.searchParams.get("fail_on_incomplete") ?? "true";
       if (!["true", "false"].includes(failOnIncomplete)) throw new Fail(422, "VALIDATION_FAILED", { fail_on_incomplete: "true or false" });
       const failOnKev = url.searchParams.get("fail_on_kev") === "true";
-      const active = db.issues.filter((i) => i.project_id === s.project_id && i.target === s.target && ACTIVE.includes(i.status));
+      const ignore = url.searchParams.getAll("ignore_context") as Gate["ignore_context"];
+      if (ignore.some((c) => !["test", "vendored", "generated"].includes(c))) throw new Fail(422, "VALIDATION_FAILED", { ignore_context: "test, vendored or generated" });
+      const found = db.issues.filter((i) => i.project_id === s.project_id && i.target === s.target && ACTIVE.includes(i.status));
+      const active = found.filter((i) => !(ignore as string[]).includes(i.code_context));
       const blocking = active.filter((i) => SEVERITIES.indexOf(i.severity) <= SEVERITIES.indexOf(failOn) || (failOnKev && i.kev));
       const finished = !["pending_upload", "queued", "running"].includes(s.status);
       const incomplete = s.tools.filter((t) => s.tool_runs?.find((r) => r.tool === t)?.status !== "succeeded");
@@ -841,6 +844,11 @@ const routes: [string, RegExp, Handler][] = [
         complete,
         incomplete_tools: incomplete,
         fail_on_incomplete: failOnIncomplete === "true",
+        ignore_context: [...new Set(ignore)],
+        ignored: [...new Set(ignore)].map((c) => {
+          const out = found.filter((i) => i.code_context === c);
+          return { code_context: c, counts: counts(out), kev: out.filter((i) => i.kev).length };
+        }),
       };
       return gate;
     },
@@ -1644,7 +1652,7 @@ const routes: [string, RegExp, Handler][] = [
         file_size: b.file_size,
         tools,
         error_code: null,
-        stats: { new: 0, fixed: 0, reopened: 0, total: 0 },
+        stats: { new: 0, fixed: 0, reopened: 0, total: 0, merged: 0 },
         created_by: { id: db.me.id, email: db.me.email, display_name: db.me.name ?? db.me.email },
         created_at: new Date().toISOString(),
         queued_at: null,
@@ -1701,7 +1709,7 @@ const routes: [string, RegExp, Handler][] = [
         file_size: size as number,
         tools: ["external"],
         error_code: null,
-        stats: { new: 0, fixed: 0, reopened: 0, total: 0 },
+        stats: { new: 0, fixed: 0, reopened: 0, total: 0, merged: 0 },
         created_by: meRef(),
         created_at: at,
         queued_at: null,
@@ -1755,7 +1763,7 @@ const routes: [string, RegExp, Handler][] = [
         file_size: 0,
         tools,
         error_code: null,
-        stats: { new: 0, fixed: 0, reopened: 0, total: 0 },
+        stats: { new: 0, fixed: 0, reopened: 0, total: 0, merged: 0 },
         created_by: meRef(),
         created_at: at,
         queued_at: at,
@@ -2019,17 +2027,23 @@ function sourceOf(i: Issue): "code" | "image" | "history" | "import" {
  *  the list, the export and the counts. An unknown value is a 422. */
 function qualityFilter(sp: URLSearchParams): (i: Issue) => boolean {
   const confidence = sp.getAll("confidence");
+  const contexts = sp.getAll("code_context");
   const [owasp, dependency, reachability] = [sp.get("owasp"), sp.get("dependency"), sp.get("reachability")];
   if (confidence.some((c) => !["high", "medium", "low"].includes(c))) throw new Fail(422, "VALIDATION_FAILED", { confidence: "high, medium or low" });
+  if (contexts.some((c) => !["app", "test", "vendored", "generated"].includes(c))) throw new Fail(422, "VALIDATION_FAILED", { code_context: "app, test, vendored or generated" });
   if (owasp !== null && !isOwaspId(owasp)) throw new Fail(422, "VALIDATION_FAILED", { owasp: "an OWASP Top 10 2021 category id" });
   if (dependency !== null && !["direct", "indirect"].includes(dependency)) throw new Fail(422, "VALIDATION_FAILED", { dependency: "direct or indirect" });
   if (reachability !== null && !["imported", "not_imported"].includes(reachability)) throw new Fail(422, "VALIDATION_FAILED", { reachability: "imported or not_imported" });
   return (i) =>
     (confidence.length === 0 || (i.confidence !== null && confidence.includes(i.confidence))) &&
+    (contexts.length === 0 || contexts.includes(i.code_context)) &&
     (owasp === null || owaspOf(i).includes(owasp)) &&
     (dependency === null || i.dependency === dependency) &&
     (reachability === null || i.reachability === reachability);
 }
+
+/** v0.8: within one due date or severity, the application's own code comes first. */
+const appFirst = (a: Issue, b: Issue) => Number(a.code_context !== "app") - Number(b.code_context !== "app");
 
 /** GET /issues and (v0.5 wave 2) GET /issues/export.csv: the same filters and order. */
 function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorted: Issue[] } {
@@ -2059,7 +2073,7 @@ function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorte
       (!sp.get("target") || i.target === sp.get("target")) &&
       (!sp.get("assignee") ||
         (sp.get("assignee") === "me" ? i.assignee?.id === db.me.id : sp.get("assignee") === "none" ? !i.assignee : i.assignee?.id === sp.get("assignee"))) &&
-      (!q || [i.title, i.rule_id, i.file_path ?? "", i.key].some((s) => s.toLowerCase().includes(q))),
+      (!q || [i.title, i.rule_id, ...i.also_rules, i.file_path ?? "", i.key].some((s) => s.toLowerCase().includes(q))),
   );
   const sev = sp.getAll("severity");
   const filtered = sev.length ? base.filter((i) => sev.includes(i.severity)) : base;
@@ -2068,15 +2082,15 @@ function queryIssues(orgId: string, sp: URLSearchParams): { base: Issue[]; sorte
     sort === "-epss"
       ? (b.epss ?? -1) - (a.epss ?? -1) || (a.due_at ?? "9").localeCompare(b.due_at ?? "9")
       : sort === "-severity"
-      ? SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
+      ? SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || appFirst(a, b)
       : sort === "-updated_at"
         ? b.updated_at.localeCompare(a.updated_at)
-        : (a.due_at ?? "9").localeCompare(b.due_at ?? "9"),
+        : (a.due_at ?? "9").localeCompare(b.due_at ?? "9") || appFirst(a, b),
   );
   return { base, sorted };
 }
 
-const CSV_COLUMNS = ["key", "project", "title", "severity", "status", "tool", "rule_id", "file_path", "line", "target", "cve", "kev", "epss", "assignee", "due_at", "created_at", "updated_at"];
+const CSV_COLUMNS = ["key", "project", "title", "severity", "status", "tool", "rule_id", "file_path", "line", "target", "cve", "kev", "epss", "assignee", "due_at", "created_at", "updated_at", "confidence", "owasp", "code_context"];
 
 /** A CSV cell as the server writes it: control characters (CR and LF included) become spaces, so
  *  every record is one line (v0.7's completeness check counts lines); a spreadsheet would read a
@@ -2120,6 +2134,9 @@ function exportCsv(orgId: string, url: URL): Response {
       // The mock's issues have no created_at; the first scan that found it stands in.
       i.first_seen_scan.created_at,
       i.updated_at,
+      i.confidence,
+      owaspOf(i),
+      i.code_context,
     ]
       .map(csvCell)
       .join(","),
@@ -2143,7 +2160,7 @@ function kindOf(ruleId: string): "license" | "malicious" | "vulnerability" {
 }
 
 function summary(i: Issue) {
-  const { description: _d, remediation: _r, snippet: _s, end_line: _e, cwe: _c, cve: _v, first_seen_scan: _f, last_seen_scan: _l, occurrences: _o, version: _ver, allowed_transitions: _a, can_assign: _ca, can_request_exception: _cr, pending_exception_id: _p, epss_percentile: _ep, kev_added: _ka, kev_ransomware: _kr, commit: _cm, org_rule: _or, image_layer: _il, data_flow: _df, dependency_path: _dp, owasp: _ow, ...rest } = i;
+  const { description: _d, remediation: _r, snippet: _s, end_line: _e, cwe: _c, cve: _v, first_seen_scan: _f, last_seen_scan: _l, occurrences: _o, version: _ver, allowed_transitions: _a, can_assign: _ca, can_request_exception: _cr, pending_exception_id: _p, epss_percentile: _ep, kev_added: _ka, kev_ransomware: _kr, commit: _cm, org_rule: _or, image_layer: _il, data_flow: _df, dependency_path: _dp, owasp: _ow, duplicate_of: _du, ...rest } = i;
   return rest;
 }
 

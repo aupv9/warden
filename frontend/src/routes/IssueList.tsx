@@ -9,7 +9,7 @@ import { flattenPages } from "../api/paging";
 import { ISSUE_STATUSES, SEVERITIES, TOOLS } from "../api/types";
 import type { DependencyKind, IssueSort, IssueStatus, IssueSummary, OrgMember, Project, Reachability, ScannerTool, Severity, SeverityCounts } from "../api/types";
 import { Avatar, ProjectDot } from "../components/Avatar";
-import { DependencyTag, HistoryTag, ImportTag, LowConfidenceTag, MaliciousTag, SeverityMark, StatusMark } from "../components/Badges";
+import { CodeContextTag, DependencyTag, HistoryTag, ImportTag, LowConfidenceTag, MaliciousTag, SeverityMark, StatusMark } from "../components/Badges";
 import { Button } from "../components/Button";
 import { Dialog } from "../components/Dialog";
 import { Select } from "../components/Field";
@@ -42,6 +42,7 @@ import {
   qualityQuery,
   SAVED_VIEWS,
   SOURCE_LABELS,
+  toggleCodeContext,
   toggleConfidence,
   toggleSeverity,
 } from "../lib/issueFilters";
@@ -53,8 +54,11 @@ import { importToolChoices, importToolLabel, importToolOf, isImportIssue, issueT
 import { runIssueExport } from "../lib/issueExport";
 import { OWASP_2021, owaspLabel } from "../lib/owasp";
 import {
+  CODE_CONTEXT_LABELS,
+  CODE_CONTEXTS,
   CONFIDENCE_LABELS,
   CONFIDENCES,
+  contextLabel,
   DEPENDENCIES,
   DEPENDENCY_LABELS,
   dependencyTag,
@@ -93,6 +97,7 @@ const OWASP_OPTIONS: Option[] = [{ value: "", label: "Any category" }, ...OWASP_
 const DEPENDENCY_OPTIONS: Option[] = [{ value: "", label: "Direct or indirect" }, ...DEPENDENCIES.map((d) => ({ value: d, label: DEPENDENCY_LABELS[d] }))];
 const REACHABILITY_OPTIONS: Option[] = [{ value: "", label: "Any" }, ...REACHABILITIES.map((r) => ({ value: r, label: REACHABILITY_LABELS[r] }))];
 const CONFIDENCE_NOTE = "How sure the rule is. Issues whose rule states none aren't in any of these.";
+const CODE_CONTEXT_NOTE = "Judged by the path and the start of the file. Code Warden can't place counts as application code.";
 const REACHABILITY_NOTE = "Dependencies only, and only where Warden can tell. Not imported in code isn't a proof that an issue is harmless.";
 
 type GroupBy = "severity" | "none";
@@ -301,7 +306,8 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
     (filters.confidence.length ? 1 : 0) +
     (filters.owasp ? 1 : 0) +
     (filters.dependency ? 1 : 0) +
-    (filters.reachability ? 1 : 0);
+    (filters.reachability ? 1 : 0) +
+    (filters.codeContext.length ? 1 : 0);
   // v0.4: the Image filter picks from the image repositories scanned in the project in scope
   // (GET …/projects/{p}/targets). v0.5 wave 2: without a project in scope, from every visible
   // project's (GET /orgs/{org}/targets?kind=image), grouped by project. A target already in the
@@ -376,6 +382,18 @@ export function IssueList({ fixedProject, selectedId }: { fixedProject?: Project
           ))}
         </div>
         <span className="hint">{CONFIDENCE_NOTE}</span>
+      </fieldset>
+      <fieldset className="field">
+        <legend>Code</legend>
+        <div className="confidence-checks two">
+          {CODE_CONTEXTS.map((c) => (
+            <label key={c} className="checkbox-card">
+              <input type="checkbox" checked={filters.codeContext.includes(c)} onChange={() => update(toggleCodeContext(filters, c))} />
+              <span>{CODE_CONTEXT_LABELS[c]}</span>
+            </label>
+          ))}
+        </div>
+        <span className="hint">{CODE_CONTEXT_NOTE}</span>
       </fieldset>
       <Select label="OWASP category" value={filters.owasp} onChange={(e) => update({ ...filters, owasp: e.target.value })} options={OWASP_OPTIONS} />
       <Select
@@ -828,6 +846,7 @@ type Field =
   | "kev"
   | "epss"
   | "confidence"
+  | "codeContext"
   | "owasp"
   | "dependency"
   | "reachability"
@@ -845,6 +864,7 @@ const FIELD_LABELS: Record<Field, string> = {
   kev: "Known exploited",
   epss: "Exploit probability",
   confidence: "Confidence",
+  codeContext: "Code",
   owasp: "OWASP category",
   dependency: "Dependency",
   reachability: "Reachability",
@@ -897,6 +917,8 @@ function FilterChips(ctx: ChipCtx) {
   if (f.kind) chips.push({ field: "kind", k: "Type is", v: KIND_LABELS[f.kind], clear: { ...f, kind: "" } });
   if (f.confidence.length)
     chips.push({ field: "confidence", k: "Confidence is", v: f.confidence.map((c) => CONFIDENCE_LABELS[c]).join(", "), clear: { ...f, confidence: [] } });
+  if (f.codeContext.length)
+    chips.push({ field: "codeContext", k: "Code is", v: f.codeContext.map((c) => CODE_CONTEXT_LABELS[c].replace(/ code$/, "").toLowerCase()).join(", "), clear: { ...f, codeContext: [] } });
   if (f.owasp) chips.push({ field: "owasp", k: "OWASP is", v: owaspLabel(f.owasp), clear: { ...f, owasp: "" } });
   if (f.dependency) chips.push({ field: "dependency", k: "Dependency is", v: DEPENDENCY_LABELS[f.dependency], clear: { ...f, dependency: "" } });
   if (f.reachability) chips.push({ field: "reachability", k: "", v: REACHABILITY_LABELS[f.reachability], clear: { ...f, reachability: "" } });
@@ -914,6 +936,7 @@ function FilterChips(ctx: ChipCtx) {
       "pastSla",
       "kind",
       "confidence",
+      "codeContext",
       "owasp",
       "kev",
       "epss",
@@ -1160,6 +1183,19 @@ function FieldEditor({ field, ctx, close, onBack }: { field: Field; ctx: ChipCtx
         </>
       );
       break;
+    case "codeContext":
+      body = (
+        <>
+          {CODE_CONTEXTS.map((c) => (
+            <label key={c} className="menu-check">
+              <input type="checkbox" checked={f.codeContext.includes(c)} onChange={() => update(toggleCodeContext(f, c))} />
+              {CODE_CONTEXT_LABELS[c]}
+            </label>
+          ))}
+          <p className="faint small menu-note">{CODE_CONTEXT_NOTE}</p>
+        </>
+      );
+      break;
     case "owasp":
       body = radio(
         OWASP_2021.map((c) => ({
@@ -1333,12 +1369,13 @@ function IntelMarks({ issue: i }: { issue: IssueSummary }) {
 }
 
 /** v0.8 wave 2: at most one more tag beside the title. Only what should change the order of work
- *  is said: a low-confidence rule (high and medium stay quiet), or how a vulnerable package is
- *  used. Narrow rows leave it out; the issue has both in full. */
+ *  is said: how a vulnerable package is used, that the code is a test, vendored or generated, or
+ *  a low-confidence rule (high and medium stay quiet). Narrow rows leave it out; the issue has both in full. */
 function QualityMarks({ issue: i }: { issue: IssueSummary }) {
   const dep = dependencyTag(i);
-  if (!dep && i.confidence !== "low") return null;
-  return <span className="intel-marks quality-marks">{dep ? <DependencyTag {...dep} /> : <LowConfidenceTag />}</span>;
+  const context = contextLabel(i.code_context);
+  if (!dep && !context && i.confidence !== "low") return null;
+  return <span className="intel-marks quality-marks">{dep ? <DependencyTag {...dep} /> : context ? <CodeContextTag label={context} /> : <LowConfidenceTag />}</span>;
 }
 
 function Due({ dueAt }: { dueAt: string | null }) {
@@ -1448,6 +1485,7 @@ function QueueItem(p: RowProps & { showSeverity: boolean; phone: boolean }) {
   const i = p.issue;
   const where = whereText(i);
   const dep = dependencyTag(i);
+  const context = contextLabel(i.code_context);
   return (
     <li data-row={i.id} className={rowClass("queue-row", p)}>
       {p.selectable && !p.phone && (
@@ -1469,6 +1507,7 @@ function QueueItem(p: RowProps & { showSeverity: boolean; phone: boolean }) {
           <span>{issueToolLabel(i)}</span>
           <span>{i.assignee ? userName(i.assignee) : "Unassigned"}</span>
           {/* v0.8 wave 2: as words here, so the line above keeps its room. */}
+          {context && <span>{context}</span>}
           {i.confidence === "low" && <span>Low confidence</span>}
           {dep && (
             <span>

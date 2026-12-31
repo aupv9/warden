@@ -54,6 +54,7 @@ type IssueExportRow struct {
 	Confidence   *string
 	CWE          []string
 	OWASP        []string // set by the service, from CWE
+	CodeContext  string
 }
 
 // IssueExport describes an export that was checked and recorded and is about
@@ -137,6 +138,9 @@ func exportSummary(q IssueQuery, ex IssueExport) map[string]any {
 	}
 	if len(q.Confidences) > 0 {
 		d["confidence"] = q.Confidences
+	}
+	if len(q.CodeContexts) > 0 {
+		d["code_context"] = q.CodeContexts
 	}
 	switch {
 	case q.AssigneeNone:

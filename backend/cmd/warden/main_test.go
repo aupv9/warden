@@ -57,6 +57,7 @@ type fakeServer struct {
 	failKEV   string
 	// failIncomplete: the fail_on_incomplete parameter of the last gate call.
 	failIncomplete string
+	ignoreContext  []string       // its ignore_context parameters
 	scanExtra      map[string]any // more fields of the finished scan
 	sawAuth        []string
 	// SBOM: served at /sbom-download; sbomSum overrides the recorded SHA-256.
@@ -167,6 +168,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		f.failOn = r.URL.Query().Get("fail_on")
 		f.failKEV = r.URL.Query().Get("fail_on_kev")
 		f.failIncomplete = r.URL.Query().Get("fail_on_incomplete")
+		f.ignoreContext = r.URL.Query()["ignore_context"]
 		f.reply(w, 200, f.gate, "")
 	case r.Method == "GET" && r.URL.Path == scan+"/sbom" && f.sbom != nil:
 		f.sbomFormat = r.URL.Query().Get("format")

@@ -30,8 +30,16 @@ func issueSummaryCols(now string) string {
 		au.id, au.email::text, au.display_name, i.due_at,
 		(i.due_at IS NOT NULL AND i.due_at < ` + now + ` AND i.status IN ` + activeStatuses + `), i.updated_at,
 		i.target, coalesce(vi.kev, false), vi.epss, i.license_category, i.external_tool,
-		i.confidence, i.dependency, i.reachability`
+		i.confidence, i.dependency, i.reachability, ` + codeContext + `, coalesce(i.also_rules, '{}')`
 }
+
+// codeContext is an issue's code_context. One that no scan has looked at since
+// 0.8 has none and counts as the application's.
+const codeContext = `coalesce(i.code_context, 'app')`
+
+// notApp sorts the application's own code before tests and other people's code,
+// among issues that are otherwise equal.
+const notApp = `(` + codeContext + ` <> 'app')`
 
 // issueBase is the issue/project join every issue query filters on.
 const issueBase = ` FROM issue i JOIN project p ON p.id = i.project_id`
@@ -63,7 +71,7 @@ func summaryDest(s *service.IssueSummary, aID **uuid.UUID, aEmail, aName **strin
 		&s.FilePath, &s.StartLine, &s.PackageName, &s.PackageVersion, &s.FixedVersion,
 		aID, aEmail, aName, &s.DueAt, &s.PastSLA, &s.UpdatedAt,
 		&s.Target, &s.KEV, &s.EPSS, &s.LicenseCategory, &s.ExternalTool,
-		&s.Confidence, &s.Dependency, &s.Reachability}
+		&s.Confidence, &s.Dependency, &s.Reachability, &s.CodeContext, &s.AlsoRules}
 }
 
 func scanSummary(row pgx.CollectableRow) (service.IssueSummary, error) {
@@ -102,6 +110,9 @@ func issueWhere(a *args, q service.IssueQuery) string {
 	}
 	if len(q.Confidences) > 0 {
 		w = append(w, `i.confidence = ANY(`+a.add(q.Confidences)+`::text[])`)
+	}
+	if len(q.CodeContexts) > 0 {
+		w = append(w, codeContext+` = ANY(`+a.add(q.CodeContexts)+`::text[])`)
 	}
 	if q.OWASP != "" {
 		w = append(w, effectiveCWEs+` && `+a.add(owaspCWEs(q.OWASP))+`::text[]`) // compliance.go
@@ -161,20 +172,21 @@ func issueWhere(a *args, q service.IssueQuery) string {
 		w = append(w, `p.key = `+a.add(q.KeyProject)+` AND i.number = `+a.add(q.KeyNumber))
 	} else if q.Text != "" {
 		pat := a.add(likePattern(q.Text))
-		w = append(w, `(i.title ILIKE `+pat+` OR i.rule_id ILIKE `+pat+` OR i.file_path ILIKE `+pat+`)`)
+		w = append(w, `(i.title ILIKE `+pat+` OR i.rule_id ILIKE `+pat+` OR i.file_path ILIKE `+pat+`
+			OR EXISTS (SELECT 1 FROM unnest(i.also_rules) also WHERE also ILIKE `+pat+`))`)
 	}
 	if c := q.After; c != nil {
 		id := a.add(c.ID)
 		switch c.Sort {
 		case service.SortDueAt:
 			if c.DueAt == nil {
-				w = append(w, `(i.due_at IS NULL AND i.id > `+id+`)`)
+				w = append(w, `(i.due_at IS NULL AND (`+notApp+`, i.id) > (`+a.add(c.Other)+`::boolean, `+id+`))`)
 			} else {
 				d := a.add(*c.DueAt)
-				w = append(w, `(i.due_at > `+d+` OR i.due_at IS NULL OR (i.due_at = `+d+` AND i.id > `+id+`))`)
+				w = append(w, `(i.due_at > `+d+` OR i.due_at IS NULL OR (i.due_at = `+d+` AND (`+notApp+`, i.id) > (`+a.add(c.Other)+`::boolean, `+id+`)))`)
 			}
 		case service.SortSeverity:
-			w = append(w, `(i.severity, i.id) > (`+a.add(c.Severity)+`::severity, `+id+`)`)
+			w = append(w, `(i.severity, `+notApp+`, i.id) > (`+a.add(c.Severity)+`::severity, `+a.add(c.Other)+`::boolean, `+id+`)`)
 		case service.SortUpdatedAt:
 			w = append(w, `(i.updated_at, i.id) < (`+a.add(c.UpdatedAt)+`, `+id+`)`)
 		case service.SortEPSS:
@@ -192,13 +204,13 @@ func issueWhere(a *args, q service.IssueQuery) string {
 func issueOrder(sort string) string {
 	switch sort {
 	case service.SortSeverity:
-		return ` ORDER BY i.severity ASC, i.id ASC` // enum order: critical first
+		return ` ORDER BY i.severity ASC, ` + notApp + ` ASC, i.id ASC` // enum order: critical first
 	case service.SortUpdatedAt:
 		return ` ORDER BY i.updated_at DESC, i.id DESC`
 	case service.SortEPSS:
 		return ` ORDER BY vi.epss DESC NULLS LAST, i.id DESC`
 	default:
-		return ` ORDER BY i.due_at ASC NULLS LAST, i.id ASC`
+		return ` ORDER BY i.due_at ASC NULLS LAST, ` + notApp + ` ASC, i.id ASC`
 	}
 }
 
@@ -242,7 +254,7 @@ func buildIssueExport(q service.IssueQuery) (string, args) {
 	var a args
 	q.After = nil
 	return `SELECT p.key || '-' || i.number, p.name, i.title, i.severity::text, i.status::text, i.tool, i.external_tool, i.rule_id,
-		i.file_path, i.start_line, i.target, i.cve, coalesce(vi.kev, false), vi.epss, au.email::text, i.due_at, i.created_at, i.updated_at, i.confidence, i.cwe` +
+		i.file_path, i.start_line, i.target, i.cve, coalesce(vi.kev, false), vi.epss, au.email::text, i.due_at, i.created_at, i.updated_at, i.confidence, i.cwe, ` + codeContext +
 		issueFrom + issueWhere(&a, q) + issueOrder(q.Sort) + ` LIMIT ` + a.add(q.Limit), a
 }
 
@@ -258,7 +270,7 @@ func (r *Repo) ExportIssues(ctx context.Context, q service.IssueQuery, fn func(s
 	for rows.Next() {
 		var e service.IssueExportRow
 		if err := rows.Scan(&e.Key, &e.ProjectName, &e.Title, &e.Severity, &e.Status, &e.Tool, &e.ExternalTool, &e.RuleID, &e.FilePath, &e.Line,
-			&e.Target, &e.CVE, &e.KEV, &e.EPSS, &e.Assignee, &e.DueAt, &e.CreatedAt, &e.UpdatedAt, &e.Confidence, &e.CWE); err != nil {
+			&e.Target, &e.CVE, &e.KEV, &e.EPSS, &e.Assignee, &e.DueAt, &e.CreatedAt, &e.UpdatedAt, &e.Confidence, &e.CWE, &e.CodeContext); err != nil {
 			return err
 		}
 		if err := fn(e); err != nil {
@@ -290,9 +302,12 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 			vi.epss_percentile, to_char(vi.kev_added, 'YYYY-MM-DD'), coalesce(vi.kev_ransomware, false),
 			i.commit_sha, i.committed_at, i.commit_count, orl.id, orl.name,
 			i.image_layer_digest, i.image_layer_index, i.image_layer_count,
-			coalesce(i.data_flow, '[]'), coalesce(i.dependency_path, '{}')` +
+			coalesce(i.data_flow, '[]'), coalesce(i.dependency_path, '{}'),
+			dup.id, p.key || '-' || dup.number` +
 		issueFrom + ` JOIN scan fs ON fs.id = i.first_seen_scan_id JOIN scan ls ON ls.id = i.last_seen_scan_id` +
-		orgRuleJoin + ` WHERE i.id = $1`
+		orgRuleJoin +
+		// Once open again (an older release may reopen it), it is no duplicate.
+		` LEFT JOIN issue dup ON dup.id = i.duplicate_of AND i.status IN ('fixed', 'verified') WHERE i.id = $1`
 	if forUpdate {
 		q += ` FOR UPDATE OF i`
 	}
@@ -308,6 +323,8 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 		layerDigest   *string
 		layerIndex    *int
 		layerCount    *int
+		dupID         *uuid.UUID
+		dupKey        *string
 	)
 	dest := append(summaryDest(&iss.IssueSummary, &aID, &aEmail, &aName),
 		&iss.Description, &iss.Remediation, &iss.Snippet, &iss.EndLine, &iss.CWE, &iss.CVE,
@@ -315,10 +332,13 @@ func (r *Repo) Issue(ctx context.Context, issueID uuid.UUID, forUpdate bool, now
 		&iss.Occurrences, &iss.Version, &iss.AssigneeID, &iss.Number, &iss.ProjectKey,
 		&iss.EPSSPercentile, &iss.KEVAdded, &iss.KEVRansomware, &commitSHA, &committedAt, &commitCount,
 		&orgRuleID, &orgRuleName, &layerDigest, &layerIndex, &layerCount,
-		&iss.DataFlow, &iss.DependencyPath)
+		&iss.DataFlow, &iss.DependencyPath, &dupID, &dupKey)
 	err := r.tx.QueryRow(ctx, q, issueID, now).Scan(dest...)
 	if isOrgRule(iss.Tool, iss.RuleID) {
 		iss.OrgRule = &service.IssueOrgRule{RuleID: iss.RuleID, Name: orgRuleName, ScanRuleID: orgRuleID}
+	}
+	if dupID != nil && dupKey != nil {
+		iss.DuplicateOf = &service.IssueRef{ID: *dupID, Key: *dupKey}
 	}
 	iss.Assignee = userRef(aID, aEmail, aName)
 	if commitSHA != nil && commitCount != nil {

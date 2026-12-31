@@ -211,7 +211,10 @@ navigation items or the bell; 01 and 03 are current.
 ![A project's Upgrades tab with one row open](design/70-upgrades.png)
 ![Compliance in the dark theme](design/71-dark-compliance.png)
 ![Data flow in the dark theme](design/72-dark-data-flow.png)
-<img src="design/73-phone-scan-coverage.png" alt="Phone: scan coverage" width="260"> <img src="design/74-phone-compliance.png" alt="Phone: Compliance" width="260"> <img src="design/75-phone-upgrades.png" alt="Phone: Upgrades" width="260">
+![Issue list filtered to test, vendored and generated code](design/76-code-context.png)
+![Issue page: the other rules that found the same flaw, and the kind of code](design/77-merged-issue.png)
+![An issue closed as a duplicate of another](design/78-duplicate-issue.png)
+<img src="design/73-phone-scan-coverage.png" alt="Phone: scan coverage" width="260"> <img src="design/74-phone-compliance.png" alt="Phone: Compliance" width="260"> <img src="design/75-phone-upgrades.png" alt="Phone: Upgrades" width="260"> <img src="design/79-phone-code-context.png" alt="Phone: issues in test and vendored code" width="260">
 
 ## Issue triage
 
@@ -1192,7 +1195,7 @@ control characters as U+FFFD. None becomes a link (`src/test/wave2.test.tsx` ren
   away, with "No SAST rules for Dart, Lua" under the table. If Opengrep wasn't selected the column
   says "not run" and a line says no code got static analysis.
 - **Left out**, grouped by reason in plain words. "Not fully scanned" (syntax errors, time limit,
-  too large, scanner errors, no lockfile, duplicate names, a reason this UI doesn't know) are gaps;
+  too large, a shorter analysis for minified, generated or very slow files, scanner errors, no lockfile, duplicate names, a reason this UI doesn't know) are gaps;
   "Left out on purpose" (dependency and build folders, nested archives, large binaries, links) are
   not. Counts stay per scanner, because two scanners may mean the same file. Example paths (at most
   five per scanner) open under each reason.
@@ -1215,13 +1218,33 @@ control characters as U+FFFD. None becomes a link (`src/test/wave2.test.tsx` ren
 
 ### Issue list
 
-- Four filters, in the URL like the others: `confidence` (repeatable), `owasp`, `dependency`,
-  `reachability`. Values outside the contract are dropped. The CSV export takes them too.
+- Five filters, in the URL like the others: `confidence` and `code_context` (both repeatable),
+  `owasp`, `dependency`, `reachability`. Values outside the contract are dropped. The CSV export takes them too.
 - They narrow every saved view instead of belonging to one: changing the view keeps them, and
   `GET /issues/counts` gets them, so a view's number is what it opens.
-- A row gets at most one quiet tag: "Indirect · not imported", or "Low confidence" (high and medium
-  stay unsaid). It is hidden on a narrow line, sooner beside KEV or EPSS tags. Beside the open issue
+- A row gets at most one quiet tag: "Indirect · not imported", else "Test code", "Vendored code" or
+  "Generated code" (application code stays unsaid), else "Low confidence" (high and medium stay
+  unsaid). It is hidden on a narrow line, sooner beside KEV or EPSS tags. Beside the open issue
   and on phones it is part of the grey text line.
+
+- **Code** (`code_context`): Application, Test, Vendored, Generated. By default the list shows all of
+  them. Within one due date, or one severity when sorted by it, application code comes first; no
+  other order changes. The filter says that the label is judged by the path and the start of the
+  file, and that code Warden can't place counts as application code.
+
+### One flaw, one issue
+
+- **Also found by** in Details lists the other rules that report the same flaw at the same place,
+  and says that the issue is fixed when none of them finds it any more. The rule ids are text.
+- Activity: "Same flaw also found by …" when rules join or leave, with the server's note when another
+  rule names the issue from then on.
+- An issue that was closed because another stands for the same flaw is Fixed. The workflow card says
+  "Closed as a duplicate. WEB-42 is about the same flaw and carries on, so nothing is left to do
+  here", with a link, and there is no Verify fix button: nothing was fixed.
+- The scan panel counts such issues apart from "fixed": "1 duplicate closed, the same flaw as another
+  issue".
+- **Code** in Details names the context, with an (i) that says how it is judged and that it never
+  changes severity, status or SLA, and never hides or closes an issue.
 
 ### Compliance
 
@@ -1245,13 +1268,16 @@ foot says that the list is cut.
 ### CI setup
 
 The text under the snippets says that a scan where a scanner crashed or timed out fails the job,
-and that `--allow-incomplete` accepts it. The snippets stay strict.
+and that `--allow-incomplete` accepts it. It also says that issues in test, vendored and generated
+code count, that `--ignore-context` leaves them out, and why that is a risk: whoever changes the code
+can move it into a test folder. The snippets stay strict.
 
 ### Mock mode (v0.8 wave 2)
 
-WEB's `storefront-release-2.3.zip` finished with six coverage gaps, `storefront-main.zip` is
+WEB's `storefront-release-2.3.zip` finished with seven coverage gaps, `storefront-main.zip` is
 incomplete (Trivy timed out) and `storefront-2.2.zip` has no coverage. WEB-42 has a data flow of four
-locations and "Request data passed to eval" one of 14 (folded). PAY has direct and indirect packages
+locations and two more rules, "Request data passed to eval" a flow of 14 locations (folded). WEB-64 is
+a duplicate of WEB-42; WEB-62 is in test code and WEB-63 in vendored code. PAY has direct and indirect packages
 and one that nothing fixes. Compliance is computed from the mock issues with a cut-down CWE list.
 Unknown filter values and standards are 422s.
 

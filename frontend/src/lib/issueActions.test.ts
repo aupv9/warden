@@ -11,6 +11,7 @@ const base: Payload = {
   can_assign: false,
   can_request_exception: false,
   pending_exception_id: null,
+  duplicate_of: null,
 };
 
 const labels = (p: Partial<Payload>) =>
@@ -47,6 +48,8 @@ describe("issue actions from the API payload", () => {
 
   it("fixed, security lead: verify", () => {
     expect(labels({ status: "fixed", allowed_transitions: ["verified"] })).toEqual(["Verify fix*"]);
+    // Nothing was fixed on a duplicate.
+    expect(labels({ status: "fixed", allowed_transitions: ["verified"], duplicate_of: { id: "i1", key: "WEB-1" } })).toEqual([]);
   });
 
   it("false positive, security lead: reopen needs a reason", () => {

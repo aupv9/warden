@@ -2071,7 +2071,8 @@ button.fchip-main:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.kv dd.mono {
+.kv dd.mono,
+.kv dd .plain-list.mono {
   font-size: var(--text-sm);
 }
 .timeline {
@@ -5348,6 +5349,9 @@ dialog.dialog.rule-test-dialog {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+.confidence-checks.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* Compliance */

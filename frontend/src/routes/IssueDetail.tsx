@@ -44,6 +44,9 @@ import { importToolLabel, importToolOf, isImportIssue, parseImportTarget } from 
 import { DEFAULT_FILTERS, issueListHref, parseIssueFilters } from "../lib/issueFilters";
 import { isOwaspId, owaspLabel } from "../lib/owasp";
 import {
+  CODE_CONTEXT_LABELS,
+  CODE_CONTEXT_MEANING,
+  CODE_CONTEXT_RANKS,
   CONFIDENCE_LABELS,
   CONFIDENCE_MEANING,
   DEPENDENCY_LABELS,
@@ -314,6 +317,7 @@ function IssueView({
 /** The main workflow path as a horizontal stepper (vertical on phones). */
 function Stepper({ issue }: { issue: Issue }) {
   const steps = workflowSteps(issue.status);
+  const { orgId } = useOrgCtx();
   const offPath = issue.status === "false_positive" || issue.status === "risk_accepted";
   const who = issue.assignee ? userName(issue.assignee) : undefined;
   return (
@@ -335,6 +339,12 @@ function Stepper({ issue }: { issue: Issue }) {
           );
         })}
       </ol>
+      {issue.duplicate_of && (
+        <p className="stepper-note">
+          Closed as a duplicate. <Link to={`/orgs/${orgId}/issues/${encodeURIComponent(issue.duplicate_of.id)}`}>{issue.duplicate_of.key}</Link> is about the same flaw and
+          carries on, so nothing is left to do here.
+        </p>
+      )}
       {offPath && (
         <p className="stepper-note">
           Closed as <strong>{STATUS_LABELS[issue.status]}</strong> through an approved exception.
@@ -915,6 +925,35 @@ function DetailsCard({ issue }: { issue: Issue }) {
         )}
         <dt>Rule</dt>
         <dd className="mono">{issue.rule_id}</dd>
+        {issue.also_rules.length > 0 && (
+          <>
+            <dt>Also found by</dt>
+            <dd>
+              <ul className="plain-list mono">
+                {issue.also_rules.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+              <span className="muted small">Same flaw, same place. It is fixed when none of these rules finds it any more.</span>
+            </dd>
+          </>
+        )}
+        {(issue.file_path || issue.code_context !== "app") && Object.hasOwn(CODE_CONTEXT_LABELS, issue.code_context) && (
+          <>
+            <dt>Code</dt>
+            <dd>
+              <span className="with-tip">
+                {CODE_CONTEXT_LABELS[issue.code_context]}
+                <InfoTip about="the kind of code" align="end">
+                  <p>
+                    <strong>{CODE_CONTEXT_LABELS[issue.code_context]}.</strong> {CODE_CONTEXT_MEANING[issue.code_context]}
+                  </p>
+                  <p>{CODE_CONTEXT_RANKS}</p>
+                </InfoTip>
+              </span>
+            </dd>
+          </>
+        )}
         {/* v0.8 wave 2 */}
         {issue.confidence && (
           <>
@@ -1077,6 +1116,9 @@ export function describeEvent(e: IssueEvent): { who: string; what: string } {
       return { who: "Seen again", what: "in a scan" };
     case "severity_changed":
       return { who: who || "Severity", what: `changed from ${e.from_value ?? "–"} to ${e.to_value ?? "–"}` };
+    case "merged":
+      // v0.8: the values are the rules it stood for before and stands for now, besides its own.
+      return { who: "Same flaw", what: e.to_value ? `also found by ${e.to_value.split(" ").join(", ")}` : "no other rule finds it any more" };
     case "commented":
       return { who, what: "commented" };
     case "exception_requested":

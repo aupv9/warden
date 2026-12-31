@@ -33,9 +33,13 @@ func FuzzCommentBody(f *testing.F) {
 			g.IncompleteTools, g.runs = []string{rule, pkgVersion, "trivy"}, []toolRun{{Tool: rule, Status: status}}
 			g.noRules = []coverage.Language{{Name: title, Files: 1}, {Name: path, Files: int(n)}}
 		}
+		if n%2 == 0 {
+			g.IgnoreContext = []string{"test"}
+			g.Ignored = []ignoredContext{{Context: "test", Counts: map[string]int{"critical": int(n), rule: 1}, KEV: 1}, {Context: title}}
+		}
 		for i := range int(n % 40) {
 			is := issue{ID: uuid.NewSHA1(uuid.Nil, []byte{byte(i)}).String(), Key: title, Title: title + rule, Severity: rule,
-				RuleID: rule, KEV: i%3 == 0}
+				RuleID: rule, KEV: i%3 == 0, CodeContext: []string{"app", "test", path}[i%3]}
 			if i%3 == 1 { // imported: the tool name is hostile too
 				is.ExternalTool = &pkgVersion
 			}

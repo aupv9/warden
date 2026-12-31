@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 )
@@ -21,16 +22,34 @@ var gateFailOn = []severity.Severity{severity.Critical, severity.High, severity.
 // GateRepo is the scan-gate part of Repo. Both methods count only active issues
 // (open, assigned, in_progress, reopened) that have an occurrence in the scan.
 type GateRepo interface {
-	// ScanIssueCounts counts those issues per severity, and those with a CVE
-	// in KEV.
-	ScanIssueCounts(ctx context.Context, scanID uuid.UUID) (SeverityCounts, int, error)
-	// ScanIssues lists those issues with one of severities (or, with kev, a
-	// CVE in KEV), most severe first.
-	ScanIssues(ctx context.Context, scanID uuid.UUID, severities []string, kev bool, now time.Time, limit int) ([]IssueSummary, error)
+	// ScanIssueCounts counts those issues per code context and severity, and
+	// those with a CVE in KEV. A context without issues may be missing.
+	ScanIssueCounts(ctx context.Context, scanID uuid.UUID) ([]ContextCounts, error)
+	// ScanIssues lists q's issues, most severe first, the application's own
+	// code before the rest.
+	ScanIssues(ctx context.Context, scanID uuid.UUID, q ScanIssueQuery) ([]IssueSummary, error)
 	// ScanNewIssues returns those of issueIDs that the scan created
-	// (first seen in it) or reopened, with the same truth as the scan's
+	// (first seen in it) or reopened, or whose flaw another rule now rates
+	// worse than any did before, with the same truth as the scan's
 	// stats: the issue's first_seen_scan_id and the events the scan wrote.
 	ScanNewIssues(ctx context.Context, scanID uuid.UUID, issueIDs []uuid.UUID) ([]uuid.UUID, error)
+}
+
+// ContextCounts are a scan's active issues in one code context.
+type ContextCounts struct {
+	Context string         `json:"code_context"`
+	Counts  SeverityCounts `json:"counts"`
+	KEV     int            `json:"kev"`
+}
+
+// ScanIssueQuery: a scan's active issues with one of Severities (or, with KEV,
+// a CVE in KEV), without those in IgnoreContexts.
+type ScanIssueQuery struct {
+	Severities     []string
+	KEV            bool
+	IgnoreContexts []string
+	Now            time.Time
+	Limit          int
 }
 
 // Gate is a CI verdict on one scan.
@@ -52,9 +71,15 @@ type Gate struct {
 	KEV             int            `json:"kev"`
 	Blocking        []IssueSummary `json:"blocking"`
 	// BlockingNew: the ids from Blocking (in its order) that this scan
-	// created or reopened; the rest were already open. `warden scan
+	// created, reopened or found worse by another rule; the rest were already open. `warden scan
 	// --comment` marks them New on the pull request.
 	BlockingNew []uuid.UUID `json:"blocking_new"`
+	// IgnoreContext are the code contexts the caller asked to leave out, and
+	// Ignored what that left out, one entry for each: Counts, KEV and Blocking
+	// don't have these issues, so a gate that ignores something always says
+	// what.
+	IgnoreContext []string        `json:"ignore_context"`
+	Ignored       []ContextCounts `json:"ignored"`
 }
 
 func finishedStatus(s string) bool {
@@ -82,12 +107,17 @@ type GateOptions struct {
 	FailOn           string // critical, high (default), medium or low
 	FailOnKEV        string // "true" or "false" (default)
 	FailOnIncomplete string // "true" (default) or "false"
+	// IgnoreContext: code contexts that don't count (test, vendored,
+	// generated). None by default: whoever writes the code picks its paths, so
+	// a project has to decide that a finding in tests/ doesn't matter to it.
+	IgnoreContext []string
 }
 
 // Gate reports whether a scan passes: it must have finished (completed or
 // partial; failed and cancelled scans never pass) with no active issue at or
 // above FailOn and, with FailOnKEV, none with a CVE in KEV whatever its
-// severity. Unless FailOnIncomplete is "false", every selected tool must have
+// severity. Issues in the code contexts of IgnoreContext don't count towards
+// either; the answer says how many there were. Unless FailOnIncomplete is "false", every selected tool must have
 // succeeded too: a scanner that crashed or timed out found nothing, which is
 // not the same as there being nothing. false_positive and risk_accepted issues never
 // block. Readable with view_results; for API tokens, scan:write.
@@ -113,6 +143,14 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, o GateOp
 	}
 	kev := flag("fail_on_kev", o.FailOnKEV, false)
 	failIncomplete := flag("fail_on_incomplete", o.FailOnIncomplete, true)
+	ignore := []string{}
+	for _, c := range splitValues(o.IgnoreContext) {
+		if c == codecontext.App || !slices.Contains(codecontext.All, c) {
+			fe.add("ignore_context", "must be test, vendored or generated")
+			continue
+		}
+		ignore = appendUnique(ignore, c)
+	}
 	var out Gate
 	err := s.inOrg(ctx, a, func(r Repo) error {
 		sc, role, err := scanAccess(ctx, r, a, scanID, false)
@@ -130,9 +168,25 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, o GateOp
 			return err
 		}
 		incomplete := incompleteTools(sc.Tools, runs)
-		counts, kevCount, err := r.ScanIssueCounts(ctx, scanID)
+		byContext, err := r.ScanIssueCounts(ctx, scanID)
 		if err != nil {
 			return err
+		}
+		var counts SeverityCounts
+		kevCount := 0
+		ignored := make([]ContextCounts, len(ignore))
+		for i, c := range ignore {
+			ignored[i].Context = c
+		}
+		for _, c := range byContext {
+			if i := slices.Index(ignore, c.Context); i >= 0 {
+				ignored[i] = c
+				continue
+			}
+			for _, sv := range severity.All {
+				counts.Add(string(sv), c.Counts.of(sv))
+			}
+			kevCount += c.KEV
 		}
 		var blockingLevels []string
 		n := 0
@@ -141,7 +195,7 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, o GateOp
 			n += counts.of(sv)
 		}
 		blocked := n > 0 || (kev && kevCount > 0)
-		blocking, err := r.ScanIssues(ctx, scanID, blockingLevels, kev, s.now(), maxBlocking)
+		blocking, err := r.ScanIssues(ctx, scanID, ScanIssueQuery{Severities: blockingLevels, KEV: kev, IgnoreContexts: ignore, Now: s.now(), Limit: maxBlocking})
 		if err != nil {
 			return err
 		}
@@ -159,6 +213,7 @@ func (s *Service) Gate(ctx context.Context, a *Actor, scanID uuid.UUID, o GateOp
 			Pass: finished && (sc.Status == "completed" || sc.Status == "partial") && !blocked &&
 				(len(incomplete) == 0 || !failIncomplete),
 			Counts: counts, KEV: kevCount, Blocking: blocking, BlockingNew: newIDs,
+			IgnoreContext: ignore, Ignored: ignored,
 		}
 		return nil
 	})

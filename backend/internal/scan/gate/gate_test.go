@@ -153,3 +153,54 @@ func TestGateRatesCheckovByTable(t *testing.T) {
 		}
 	}
 }
+
+// Two rules on one call are one row, as they are one issue; the baseline
+// speaks for one rule, not for the flaw.
+func TestGateMergesRulesOfOneFlaw(t *testing.T) {
+	result := func(rule, level string) any {
+		return st.M{"ruleId": rule, "level": level, "message": st.M{"text": "m"}, "locations": []any{st.M{"physicalLocation": st.M{
+			"artifactLocation": st.M{"uri": "a.py"},
+			"region":           st.M{"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 9, "snippet": st.M{"text": "x"}}}}}}
+	}
+	rule := func(id string) any {
+		return st.M{"id": id, "properties": st.M{"tags": []any{"CWE-78: OS Command Injection"}}}
+	}
+	doc := st.M{"runs": []any{st.M{
+		"tool":    st.M{"driver": st.M{"name": "o", "rules": []any{rule("wdn.a"), rule("b.audit")}}},
+		"results": []any{result("b.audit", "error"), result("wdn.a", "warning")},
+	}}}
+	b, _ := json.Marshal(doc)
+	f := filepath.Join(t.TempDir(), "x.sarif")
+	if err := os.WriteFile(f, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(t.TempDir(), "r.json")
+	gate := func(accept ...string) (int, string, []Row) {
+		entries := map[string]any{}
+		for _, fp := range accept {
+			entries[fp] = map[string]string{"reason": "long enough reason here....", "expires": today.AddDate(0, 0, 30).Format(time.DateOnly)}
+		}
+		code, out := run(t, Options{Inputs: []Input{{Tool: "opengrep", File: f}}, FailOn: severity.High, JSONOut: report, Baseline: writeBaseline(t, entries)})
+		var rows []Row
+		b, _ := os.ReadFile(report)
+		if err := json.Unmarshal(b, &rows); err != nil {
+			t.Fatal(err)
+		}
+		return code, out, rows
+	}
+	code, out, rows := gate()
+	if code != 1 || len(rows) != 1 || rows[0].Rule != "wdn.a" || rows[0].Severity != "high" || len(rows[0].Also) != 1 ||
+		!strings.Contains(out, "high=1, medium=0") || !strings.Contains(out, "also b.audit, fingerprint "+rows[0].Also[0].Fingerprint) {
+		t.Fatalf("%d\n%s%+v", code, out, rows)
+	}
+	own, other := rows[0].Fingerprint, rows[0].Also[0].Fingerprint
+	if code, _, rows = gate(own); code != 1 || len(rows) != 2 {
+		t.Fatalf("accepting one rule accepted another: %d %+v", code, rows)
+	}
+	if code, _, rows = gate(other); code != 0 || len(rows) != 2 || rows[0].Accepted == rows[1].Accepted {
+		t.Fatalf("%d %+v", code, rows)
+	}
+	if code, _, _ = gate(own, other); code != 0 {
+		t.Fatal(code)
+	}
+}

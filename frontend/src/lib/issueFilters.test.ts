@@ -11,6 +11,7 @@ import {
   issueFiltersToApiQuery,
   issueFiltersToSearch,
   parseIssueFilters,
+  toggleCodeContext,
   toggleSeverity,
 } from "./issueFilters";
 import type { IssueFilters } from "./issueFilters";
@@ -45,6 +46,7 @@ describe("issue filters ↔ URL", () => {
       owasp: "A03:2021",
       dependency: "direct",
       reachability: "not_imported",
+      codeContext: ["app", "generated"],
     };
     const sp = issueFiltersToSearch(f);
     expect(parseIssueFilters(new URLSearchParams(sp.toString()))).toEqual(f);
@@ -102,6 +104,16 @@ describe("issue filters ↔ URL", () => {
     expect(parseIssueFilters(new URLSearchParams("q=%20%20WEB-1%20")).q).toBe("WEB-1");
   });
 
+  it("takes only the contract's code contexts, once each, in their order", () => {
+    const f = parseIssueFilters(new URLSearchParams("code_context=generated&code_context=test&code_context=test&code_context=constructor&code_context=App"));
+    expect(f.codeContext).toEqual(["test", "generated"]);
+    expect(toggleCodeContext(f, "test").codeContext).toEqual(["generated"]);
+    expect(describeFilters(f)).toEqual(["Active", "Test code", "Generated code"]);
+    // Like confidence it narrows the saved views instead of making a custom one.
+    expect(currentView(f)).toBe("active");
+    expect(applyView(f, "secrets").codeContext).toEqual(["test", "generated"]);
+  });
+
   it("toggles severity chips", () => {
     const on = toggleSeverity(DEFAULT_FILTERS, "high");
     expect(on.severity).toEqual(["high"]);
@@ -157,9 +169,10 @@ describe("issue filters → API query", () => {
       owasp: "A06:2021",
       dependency: "indirect",
       reachability: "imported",
+      codeContext: ["test", "vendored"],
     });
     expect(buildQuery(q)).toBe(
-      `?project_id=${P1}&status=fixed&severity=critical&severity=high&assignee=me&tool=trivy&past_sla=true&kind=license&kev=true&epss_min=0.5&source=image&target=ghcr.io%2Facme%2Fapi&external_tool=external.bandit&confidence=high&confidence=medium&owasp=A06%3A2021&dependency=indirect&reachability=imported&q=aws&sort=-updated_at&limit=50`,
+      `?project_id=${P1}&status=fixed&severity=critical&severity=high&assignee=me&tool=trivy&past_sla=true&kind=license&kev=true&epss_min=0.5&source=image&target=ghcr.io%2Facme%2Fapi&external_tool=external.bandit&confidence=high&confidence=medium&owasp=A06%3A2021&dependency=indirect&reachability=imported&code_context=test&code_context=vendored&q=aws&sort=-updated_at&limit=50`,
     );
   });
 

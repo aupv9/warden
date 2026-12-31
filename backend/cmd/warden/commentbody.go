@@ -161,6 +161,7 @@ func (c client) commentBody(g gate, scanID string) string {
 	if g.FailOnKEV {
 		which += " or known exploited (CISA KEV)"
 	}
+	which += g.scope()
 	var head strings.Builder
 	// The same marker comment() looks for: with o.target alone, a history
 	// scan's comment carried the source marker, so the source scan's run
@@ -193,6 +194,9 @@ func (c client) commentBody(g gate, scanID string) string {
 	head.WriteString(counts + "\n")
 	if g.FailOnKEV {
 		fmt.Fprintf(&head, "\nKnown exploited (CISA KEV): %d.\n", g.KEV)
+	}
+	if n := g.notCounted(func(s string, n int) string { return fmt.Sprintf("%s %d", severityLabels[s], n) }, " · "); len(n) > 0 {
+		fmt.Fprintf(&head, "\n**Not counted:** this gate ignores %s.\n", strings.Join(n, ", "))
 	}
 	// Names come from the server and, for languages, from the upload.
 	text := func(s string) string { return mdText(s, 2*maxName) }
@@ -248,6 +252,9 @@ func (c client) commentRow(i issue, isNew bool, server, org string) string {
 	}
 	if i.KEV {
 		mark = append(mark, "KEV")
+	}
+	if n, ok := contextNames[i.CodeContext]; ok {
+		mark = append(mark, "In "+n)
 	}
 	sev, ok := severityLabels[i.Severity]
 	if !ok {

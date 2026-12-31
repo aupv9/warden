@@ -22,6 +22,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 )
@@ -156,11 +157,27 @@ type Finding struct {
 	Dependency     string   `json:"dependency,omitempty"`
 	DependencyPath []string `json:"dependency_path,omitempty"`
 	Reachability   string   `json:"reachability,omitempty"`
+	// CodeContext is app, test, vendored or generated (domain/codecontext): a
+	// label, never a reason to rate or drop a finding. "" when Parse can't
+	// tell what it means for the finding (Trivy); results fills it in.
+	CodeContext string `json:"code_context,omitempty"`
+	// Place is what the rule matched, to the column; nil unless the result says
+	// so exactly (Opengrep does). internal/scan/flaw compares places.
+	Place *Place `json:"-"`
+	// AlsoRules are the other rules whose findings of the same flaw were merged
+	// into this one (flaw.Merge).
+	AlsoRules []string `json:"also_rules,omitempty"`
 	// RuleDescription is the rule's own text from the SARIF rule metadata
 	// (full description, else a non-generic short one), never the result's
 	// message, which Opengrep fills with matched code ($X). Rule tests show it.
 	RuleDescription string         `json:"-"`
 	Raw             map[string]any `json:"-"`
+}
+
+// Place is a range of a file, as SARIF gives it: 1-based, the end column
+// exclusive.
+type Place struct {
+	Line, Col, EndLine, EndCol int
 }
 
 // FlowStep is one step of a finding's data flow. Kind is source, step or sink.
@@ -220,8 +237,9 @@ func parseCommit(result map[string]any) (*Commit, error) {
 // without a commit pass through.
 func CollapseHistory(fs []Finding) []Finding {
 	type group struct {
-		oldest Finding
-		shas   map[string]bool
+		oldest  Finding
+		shas    map[string]bool
+		context string
 	}
 	groups := map[fingerprint.Key]*group{}
 	var order []fingerprint.Key
@@ -234,23 +252,33 @@ func CollapseHistory(fs []Finding) []Finding {
 		k := f.Key()
 		g, ok := groups[k]
 		if !ok {
-			g = &group{oldest: f, shas: map[string]bool{}}
+			g = &group{oldest: f, shas: map[string]bool{}, context: f.CodeContext}
 			groups[k] = g
 			order = append(order, k)
 		} else if older(f, g.oldest) {
 			g.oldest = f
 		}
 		g.shas[f.Commit.SHA] = true
+		g.context = sharedContext(g.context, f.CodeContext)
 	}
 	for _, k := range order {
 		g := groups[k]
 		f := g.oldest
 		c := *f.Commit
 		c.Count = len(g.shas)
-		f.Commit = &c
+		f.Commit, f.CodeContext = &c, g.context
 		out = append(out, f)
 	}
 	return out
+}
+
+// sharedContext is the context of a secret found in files of contexts a and b:
+// one that is in the application's code too isn't a test's secret.
+func sharedContext(a, b string) string {
+	if a == b {
+		return a
+	}
+	return codecontext.App
 }
 
 // older orders history findings by commit date (unknown dates last), sha,
@@ -302,8 +330,9 @@ const ImageSecretPath = "(layers)"
 // pass through.
 func CollapseImageLayers(fs []Finding) []Finding {
 	type group struct {
-		lowest Finding
-		layers map[int]bool
+		lowest  Finding
+		layers  map[int]bool
+		context string
 	}
 	groups := map[fingerprint.Key]*group{}
 	var order []fingerprint.Key
@@ -316,20 +345,21 @@ func CollapseImageLayers(fs []Finding) []Finding {
 		k := f.Key()
 		g, ok := groups[k]
 		if !ok {
-			g = &group{lowest: f, layers: map[int]bool{}}
+			g = &group{lowest: f, layers: map[int]bool{}, context: f.CodeContext}
 			groups[k] = g
 			order = append(order, k)
 		} else if lower(f, g.lowest) {
 			g.lowest = f
 		}
 		g.layers[f.ImageLayer.Index] = true
+		g.context = sharedContext(g.context, f.CodeContext)
 	}
 	for _, k := range order {
 		g := groups[k]
 		f := g.lowest
 		l := *f.ImageLayer
 		l.Count = len(g.layers)
-		f.ImageLayer = &l
+		f.ImageLayer, f.CodeContext = &l, g.context
 		out = append(out, f)
 	}
 	return out
@@ -535,8 +565,8 @@ func ImagePath(target, osLabel, p string) string {
 
 // match is what a rule matched, to the column.
 type match struct {
-	rule, uri              string
-	line, col, eLine, eCol int
+	rule, uri string
+	Place
 }
 
 // matchOf returns ok false unless the result says exactly what it matched.
@@ -551,7 +581,7 @@ func matchOf(result map[string]any) (match, bool) {
 		return match{}, false
 	}
 	m := match{rule: rule, uri: uri}
-	for key, to := range map[string]*int{"startLine": &m.line, "startColumn": &m.col, "endLine": &m.eLine, "endColumn": &m.eCol} {
+	for key, to := range map[string]*int{"startLine": &m.Line, "startColumn": &m.Col, "endLine": &m.EndLine, "endColumn": &m.EndCol} {
 		n := nonNegInt(at(loc, "region", key))
 		if n == nil {
 			return match{}, false
@@ -571,6 +601,10 @@ func first(v any) any {
 func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 	var findings []Finding
 	seen := map[match]bool{}
+	contexts := contextReader{root: opts.SourceRoot, image: opts.ImageTarget != "", content: map[string]bool{}}
+	if opts.History || opts.ImageTarget != "" {
+		contexts.root = "" // the upload is one file, not the tree the paths are in
+	}
 	for _, r := range arr(doc["runs"]) {
 		run := obj(r)
 		if run == nil {
@@ -592,12 +626,16 @@ func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 			if result == nil {
 				continue
 			}
+			var place *Place
 			if tool == "opengrep" {
 				if k, ok := matchOf(result); ok {
 					if seen[k] {
 						continue
 					}
 					seen[k] = true
+					if k.Line > 0 && k.Col > 0 && (k.EndLine > k.Line || k.EndLine == k.Line && k.EndCol >= k.Col) {
+						place = &k.Place
+					}
 				}
 			}
 			f, err := parseResult(result, rules, tool, opts)
@@ -605,11 +643,74 @@ func Parse(doc map[string]any, tool string, opts Options) ([]Finding, error) {
 				return nil, err
 			}
 			if f != nil {
+				f.Place = place
+				if tool != "trivy" {
+					f.CodeContext = contexts.of(f.FilePath, str(at(first(result["locations"]), "physicalLocation", "artifactLocation", "uri"), 2048))
+				}
 				findings = append(findings, *f)
 			}
 		}
 	}
 	return findings, nil
+}
+
+// contextReader decides findings' CodeContext, reading each file once.
+type contextReader struct {
+	root    string // the extracted upload; "" to go by paths alone
+	image   bool   // finding paths are in an image
+	content map[string]bool
+}
+
+// of returns the context of the finding path, whose file has this SARIF URI.
+func (c contextReader) of(findingPath, uri string) string {
+	if c.image {
+		_, findingPath, _ = strings.Cut(findingPath, "::") // "<target>::/<path in the image>"
+	}
+	ctx := codecontext.Path(findingPath)
+	if ctx != codecontext.App || c.root == "" || uri == "" {
+		return ctx
+	}
+	rel := fingerprint.NormPath(uri, "", true)
+	generated, read := c.content[rel]
+	if !read {
+		generated = codecontext.IsGenerated(rel, readHead(c.root, rel, codecontext.HeadBytes))
+		c.content[rel] = generated
+	}
+	if generated {
+		return codecontext.Generated
+	}
+	return ctx
+}
+
+// readHead returns at most n bytes of the regular file at root/rel, nil when
+// there is none. rel is hostile: a link anywhere on the way is refused, and
+// os.Root keeps the rest inside root.
+func readHead(root, rel string, n int64) []byte {
+	if rel == "" || !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return nil
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	parts := strings.Split(rel, "/")
+	for i := range parts {
+		st, err := dir.Lstat(filepath.Join(parts[:i+1]...))
+		if err != nil || i < len(parts)-1 && !st.IsDir() || i == len(parts)-1 && !st.Mode().IsRegular() {
+			return nil
+		}
+	}
+	f, err := dir.Open(filepath.FromSlash(rel))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, n))
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 func parseResult(result map[string]any, rules map[string]map[string]any, tool string, opts Options) (*Finding, error) {

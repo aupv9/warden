@@ -78,33 +78,40 @@ func (r *Repo) RevokeToken(ctx context.Context, tokenID uuid.UUID, at time.Time)
 
 const seenInScan = ` JOIN occurrence o ON o.issue_id = i.id AND o.scan_id = `
 
-func (r *Repo) ScanIssueCounts(ctx context.Context, scanID uuid.UUID) (service.SeverityCounts, int, error) {
-	var c service.SeverityCounts
-	rows, _ := r.tx.Query(ctx, `SELECT i.severity::text, count(*), count(*) FILTER (WHERE `+kevExists+`)
-		FROM issue i`+seenInScan+`$1 WHERE i.status IN `+activeStatuses+` GROUP BY 1`, scanID)
+func (r *Repo) ScanIssueCounts(ctx context.Context, scanID uuid.UUID) ([]service.ContextCounts, error) {
+	rows, _ := r.tx.Query(ctx, `SELECT `+codeContext+`, i.severity::text, count(*), count(*) FILTER (WHERE `+kevExists+`)
+		FROM issue i`+seenInScan+`$1 WHERE i.status IN `+activeStatuses+` GROUP BY 1, 2 ORDER BY 1`, scanID)
 	var (
-		sev        string
-		n, k, kevs int
+		out      []service.ContextCounts
+		ctxt, sv string
+		n, kev   int
 	)
-	_, err := pgx.ForEachRow(rows, []any{&sev, &n, &k}, func() error {
-		c.Add(sev, n)
-		kevs += k
+	_, err := pgx.ForEachRow(rows, []any{&ctxt, &sv, &n, &kev}, func() error {
+		if len(out) == 0 || out[len(out)-1].Context != ctxt {
+			out = append(out, service.ContextCounts{Context: ctxt})
+		}
+		c := &out[len(out)-1]
+		c.Counts.Add(sv, n)
+		c.KEV += kev
 		return nil
 	})
-	return c, kevs, err
+	return out, err
 }
 
-func (r *Repo) ScanIssues(ctx context.Context, scanID uuid.UUID, severities []string, kev bool, now time.Time, limit int) ([]service.IssueSummary, error) {
+func (r *Repo) ScanIssues(ctx context.Context, scanID uuid.UUID, q service.ScanIssueQuery) ([]service.IssueSummary, error) {
 	var a args
-	cols := issueSummaryCols(a.add(now))
-	match := `i.severity = ANY(` + a.add(severities) + `::severity[])`
-	if kev {
+	cols := issueSummaryCols(a.add(q.Now))
+	match := `i.severity = ANY(` + a.add(q.Severities) + `::severity[])`
+	if q.KEV {
 		match = `(` + match + ` OR vi.kev)`
 	}
-	q := `SELECT ` + cols + issueFrom + seenInScan + a.add(scanID) + `
+	if len(q.IgnoreContexts) > 0 {
+		match += ` AND ` + codeContext + ` <> ALL(` + a.add(q.IgnoreContexts) + `::text[])`
+	}
+	sql := `SELECT ` + cols + issueFrom + seenInScan + a.add(scanID) + `
 		WHERE i.status IN ` + activeStatuses + ` AND ` + match + `
-		ORDER BY i.severity ASC, i.number ASC LIMIT ` + a.add(limit)
-	rows, _ := r.tx.Query(ctx, q, a...)
+		ORDER BY i.severity ASC, ` + notApp + ` ASC, i.number ASC LIMIT ` + a.add(q.Limit)
+	rows, _ := r.tx.Query(ctx, sql, a...)
 	return collect(rows, scanSummary)
 }
 
@@ -113,13 +120,16 @@ func (r *Repo) ScanIssues(ctx context.Context, scanID uuid.UUID, severities []st
 // status_changed event with results.ReopenNote(scan). Two writes look alike
 // and are left out: results.Inject creates malicious-package issues with an
 // existing scan as first_seen_scan_id but notes their created event (scans
-// leave it empty), and a user's reopen has an actor.
+// leave it empty), and a user's reopen has an actor. A flaw that a rule joined
+// which rates it worse is new too (results.WorseNote).
 func (r *Repo) ScanNewIssues(ctx context.Context, scanID uuid.UUID, issueIDs []uuid.UUID) ([]uuid.UUID, error) {
 	rows, _ := r.tx.Query(ctx, `SELECT i.id FROM issue i WHERE i.id = ANY($2::uuid[]) AND (
 		(i.first_seen_scan_id = $1 AND NOT EXISTS (SELECT 1 FROM issue_event e
 			WHERE e.issue_id = i.id AND e.type = $3 AND e.note IS NOT NULL))
 		OR EXISTS (SELECT 1 FROM issue_event e WHERE e.issue_id = i.id AND e.type = $4
-			AND e.to_value = 'reopened' AND e.actor_id IS NULL AND e.note = $5))`,
-		scanID, issueIDs, results.EventCreated, results.EventStatusChanged, results.ReopenNote(scanID))
+			AND e.to_value = 'reopened' AND e.actor_id IS NULL AND e.note = $5)
+		OR EXISTS (SELECT 1 FROM issue_event e WHERE e.issue_id = i.id AND e.type = $6 AND e.actor_id IS NULL AND e.note = $7))`,
+		scanID, issueIDs, results.EventCreated, results.EventStatusChanged, results.ReopenNote(scanID),
+		results.EventSeverityChanged, results.WorseNote(scanID))
 	return collect(rows, pgx.RowTo[uuid.UUID])
 }

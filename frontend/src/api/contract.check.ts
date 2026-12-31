@@ -214,16 +214,16 @@ export type C121 = Fits<T.Scan["coverage"], S["Scan"]["coverage"]>;
 export type C122 = Fits<S["Scan"]["coverage"], T.Scan["coverage"]>;
 export type C123 = Fits<T.CoverageReason, S["CoverageSkip"]["reason"]>;
 export type C124 = Fits<S["CoverageSkip"]["reason"], T.CoverageReason>;
-type QualityFields = "confidence" | "dependency" | "reachability";
+type QualityFields = "confidence" | "dependency" | "reachability" | "code_context" | "also_rules";
 export type C125 = Fits<Pick<T.IssueSummary, QualityFields>, Pick<S["IssueSummary"], QualityFields>>;
 export type C126 = Fits<Pick<S["IssueSummary"], QualityFields>, Pick<T.IssueSummary, QualityFields>>;
-type DetailFields = QualityFields | "data_flow" | "dependency_path";
+type DetailFields = QualityFields | "data_flow" | "dependency_path" | "duplicate_of";
 export type C127 = Fits<Pick<T.Issue, DetailFields>, Pick<S["Issue"], DetailFields>>;
 export type C128 = Fits<Pick<S["Issue"], DetailFields>, Pick<T.Issue, DetailFields>>;
 // The endpoints of v0.8 wave 2, and the filters that narrow the saved views' counts.
 // (owasp one way: the UI takes any category id, so that a newer list doesn't break it.)
 export type C129 = Fits<Pick<T.Issue, "owasp">, Pick<S["Issue"], "owasp">>;
-type GateFields = "complete" | "incomplete_tools" | "fail_on_incomplete";
+type GateFields = "complete" | "incomplete_tools" | "fail_on_incomplete" | "ignore_context" | "ignored";
 export type C131 = Fits<Pick<T.Gate, GateFields>, Pick<S["Gate"], GateFields>>;
 export type C132 = Fits<Pick<S["Gate"], GateFields>, Pick<T.Gate, GateFields>>;
 export type C133 = Fits<T.Compliance, Json<"getComplianceReport", 200>>;
@@ -235,3 +235,7 @@ type CountsQuery = NonNullable<Ops["countIssues"]["parameters"]["query"]>;
 export type Q22 = Fits<keyof CountsQuery, keyof import("../lib/issueFilters").QualityQuery | "project_id">;
 export type Q23 = Fits<NonNullable<IssueListQuery["dependency"]>, NonNullable<T.IssueSummary["dependency"]>>;
 export type Q24 = Fits<NonNullable<IssueListQuery["reachability"]>, NonNullable<T.IssueSummary["reachability"]>>;
+export type Q25 = Fits<NonNullable<IssueListQuery["code_context"]>, T.CodeContext[]>;
+export type Q26 = Fits<T.CodeContext[], NonNullable<IssueListQuery["code_context"]>>;
+export type C135 = Fits<T.IssueEventType, S["IssueEvent"]["type"]>;
+export type C136 = Fits<T.Scan["stats"], S["Scan"]["stats"]>;
