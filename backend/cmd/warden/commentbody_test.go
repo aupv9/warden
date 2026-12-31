@@ -153,7 +153,19 @@ func checkRow(t *testing.T, row string) {
 	}
 	checkEscapedText(t, iss)
 	checkCode(t, rule)
+	if m := flowLoc.FindStringSubmatch(loc); m != nil && !isCode(loc) {
+		checkCode(t, m[1])
+		loc = m[2]
+	}
 	checkCode(t, loc)
+}
+
+// flowLoc is the location of a flow through several files: two code spans.
+var flowLoc = regexp.MustCompile("^(`.*`) \\(from (`.*`)\\)$")
+
+func isCode(s string) bool {
+	n := len(s) - len(strings.TrimLeft(s, "`"))
+	return n > 0 && len(s) > 2*n && !strings.Contains(s[n:len(s)-n], s[:n]) && strings.HasSuffix(s, s[:n])
 }
 
 func bodyClient() client {
@@ -235,6 +247,9 @@ func hostileIssue(i int) issue {
 	} else {
 		p := s(6)
 		is.FilePath, is.StartLine = &p, &line
+		if i%2 == 0 { // a flow that starts in another file
+			is.FlowFrom = &place{s(8), i % 3}
+		}
 	}
 	if i%5 == 0 {
 		is.ID = "not-a-uuid)](https://evil.example)"
@@ -321,4 +336,33 @@ func FuzzCommentRow(f *testing.F) {
 			t.Fatal(fmt.Sprint(len(row)))
 		}
 	})
+}
+
+func TestFlowFromAnotherFile(t *testing.T) {
+	c := bodyClient()
+	path, line := "src/repo/OrderRepository.java", 88
+	is := issue{ID: uuid.NewString(), Key: "WEB-1", Title: "SQL query built from request data", Severity: "high",
+		RuleID: "wdn.flow.java.sql-injection", FilePath: &path, StartLine: &line, FlowFrom: &place{"src/web/OrderController.java", 31}}
+	id := uuid.MustParse(is.ID)
+	for _, x := range []struct {
+		from               *place
+		row, inline, never string
+	}{
+		{is.FlowFrom, "| `src/repo/OrderRepository.java:88` (from `src/web/OrderController.java:31`) |",
+			"\n\nThe data comes in at `src/web/OrderController.java:31` and is used at `src/repo/OrderRepository.java:88`\n\nRule: ", "\x00"},
+		{&place{"src/web/OrderController.java", 0}, "(from `src/web/OrderController.java`) |", "at `src/web/OrderController.java` and", ".java:0"},
+		{nil, "| `src/repo/OrderRepository.java:88` |", "data\n\nRule: ", "from `"},
+		{&place{"", 4}, "| `src/repo/OrderRepository.java:88` |", "data\n\nRule: ", "from `"},
+		// The path is hostile: it must not leave its code span, its cell or its line.
+		{&place{"a`b|c\n| x |\u202e<!-- x --> @all [l](https://evil.example)", 3},
+			"(from `` a`b\\|c \\| x \\|<!-- x --> @all [l](https://evil.example):3 ``) |", "at `` a`b\\|c \\| x \\|<!-- x --> @all", "\u202e"},
+	} {
+		is.FlowFrom = x.from
+		row, inline := c.commentRow(is, true, "https://warden.example", c.o.org.String()), c.inlineBody(is, id, "0011223344556677")
+		checkRow(t, row)
+		if !strings.Contains(row, x.row) || !strings.Contains(inline, x.inline) || strings.Contains(row+inline, x.never) ||
+			strings.Count(inline, "\n") > 8 {
+			t.Errorf("%+v:\n%q\n%q", x.from, row, inline)
+		}
+	}
 }

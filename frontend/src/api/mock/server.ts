@@ -4,7 +4,7 @@
 //
 // Try: append ?mock_error=CODE to any page URL (e.g. VERSION_CONFLICT, RATE_LIMITED, NOT_FOUND)
 // to make the next write fail with that code.
-import { ACTIVE_STATUSES, LICENSE_ACTIONS, LICENSE_CATEGORIES, METRICS_DAYS, NOTIFICATION_TYPES, ORG_ROLES, SCAN_RULE_TOOLS, SEVERITIES, TOOLS, WEBHOOK_EVENT_TYPES } from "../types";
+import { ACTIVE_STATUSES, DEFAULT_TOOLS, LICENSE_ACTIONS, LICENSE_CATEGORIES, METRICS_DAYS, NOTIFICATION_TYPES, ORG_ROLES, SCAN_RULE_TOOLS, SEVERITIES, TOOLS, WEBHOOK_EVENT_TYPES } from "../types";
 import type {
   ApiToken,
   AssignRule,
@@ -631,6 +631,10 @@ function validateRules(p: Project, items: AssignRule[]): void {
 
 // ---- v0.7 wave 2: registry credentials and pulled images ----
 
+/** The server's validTools: Warden's own scanners, each once, at least one. */
+function validTools(v: unknown): boolean {
+  return Array.isArray(v) && v.length > 0 && new Set(v).size === v.length && v.every((t) => TOOLS.some((x) => x === t));
+}
 const IMAGE_TOOLS: Scan["tools"] = ["trivy", "gitleaks"];
 /** The contract's patterns (RegistryCredential.host, PullScanRequest.image_ref). */
 const REGISTRY_HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$/;
@@ -1552,7 +1556,7 @@ const routes: [string, RegExp, Handler][] = [
         key: b.key,
         name: b.name,
         description: b.description ?? null,
-        default_tools: b.default_tools ?? ["gitleaks", "opengrep", "trivy", "checkov"],
+        default_tools: b.default_tools ?? DEFAULT_TOOLS,
         my_role: null,
         open_by_severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
         past_sla: 0,
@@ -1568,6 +1572,27 @@ const routes: [string, RegExp, Handler][] = [
     },
   ],
   ["GET", new RegExp(`^${O}/projects/([^/]+)$`), (m) => projectView(orgProject(m[1]!, m[2]!))],
+  [
+    "PATCH",
+    new RegExp(`^${O}/projects/([^/]+)$`),
+    (m, _u, body) => {
+      const p = orgProject(m[1]!, m[2]!);
+      if (p.archived_at) throw new Fail(409, "PROJECT_ARCHIVED");
+      const b = (body ?? {}) as Record<string, unknown>;
+      const fields: Record<string, string> = {};
+      for (const k of Object.keys(b)) if (k !== "default_tools") fields[k] = "unknown field";
+      const tools = b.default_tools;
+      if (!validTools(tools)) fields.default_tools = `must be a non-empty list of distinct tools: ${TOOLS.join(", ")}`;
+      if (Object.keys(fields).length) throw new Fail(422, "VALIDATION_FAILED", fields);
+      const before = p.default_tools;
+      p.default_tools = tools as Project["default_tools"];
+      // Like the server: the list it already has isn't a change.
+      if (before.join() !== p.default_tools.join()) {
+        audit("project.updated", "project", p.id, { key: p.key, default_tools: p.default_tools, previous_default_tools: before });
+      }
+      return projectView(p);
+    },
+  ],
   ["GET", new RegExp(`^${O}/projects/([^/]+)/members$`), (m) => ({ items: db.projectMembers[findProject(m[2]!).id] ?? [] })],
   [
     "PUT",
@@ -1621,6 +1646,7 @@ const routes: [string, RegExp, Handler][] = [
       // v0.8: imports have their own endpoint, and no scan chooses external.
       if (kind === "import") fields.kind = "imports use POST …/scans/import";
       if (b.tools?.some((t) => (t as string) === "external")) fields.tools = "external is never chosen";
+      else if (b.tools && kind === "source" && !validTools(b.tools)) fields.tools = `must be a non-empty list of distinct tools: ${TOOLS.join(", ")}`;
       if (kind === "image") {
         if (!/\.tar$/i.test(b.file_name)) fields.file_name = "must be a .tar for an image scan";
         if (!b.target || b.target.length > 255 || !IMAGE_TARGET.test(b.target)) fields.target = "must be an image repository without tag, e.g. ghcr.io/acme/api";

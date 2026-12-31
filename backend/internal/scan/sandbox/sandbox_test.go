@@ -70,6 +70,32 @@ func TestUnpinnedImageRefused(t *testing.T) {
 	}
 }
 
+// Joern runs under the same isolation as the others. The mirror has nothing for
+// it: docker would create the missing directory there.
+func TestJoern(t *testing.T) {
+	spec := Tools["joern"]
+	a := argv(t, spec, "/scan")
+	for _, want := range []string{"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=4g",
+		"--cpus=2", "/scan/src:/src:ro", "/scan/out/joern:/out:rw", "/tmp:rw,noexec,nosuid,size=256m,mode=1777"} {
+		if !slices.Contains(a, want) {
+			t.Errorf("missing %s in %v", want, a)
+		}
+	}
+	for _, s := range a {
+		if strings.HasSuffix(s, ":/data:ro") || strings.Contains(s, "hmac") || strings.Contains(s, "/rules") {
+			t.Errorf("mounts %s", s)
+		}
+	}
+	for n, s := range Tools {
+		if has := slices.ContainsFunc(argv(t, s, "/scan"), func(s string) bool { return strings.HasSuffix(s, "/"+n+":/data:ro") }); has == s.NoData {
+			t.Errorf("%s: /data mounted: %v", n, has)
+		}
+	}
+	if !spec.OKExit(exitIncomplete) || spec.OKExit(1) || spec.OKExit(2) || OrgRulesFile("joern") != "" {
+		t.Error("exit codes or org rules")
+	}
+}
+
 // The flags that keep an upload from silencing its own scan. What they do was
 // checked against the pinned images; here they must not get lost.
 func TestUploadCannotSilenceItsScan(t *testing.T) {
@@ -127,6 +153,14 @@ func TestToolNamesMatchTools(t *testing.T) {
 		if Tools[n].Name != n {
 			t.Fatalf("%s: name %q", n, Tools[n].Name)
 		}
+		// The startup cleanup must find every tool's containers.
+		id := "0b6f1a52-6c9e-4c52-9a7e-3f0f8c1d2e4a"
+		if _, tool, ok := ParseContainerName(ContainerName(id, n)); !ok || tool != n {
+			t.Fatalf("%s: container name not recognized", n)
+		}
+	}
+	if slices.Contains(DefaultToolNames, "joern") || len(DefaultToolNames) != len(ToolNames)-1 {
+		t.Fatal(DefaultToolNames)
 	}
 }
 
@@ -138,7 +172,7 @@ func TestImageTrivy(t *testing.T) {
 	if !slices.Equal(ImageToolNames, []string{"gitleaks", "trivy"}) {
 		t.Fatal(ImageToolNames)
 	}
-	for _, tool := range []string{"opengrep", "checkov", "sh"} {
+	for _, tool := range []string{"opengrep", "checkov", "joern", "sh"} {
 		if _, ok := ImageTool(tool, ImageLimits{MaxBytes: 1 << 30}); ok {
 			t.Errorf("%s scans images", tool)
 		}

@@ -124,6 +124,21 @@ func TestMergedIssuesSQL(t *testing.T) {
 	if iss = must(w.svc.Issue(ctx, lead, keep)); iss.DuplicateOf != nil || fmt.Sprint(iss.AlsoRules) != "[flask.sub_process 100%]" {
 		t.Fatalf("%+v", iss)
 	}
+	// flow_from is another file than the issue's, or nothing.
+	for flow, want := range map[string]string{
+		`[{"kind":"source","file_path":"web.py","line":3},{"kind":"sink","file_path":"a.py","line":9}]`: "web.py:3",
+		`[{"kind":"source","file_path":"a.py","line":3},{"kind":"sink","file_path":"a.py","line":9}]`:   "",
+		`[]`: "",
+	} {
+		ownerExec(t, f.id, `UPDATE issue SET file_path = 'a.py', data_flow = $2::jsonb WHERE id = $1`, keep, flow)
+		got := ""
+		if at := must(w.svc.Issue(ctx, lead, keep)).FlowFrom; at != nil {
+			got = fmt.Sprintf("%s:%d", at.FilePath, at.Line)
+		}
+		if got != want {
+			t.Errorf("%s: flow_from %q", flow, got)
+		}
+	}
 	for q, want := range map[string]int{"sub_process": 1, "subXprocess": 0, "100%": 1, "0%0": 0, "wdn.cmd": 1} {
 		if p := must(w.svc.Issues(ctx, lead, service.IssueFilter{Q: q})); len(p.Items) != want {
 			t.Errorf("q=%s: %d", q, len(p.Items))

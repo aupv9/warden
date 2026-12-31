@@ -1,0 +1,237 @@
+{
+  "metadata": {
+    "name": "warden-0b6f1a52-6c9e-4c52-9a7e-3f0f8c1d2e4a-joern",
+    "namespace": "warden-sandbox",
+    "labels": {
+      "app.kubernetes.io/managed-by": "warden-worker",
+      "warden.role": "scanner",
+      "warden.scan": "0b6f1a52-6c9e-4c52-9a7e-3f0f8c1d2e4a",
+      "warden.tool": "joern"
+    }
+  },
+  "spec": {
+    "volumes": [
+      {
+        "name": "src",
+        "emptyDir": {
+          "sizeLimit": "65576Ki"
+        }
+      },
+      {
+        "name": "out",
+        "emptyDir": {
+          "sizeLimit": "320Mi"
+        }
+      },
+      {
+        "name": "tmp",
+        "emptyDir": {
+          "medium": "Memory",
+          "sizeLimit": "256Mi"
+        }
+      },
+      {
+        "name": "ctl",
+        "emptyDir": {
+          "medium": "Memory",
+          "sizeLimit": "1Mi"
+        }
+      }
+    ],
+    "initContainers": [
+      {
+        "name": "io-in",
+        "image": "ghcr.io/aupv9/warden:0.6.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+          "/usr/local/bin/warden-sandbox-io",
+          "wait",
+          "-marker",
+          "/ctl/ready",
+          "-within",
+          "1m0s",
+          "-connect",
+          "1.1.1.1:443",
+          "-connect",
+          "$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT",
+          "-connect",
+          "10.96.0.10:53"
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "100m",
+            "ephemeral-storage": "16424Ki",
+            "memory": "64Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "ephemeral-storage": "16424Ki",
+            "memory": "64Mi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "src",
+            "mountPath": "/in/src"
+          },
+          {
+            "name": "ctl",
+            "mountPath": "/ctl"
+          }
+        ],
+        "terminationMessagePolicy": "FallbackToLogsOnError",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "runAsNonRoot": true,
+          "readOnlyRootFilesystem": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      }
+    ],
+    "containers": [
+      {
+        "name": "scanner",
+        "image": "registry.example/warden-gitleaks:8.30@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": [
+          "java"
+        ],
+        "args": [
+          "@/opt/warden/flow.args",
+          "780",
+          "/src",
+          "/out/result.sarif"
+        ],
+        "workingDir": "/tmp",
+        "env": [
+          {
+            "name": "HOME",
+            "value": "/tmp"
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2",
+            "ephemeral-storage": "394280Ki",
+            "memory": "4Gi"
+          },
+          "requests": {
+            "cpu": "2",
+            "ephemeral-storage": "394280Ki",
+            "memory": "4Gi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "src",
+            "readOnly": true,
+            "mountPath": "/src"
+          },
+          {
+            "name": "out",
+            "mountPath": "/out"
+          },
+          {
+            "name": "tmp",
+            "mountPath": "/tmp"
+          }
+        ],
+        "terminationMessagePolicy": "FallbackToLogsOnError",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "runAsNonRoot": true,
+          "readOnlyRootFilesystem": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      },
+      {
+        "name": "io-out",
+        "image": "ghcr.io/aupv9/warden:0.6.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "command": [
+          "/usr/local/bin/warden-sandbox-io",
+          "hold"
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "100m",
+            "ephemeral-storage": "16Mi",
+            "memory": "64Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "ephemeral-storage": "16Mi",
+            "memory": "64Mi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "out",
+            "readOnly": true,
+            "mountPath": "/out"
+          }
+        ],
+        "terminationMessagePolicy": "File",
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "runAsNonRoot": true,
+          "readOnlyRootFilesystem": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      }
+    ],
+    "restartPolicy": "Never",
+    "terminationGracePeriodSeconds": 1,
+    "activeDeadlineSeconds": 900,
+    "dnsPolicy": "None",
+    "automountServiceAccountToken": false,
+    "shareProcessNamespace": false,
+    "securityContext": {
+      "runAsUser": 65532,
+      "runAsGroup": 65532,
+      "runAsNonRoot": true,
+      "fsGroup": 65532,
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "dnsConfig": {
+      "nameservers": [
+        "127.0.0.1"
+      ]
+    },
+    "runtimeClassName": "gvisor",
+    "enableServiceLinks": false
+  },
+  "status": {}
+}

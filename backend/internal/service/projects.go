@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	apperrors "github.com/aupv9/common-go/errors"
 	"github.com/google/uuid"
 
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
@@ -80,11 +82,11 @@ func (s *Service) CreateProject(ctx context.Context, a *Actor, in CreateProjectI
 			desc = &d
 		}
 	}
-	tools := allTools
+	tools := defaultTools
 	if in.DefaultTools != nil {
 		tools = *in.DefaultTools
 		if !validTools(tools) {
-			fe.add("default_tools", "must be a non-empty list of distinct tools: gitleaks, opengrep, trivy, checkov")
+			fe.add("default_tools", toolsMsg)
 		}
 	}
 	var out Project
@@ -107,6 +109,56 @@ func (s *Service) CreateProject(ctx context.Context, a *Actor, in CreateProjectI
 			return err
 		}
 		return s.audit(ctx, r, a, "project.created", "project", id.String(), map[string]any{"key": in.Key, "name": name})
+	})
+	return out, err
+}
+
+type UpdateProjectInput struct {
+	DefaultTools *[]string `json:"default_tools"`
+}
+
+// UpdateProject changes a project's default_tools: what a scan runs that names
+// no tools itself. Whoever may create a project may do it (create_archive_project),
+// since dropping a scanner weakens every later scan.
+//
+// It touches no issue. One of a scanner that isn't run any more stays open until
+// that scanner looks again (results.PlanInput). The gate judges a scan by the
+// tools it ran, so it can't see what the dropped one would have found, just as
+// with a scan that names its tools; the audit entry has both lists.
+func (s *Service) UpdateProject(ctx context.Context, a *Actor, projectID uuid.UUID, in UpdateProjectInput) (Project, error) {
+	var out Project
+	err := s.inOrg(ctx, a, func(r Repo) error {
+		if _, err := projectAccess(ctx, r, a, projectID); err != nil {
+			return err
+		}
+		if a.Token != nil || !rbac.Can(rbac.CreateArchiveProject, a.OrgRole, "", false) {
+			return errForbidden()
+		}
+		if in.DefaultTools == nil || !validTools(*in.DefaultTools) {
+			return errField("default_tools", toolsMsg)
+		}
+		tools := *in.DefaultTools
+		before, archived, err := r.LockDefaultTools(ctx, projectID)
+		if err != nil {
+			return notFound(err)
+		}
+		if archived {
+			return apperrors.Conflict("PROJECT_ARCHIVED", "the project is archived; unarchive it to change it")
+		}
+		changed := !slices.Equal(before, tools)
+		if changed {
+			if err := r.SetDefaultTools(ctx, projectID, tools); err != nil {
+				return err
+			}
+		}
+		if out, err = r.Project(ctx, a.vis(), projectID, s.now()); err != nil {
+			return notFound(err)
+		}
+		if !changed {
+			return nil
+		}
+		return s.audit(ctx, r, a, "project.updated", "project", projectID.String(), map[string]any{
+			"key": out.Key, "default_tools": tools, "previous_default_tools": before})
 	})
 	return out, err
 }

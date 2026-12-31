@@ -43,26 +43,35 @@ func testInput() input {
 // The scanner Pod as the API server gets it, field by field: any change to a
 // security setting shows up here (go test ./internal/scan/sandbox/kube -update).
 func TestScannerPodGolden(t *testing.T) {
-	pod, err := scannerPod(gitleaksWithRules(t), sandbox.RunConfig{ScanID: testScan, Image: testImage}, testConfig, testInput())
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := json.MarshalIndent(pod, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden := filepath.Join("testdata", "scanner-pod.golden.json")
-	if *update {
-		if err := os.WriteFile(golden, append(got, '\n'), 0o644); err != nil {
+	joern := input{names: []string{"src"}, bytes: 12345, entries: 7, srcDisk: 40960}
+	for file, c := range map[string]struct {
+		spec sandbox.ToolSpec
+		in   input
+	}{
+		"scanner-pod.golden.json": {gitleaksWithRules(t), testInput()},
+		"joern-pod.golden.json":   {sandbox.Tools["joern"], joern}, // no mirror
+	} {
+		pod, err := scannerPod(c.spec, sandbox.RunConfig{ScanID: testScan, Image: testImage}, testConfig, c.in)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(want)) != strings.TrimSpace(string(got)) {
-		t.Fatalf("scanner pod differs from %s (rerun with -update after reviewing):\n%s", golden, got)
+		got, err := json.MarshalIndent(pod, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden := filepath.Join("testdata", file)
+		if *update {
+			if err := os.WriteFile(golden, append(got, '\n'), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(string(want)) != strings.TrimSpace(string(got)) {
+			t.Errorf("scanner pod differs from %s (rerun with -update after reviewing):\n%s", golden, got)
+		}
 	}
 }
 
@@ -186,12 +195,21 @@ func TestScannerPodSecurity(t *testing.T) {
 				t.Errorf("scanner command/env: %v %v", sc.Command, sc.Args)
 			}
 			m := mountsOf(pod, containerScanner)
-			for path, ro := range map[string]bool{"/src": true, "/out": false, "/tmp": false, "/data": true} {
+			want := map[string]bool{"/src": true, "/out": false, "/tmp": false}
+			if spec.NoData {
+				// Its subPath isn't on the mirror, which would keep the Pod from starting.
+				if _, ok := m["/data"]; ok || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "data" }) {
+					t.Error("the mirror is mounted")
+				}
+			} else {
+				want["/data"] = true
+			}
+			for path, ro := range want {
 				if mm, ok := m[path]; !ok || mm.ReadOnly != ro {
 					t.Errorf("scanner mount %s: %+v", path, mm)
 				}
 			}
-			if m["/data"].SubPath != spec.Name {
+			if !spec.NoData && m["/data"].SubPath != spec.Name {
 				t.Errorf("mirror subPath %q", m["/data"].SubPath)
 			}
 			if _, ok := m["/run/warden"]; ok != spec.NeedsHMACKey || (ok && !m["/run/warden"].ReadOnly) {
@@ -210,8 +228,8 @@ func TestScannerPodSecurity(t *testing.T) {
 				}
 			}
 			// The scanner starts only after io-in saw the network cut off.
-			want := ioBinary + " wait -marker /ctl/ready -within 1m0s -connect 1.1.1.1:443 -connect $KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT -connect 10.96.0.10:53"
-			if got := strings.Join(pod.Spec.InitContainers[0].Command, " "); got != want {
+			wantIn := ioBinary + " wait -marker /ctl/ready -within 1m0s -connect 1.1.1.1:443 -connect $KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT -connect 10.96.0.10:53"
+			if got := strings.Join(pod.Spec.InitContainers[0].Command, " "); got != wantIn {
 				t.Errorf("io-in command %q", got)
 			}
 			// Gitleaks' log never becomes the Pod's termination message.

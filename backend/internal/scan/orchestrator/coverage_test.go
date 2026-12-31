@@ -101,7 +101,7 @@ func TestSourceCoverage(t *testing.T) {
 	if c == nil || c.Files != 13 || c.RuleErrors != 1 {
 		t.Fatalf("%+v", c)
 	}
-	wantLangs := "[{python 5 2} {java 1 0} {json 2 1} {perl 1 0} {typescript 1 2} {typescript (not scanned) 1 0}]"
+	wantLangs := "[{python 5 2 0} {java 1 0 0} {json 2 1 0} {perl 1 0 0} {typescript 1 2 0} {typescript (not scanned) 1 0 0}]"
 	gotLangs := slices.Clone(c.Languages)
 	slices.SortFunc(gotLangs, func(a, b coverage.Language) int {
 		if a.Name == "python" || b.Name == "python" {
@@ -146,11 +146,11 @@ func TestCoverageWithoutOpengrepOrManifest(t *testing.T) {
 		skips   int
 		known   bool
 	}{
-		{"not selected", []string{"checkov"}, map[string]sandbox.ToolStatus{"checkov": sandbox.Succeeded}, testPack, "[{python 1 0}]", 0, false},
-		{"failed", []string{"checkov", "opengrep"}, map[string]sandbox.ToolStatus{"checkov": sandbox.Succeeded, "opengrep": sandbox.Failed}, testPack, "[{python 1 0}]", 0, false},
+		{"not selected", []string{"checkov"}, map[string]sandbox.ToolStatus{"checkov": sandbox.Succeeded}, testPack, "[{python 1 0 0}]", 0, false},
+		{"failed", []string{"checkov", "opengrep"}, map[string]sandbox.ToolStatus{"checkov": sandbox.Succeeded, "opengrep": sandbox.Failed}, testPack, "[{python 1 0 0}]", 0, false},
 		{"no manifest", []string{"opengrep"}, map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded}, nil, "[]", 0, true},
 		// Trivy failed: which dependencies it couldn't resolve isn't the point.
-		{"trivy failed", []string{"opengrep", "trivy"}, map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded, "trivy": sandbox.Timeout}, testPack, "[{python 1 1}]", 0, true},
+		{"trivy failed", []string{"opengrep", "trivy"}, map[string]sandbox.ToolStatus{"opengrep": sandbox.Succeeded, "trivy": sandbox.Timeout}, testPack, "[{python 1 1 0}]", 0, true},
 	} {
 		d := newDeps(t, data, c.results)
 		d.opengrepDoc = opengrepSarif([]string{"data.rules.python.a"})

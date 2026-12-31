@@ -6,14 +6,14 @@ import { useRequestException } from "../api/hooks/exceptions";
 import { useAddComment, useIssue, useIssueComments, useIssueEvents, useTransitionIssue } from "../api/hooks/issues";
 import { useOrg } from "../api/hooks/orgs";
 import { useProject } from "../api/hooks/projects";
-import type { ExceptionType, FlowStep, Issue, IssueEvent, IssueStatus, ProjectRole } from "../api/types";
+import type { ExceptionType, Issue, IssueEvent, IssueStatus, ProjectRole } from "../api/types";
 import { Avatar } from "../components/Avatar";
 import { ImportTag, OrgRuleTag, SeverityMark, StatusMark } from "../components/Badges";
 import { Button, ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
 import { Dialog } from "../components/Dialog";
 import { focusFirstInvalid, TextArea, TextField } from "../components/Field";
-import { BackIcon, CheckIcon, ChevronIcon, ChevronRightIcon, CloseIcon, CommitIcon, LayersIcon, LockIcon, RefreshIcon } from "../components/Icons";
+import { BackIcon, CheckIcon, ChevronIcon, ChevronRightIcon, CloseIcon, CommitIcon, FileIcon, LayersIcon, LockIcon, RefreshIcon } from "../components/Icons";
 import { CopyButton } from "../components/CopyButton";
 import { InfoTip } from "../components/InfoTip";
 import { PageHeader } from "../components/PageHeader";
@@ -50,16 +50,16 @@ import {
   CONFIDENCE_LABELS,
   CONFIDENCE_MEANING,
   DEPENDENCY_LABELS,
-  FLOW_HEAD,
   FLOW_LABELS,
-  FLOW_TAIL,
-  foldedSteps,
+  flowGaps,
+  flowRuns,
   REACHABILITIES,
   REACHABILITY_LABELS,
   REACHABILITY_MEANING,
   REACHABILITY_RANKS,
   REACHABILITY_UNKNOWN,
 } from "../lib/quality";
+import type { FlowGap } from "../lib/quality";
 import { plural } from "../lib/text";
 import { canComment } from "../lib/permissions";
 import { orgRuleLink } from "../lib/scanRules";
@@ -740,25 +740,38 @@ function WhereCard({ issue }: { issue: Issue }) {
 }
 
 /** v0.8 wave 2: how data gets from where an attacker controls it to where it does harm. Locations
- *  only, as the API sends them: nothing redacts source lines, so none are shown. A long path opens
- *  folded; the paths come from the scanned code and are text, never links. */
+ *  only, as the API sends them: nothing redacts source lines, so none are shown. The steps stand
+ *  under the file they are in, so that a path through several files (Joern) shows where it moves to
+ *  the next one. A long path opens folded; the paths come from the scanned code and are text, never
+ *  links. */
 function DataFlowCard({ issue }: { issue: Issue }) {
   const flow = issue.data_flow;
-  const [all, setAll] = useState(false);
-  const firstHidden = useRef<HTMLLIElement>(null);
-  const hidden = foldedSteps(flow.length);
+  const [opened, setOpened] = useState<readonly number[]>([]);
+  const revealed = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (all) firstHidden.current?.focus({ preventScroll: true });
-  }, [all]);
+    if (opened.length > 0) revealed.current?.focus({ preventScroll: true });
+  }, [opened]);
   if (flow.length === 0) return null;
+  const runs = flowRuns(flow);
   const files = new Set(flow.map((f) => f.file_path)).size;
-  const item = (f: FlowStep, i: number) => (
-    <li key={i} className={`flow-step flow-${f.kind}`} ref={hidden > 0 && i === FLOW_HEAD ? firstHidden : undefined} tabIndex={hidden > 0 && i === FLOW_HEAD ? -1 : undefined}>
-      <span className="flow-dot" aria-hidden="true" />
-      <span className="flow-kind">{FLOW_LABELS[f.kind] ?? "Step"}</span>
-      <PathText line={f.line}>{f.file_path}</PathText>
-    </li>
+  const gaps = flowGaps(flow).filter((g) => !opened.includes(g.from));
+  const lastOpened = opened.at(-1);
+  const more = (g: FlowGap) => (
+    <button type="button" className="btn-link" onClick={() => setOpened([...opened, g.from])}>
+      Show {plural(g.to - g.from, "more step")}
+      {g.files > 0 ? ` in ${plural(g.files, "file")}` : <span className="visually-hidden"> in this file</span>}
+    </button>
   );
+  const step = (i: number) => {
+    const f = flow[i]!;
+    return (
+      <li key={i} className={`flow-step flow-${f.kind}`} ref={i === lastOpened ? revealed : undefined} tabIndex={i === lastOpened ? -1 : undefined}>
+        <span className="flow-dot" aria-hidden="true" />
+        <span className="flow-kind">{FLOW_LABELS[f.kind] ?? "Step"}</span>
+        <span className={f.line > 0 ? "num" : "faint"}>{f.line > 0 ? `line ${f.line}` : "line not known"}</span>
+      </li>
+    );
+  };
   return (
     <Card
       title="Data flow"
@@ -771,29 +784,52 @@ function DataFlowCard({ issue }: { issue: Issue }) {
     >
       <div className="stack" style={{ gap: 12 }}>
         <ol className="flow">
-          {hidden === 0 || all ? (
-            flow.map(item)
-          ) : (
-            <>
-              {flow.slice(0, FLOW_HEAD).map(item)}
-              <li className="flow-step flow-more">
-                <span className="flow-dot" aria-hidden="true" />
-                <button type="button" className="btn-link" onClick={() => setAll(true)}>
-                  Show {plural(hidden, "more step")}
-                </button>
+          {runs.map((r) => {
+            const whole = gaps.find((g) => g.files > 0 && g.from <= r.start && r.end <= g.to);
+            if (whole) {
+              return whole.from === r.start ? (
+                <li key={r.start} className="flow-file flow-more-files">
+                  {more(whole)}
+                </li>
+              ) : null;
+            }
+            const gap = gaps.find((g) => r.start <= g.from && g.to <= r.end);
+            const from = gap ? gap.from : r.end;
+            const to = gap ? gap.to : r.end;
+            return (
+              <li key={r.start} className="flow-file">
+                <span className="flow-path">
+                  <FileIcon size={14} />
+                  <span>
+                    {r.back && <span className="muted small">Back in </span>}
+                    <PathText name>{r.path}</PathText>
+                  </span>
+                </span>
+                <ol>
+                  {range(r.start, from).map(step)}
+                  {gap && (
+                    <li className="flow-step flow-more">
+                      <span className="flow-dot" aria-hidden="true" />
+                      {more(gap)}
+                    </li>
+                  )}
+                  {range(to, r.end).map(step)}
+                </ol>
               </li>
-              {flow.slice(-FLOW_TAIL).map((f, i) => item(f, flow.length - FLOW_TAIL + i))}
-            </>
-          )}
+            );
+          })}
         </ol>
         <p className="faint small">
-          From where outside data comes in (source) to where it is used (sink). Make the data safe before it reaches the sink. Warden keeps the locations
+          From where outside data comes in (source) to where it is used (sink)
+          {files > 1 ? ", through each file in the order the data passes it" : ""}. Make the data safe before it reaches the sink. Warden keeps the locations
           only, not the code.
         </p>
       </div>
     </Card>
   );
 }
+
+const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
 
 /** v0.8 wave 2: how the project uses the vulnerable package: asked for or brought in by another,
  *  through which packages, and whether its own code imports it. Ranking only, and it says so. */
@@ -934,7 +970,7 @@ function DetailsCard({ issue }: { issue: Issue }) {
                   <li key={r}>{r}</li>
                 ))}
               </ul>
-              <span className="muted small">Same flaw, same place. It is fixed when none of these rules finds it any more.</span>
+              <span className="muted small">Same flaw, same place. It is fixed when a scan runs all of these rules and none finds it any more.</span>
             </dd>
           </>
         )}

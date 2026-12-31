@@ -14,15 +14,18 @@ import { showToast } from "../lib/toast";
 import { useProjectCtx } from "./projectCtx";
 import { AssignRulesCard } from "./settings/AssignRules";
 import { CiSetupCard } from "./settings/CiSetup";
+import { DefaultScannersCard } from "./settings/DefaultScanners";
 import { TokensCard } from "./settings/Tokens";
 
-/** Project Settings tab: general details, API tokens and CI setup, auto-assign rules, archive. */
+/** Project Settings tab: general details, default scanners, API tokens and CI setup, auto-assign rules, archive. */
 export function ProjectSettingsTab() {
   const p = useProjectCtx();
   const { org } = useOrgCtx();
   const { hash } = useLocation();
   const manage = can("manage_project_members", org.role, p.my_role);
   const canArchive = can("create_archive_project", org.role);
+  // The same permission: dropping a scanner weakens every scan. An archived project takes no scans.
+  const editTools = canArchive && !p.archived_at;
 
   // "#archive" from the archived banner, "#ci-setup" from the New scan card: bring the card into view.
   useEffect(() => {
@@ -39,8 +42,15 @@ export function ProjectSettingsTab() {
           <dd>{p.name}</dd>
           <dt>Description</dt>
           <dd className="prose">{p.description ?? <span className="muted">None</span>}</dd>
-          <dt>Default scanners</dt>
-          <dd>{p.default_tools.map((t) => TOOL_LABELS[t]).join(", ")}</dd>
+          {!editTools && (
+            <>
+              <dt>Default scanners</dt>
+              <dd>
+                {p.default_tools.map((t) => TOOL_LABELS[t]).join(", ")}
+                {!p.archived_at && <span className="muted small"> · org admins and security leads can change them</span>}
+              </dd>
+            </>
+          )}
           <dt>Your role</dt>
           <dd>{p.my_role ? PROJECT_ROLE_LABELS[p.my_role] : "Not a member (org-wide access)"}</dd>
           <dt>Created</dt>
@@ -49,6 +59,8 @@ export function ProjectSettingsTab() {
           <dd>{p.archived_at ? `Archived ${formatDate(p.archived_at)}` : "Active"}</dd>
         </dl>
       </Card>
+
+      {editTools && <DefaultScannersCard project={p} />}
 
       {manage ? (
         <TokensCard project={p} />

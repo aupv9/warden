@@ -48,12 +48,32 @@ func FuzzCommentBody(f *testing.F) {
 			}
 			if i%2 == 0 {
 				is.FilePath, is.StartLine = &path, &line
+				if i%4 == 0 {
+					is.FlowFrom = &place{pkgVersion, int(n) - 1}
+				}
 			} else {
 				is.PackageName, is.PackageVersion = &path, &pkgVersion
 			}
 			g.Blocking = append(g.Blocking, is)
 			if i%4 == 0 {
 				g.BlockingNew = append(g.BlockingNew, is.ID)
+			}
+		}
+		// The inline comment's text keeps its lines, whatever the fields hold.
+		for _, is := range g.Blocking {
+			l := strings.Split(c.inlineBody(is, uuid.Nil, "0011223344556677"), "\n")
+			if n := len(l); n != 7 && n != 9 || !strings.HasPrefix(l[1], "**Warden: ") || !strings.HasPrefix(l[n-2], "Rule: ") {
+				t.Fatalf("lines of the inline comment: %q", l)
+			}
+			checkEscapedText(t, l[3])
+			checkCode(t, strings.TrimPrefix(l[len(l)-2], "Rule: "))
+			if len(l) == 9 {
+				from, ok1 := strings.CutPrefix(l[5], "The data comes in at ")
+				from, ok2 := strings.CutSuffix(from, " and is used at "+mdPlace(*is.FilePath, *is.StartLine))
+				if !ok1 || !ok2 {
+					t.Fatalf("locations of the inline comment: %q", l[5])
+				}
+				checkCode(t, from)
 			}
 		}
 		body := c.commentBody(g, uuid.NewSHA1(uuid.Nil, []byte(status)).String())

@@ -133,12 +133,16 @@ type Outcome struct {
 	// they read (History has the commits), and an import read no code.
 	Coverage *coverage.Report
 	// RulesLoaded: by tool, every rule id a succeeded tool loaded, for tools
-	// whose SARIF lists them (Opengrep). A tool that isn't here doesn't say.
+	// whose SARIF lists them (Opengrep, Joern). A tool that isn't here doesn't say.
 	RulesLoaded map[string]map[string]bool
 	// Unscanned: by tool, the files (as findings name them) a succeeded tool
 	// left out, or the rules that gave up on them (none listed: all of them).
 	// Not finding their issues there again means nothing.
 	Unscanned map[string]map[string][]string
+	// Unfinished: by tool, the rules of RulesLoaded that didn't look at
+	// everything (Joern, sarif.FlowReport): not finding their issues again,
+	// wherever they are, means nothing.
+	Unfinished map[string]map[string]bool
 	// Import: what an import scan read, dropped and screened (kind import).
 	Import *ImportStats
 }
@@ -300,7 +304,7 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 	}
 
 	out := &Outcome{Runs: runs, Warnings: src.warnings, Findings: map[string][]sarif.Finding{}}
-	var og *opengrepRun
+	var reports said // Opengrep's and Joern's
 	trivyOK := false
 	for i := range runs {
 		run := &runs[i]
@@ -319,14 +323,11 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 		}
 		var fs []sarif.Finding
 		var rep *trivyjson.Report
-		var said *opengrepRun
-		if run.Tool == "opengrep" {
-			said = &opengrepRun{}
-		}
+		var says said
 		if err == nil {
-			fs, rep, err = parseRun(*run, src.rootDir, srcDir, job.Target, kind == KindHistory, layers, job.OrgRules[run.Tool].Severity, loaded, said)
+			fs, rep, err = parseRun(*run, src.rootDir, srcDir, job.Target, kind == KindHistory, layers, job.OrgRules[run.Tool].Severity, loaded, &says)
 		}
-		if err == nil && run.Partial && (said == nil || said.notes.Unanalyzed == 0) {
+		if err == nil && run.Partial && !says.incomplete() {
 			err = sarif.ErrIncomplete // of what, it doesn't say
 		}
 		if err == nil && kind == KindHistory {
@@ -340,7 +341,7 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 			}
 			continue
 		}
-		if said != nil && said.notes.Unanalyzed > 0 && !run.Partial {
+		if says.incomplete() && !run.Partial {
 			// The report counts, not the exit code.
 			run.Status, run.Partial = sandbox.Timeout, true
 			if err := deps.SetToolStatus(ctx, job.ScanID, *run); err != nil {
@@ -354,9 +355,17 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 			}
 			out.OrgRulesLoaded[run.Tool] = loaded
 		}
-		if said != nil {
-			og = said
-			out.RulesLoaded = map[string]map[string]bool{run.Tool: said.loaded}
+		if out.RulesLoaded == nil && (says.opengrep != nil || says.flow != nil) {
+			out.RulesLoaded = map[string]map[string]bool{}
+		}
+		if says.opengrep != nil {
+			reports.opengrep = says.opengrep
+			out.RulesLoaded[run.Tool] = says.opengrep.loaded
+		}
+		if says.flow != nil {
+			reports.flow = says.flow
+			out.RulesLoaded[run.Tool] = says.flow.Loaded
+			out.Unfinished = map[string]map[string]bool{run.Tool: says.flow.Unfinished}
 		}
 		if run.Tool == "trivy" && rep != nil {
 			trivyOK = true
@@ -373,8 +382,8 @@ func execute(ctx context.Context, job Job, deps Deps, scanDir string) (*Outcome,
 	}
 	if kind == KindSource {
 		var unscanned map[string][]string
-		out.Coverage, unscanned = sourceCoverage(job, src, srcDir, og, trivyOK)
-		if og != nil {
+		out.Coverage, unscanned = sourceCoverage(job, src, srcDir, reports.opengrep, reports.flow, trivyOK)
+		if reports.opengrep != nil {
 			out.Unscanned = map[string]map[string][]string{"opengrep": unscanned}
 		}
 	}
@@ -635,10 +644,10 @@ func verifyAndExtract(zipPath, sha, dest string, limits zipcheck.Limits) (*zipch
 // history is set for history scans (Gitleaks in git mode); layers are the
 // image's layer digests for Gitleaks in an image scan (nil otherwise). When
 // loaded is non-nil, it receives the org rules the tool loaded
-// (sarif.LoadedOrgRules). When said is non-nil (Opengrep), it receives what the
-// SARIF says besides its results.
+// (sarif.LoadedOrgRules). When says is non-nil, it receives what Opengrep's or
+// Joern's SARIF says besides its results.
 func parseRun(run sandbox.ToolRun, rootDir, srcDir, imageTarget string, history bool, layers []string,
-	orgRules map[string]severity.Severity, loaded map[string]bool, said *opengrepRun) ([]sarif.Finding, *trivyjson.Report, error) {
+	orgRules map[string]severity.Severity, loaded map[string]bool, says *said) ([]sarif.Finding, *trivyjson.Report, error) {
 	opts := sarif.Options{RootDir: rootDir, SourceRoot: srcDir, History: history, OrgRules: orgRules,
 		CheckovTable: severity.CheckovTable()}
 	if layers != nil {
@@ -665,12 +674,16 @@ func parseRun(run sandbox.ToolRun, rootDir, srcDir, imageTarget string, history 
 	if loaded != nil {
 		maps.Copy(loaded, sarif.LoadedOrgRules(doc, run.Tool))
 	}
-	if said != nil {
-		run, err := readNotifications(doc, srcDir)
+	if says != nil {
+		switch run.Tool {
+		case "opengrep":
+			says.opengrep, err = readNotifications(doc, srcDir)
+		case sarif.ToolJoern:
+			says.flow, err = readFlow(doc, srcDir)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
-		*said = *run
 	}
 	fs, err := sarif.Parse(doc, run.Tool, opts)
 	if err != nil || rep == nil {

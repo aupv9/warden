@@ -1,5 +1,5 @@
-import type { AuditEntry, LicensePolicy } from "../api/types";
-import { EXCEPTION_TYPE_LABELS, formatBytes, formatDate, STATUS_LABELS } from "./format";
+import type { AuditEntry, LicensePolicy, Tool } from "../api/types";
+import { EXCEPTION_TYPE_LABELS, formatBytes, formatDate, STATUS_LABELS, TOOL_LABELS } from "./format";
 import { licensePolicySummary } from "./licensePolicy";
 import { ORG_ROLE_LABELS, PROJECT_ROLE_LABELS } from "./permissions";
 
@@ -100,6 +100,11 @@ export function auditTargetSummary(e: Pick<AuditEntry, "action" | "target_type" 
       const prefix = str(d, "prefix");
       if (!name && !prefix) return fallback;
       return [projectKey, name ? `“${name}”` : null, prefix ? `wdn_${prefix}_…` : null].filter(Boolean).join(" ");
+    }
+    case "project.updated": {
+      const tools = Array.isArray(d.default_tools) ? d.default_tools.filter((x): x is string => typeof x === "string") : [];
+      if (tools.length === 0) return issueKey ?? fallback; // `key` is the project's here
+      return `${issueKey ? `${issueKey} ` : ""}default scanners: ${tools.map((t) => (Object.hasOwn(TOOL_LABELS, t) ? TOOL_LABELS[t as Tool] : t)).join(", ")}`;
     }
     case "project.archived":
     case "project.unarchived": {

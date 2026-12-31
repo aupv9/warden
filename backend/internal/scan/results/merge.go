@@ -33,6 +33,14 @@ import (
 //   - Fixing. An issue is fixed only when every rule it stands for looked and none
 //     of them found it (PlanInput.looked). A rule that didn't run stays among
 //     the issue's rules, and the severity isn't lowered while one is missing.
+//   - Two tools. Opengrep's and Joern's findings of one flaw are one issue, and
+//     every rule answers to its own tool (sarif.RuleTool): a tool that failed or
+//     wasn't asked didn't look. So a project that turns Joern off keeps the
+//     issues Joern reported, the shared ones too, until Joern looks again or a
+//     person closes them; closing them would say that somebody checked.
+//     Opengrep's rule names the issue whenever it reports the flaw, also when
+//     Joern was first (sight), because Opengrep is the one that runs in every
+//     scan: a name that needs Joern would change with each scan without it.
 
 // MergeChange is what changes on an issue whose rules did.
 type MergeChange struct {
@@ -106,11 +114,24 @@ type settled struct {
 	fresh      []NewIssue
 	seen       []Sighting
 	duplicates []Duplicate
+	tools      map[string]int // how many of fresh and seen each tool reported
+}
+
+// count adds one issue made of ms to every tool that reported it.
+func (s *settled) count(ms []flaw.Member) {
+	done := map[string]bool{}
+	for _, m := range ms {
+		if t := m.Finding.Tool; !done[t] {
+			done[t] = true
+			s.tools[t]++
+		}
+	}
 }
 
 // settle decides what the findings g, all of one flaw, do to the issues that
 // belong to them. taken are the fingerprints of all issues.
 func (in PlanInput) settle(g []flaw.Member, issues []ExistingIssue, taken map[string]bool) (out settled) {
+	out.tools = map[string]int{}
 	var open []ExistingIssue // without a decision
 	owned := map[string]bool{}
 	for _, e := range issues {
@@ -155,11 +176,13 @@ func (in PlanInput) settle(g []flaw.Member, issues []ExistingIssue, taken map[st
 	for _, e := range issues {
 		if ms := decided[e.ID]; ms != nil {
 			out.seen = append(out.seen, in.sight(e, ms, false))
+			out.count(ms)
 		}
 	}
 	if len(rest) == 0 {
 		return out
 	}
+	out.count(rest)
 	if len(open) == 0 {
 		n := NewIssue{Fingerprint: rest[0].Fingerprint, Finding: flaw.Merge(rest, "")}
 		if len(rest) > 1 {
@@ -257,9 +280,14 @@ func (in PlanInput) sight(e ExistingIssue, ms []flaw.Member, join bool) Sighting
 	now := ruleFingerprints(ms)
 	// The name stays as long as its rule reports the flaw, whatever rule would
 	// name a new issue: a title that changes back and forth helps nobody. A
-	// rule that gave up on the file this once keeps it too.
+	// rule that gave up on the file this once keeps it too. The exception is
+	// Joern's: it hands the name to Opengrep's rule once that reports the flaw,
+	// and gets it back only when Opengrep looked and no longer does.
 	lead := e.RuleID
 	if _, found := now[lead]; !found && (!in.ruleLoaded(e.Tool, lead) || in.ruleLooked(e, lead)) {
+		lead = ms[0].Finding.RuleID
+	}
+	if join && sarif.RuleTool(e.Tool, lead) == sarif.ToolJoern && ms[0].Finding.Tool != sarif.ToolJoern {
 		lead = ms[0].Finding.RuleID
 	}
 	s := Sighting{Issue: e, Finding: flaw.Merge(ms, lead)}
@@ -272,6 +300,7 @@ func (in PlanInput) sight(e ExistingIssue, ms []flaw.Member, join bool) Sighting
 			now[rule] = fp
 		}
 	}
+	s.KeepFlow = missing && len(s.Finding.DataFlow) == 0
 	sev := s.Finding.Severity
 	if missing && severity.Rank(e.Severity) < severity.Rank(sev) {
 		sev = e.Severity // the rule that rated it so may still find it

@@ -121,7 +121,7 @@ func (it *itest) scan(status, sha string, age time.Duration, tools ...string) (u
 	key := "scans/" + it.org.String() + "/" + id.String() + ".zip"
 	owner(it.t, it.org, fmt.Sprintf(`INSERT INTO scan (id, org_id, project_id, created_by, status, file_name, object_key, sha256, tools, created_at)
 		VALUES ('%s', '%s', '%s', '%s', '%s', 'a.zip', '%s', '%s', '{%s}', now() - interval '%d seconds')`,
-		id, it.org, it.project, it.user, status, key, sha, tools[0], int(age.Seconds())))
+		id, it.org, it.project, it.user, status, key, sha, strings.Join(tools, ","), int(age.Seconds())))
 	return id, key
 }
 

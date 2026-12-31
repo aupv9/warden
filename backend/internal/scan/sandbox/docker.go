@@ -124,7 +124,7 @@ type Container struct {
 // after the scan's UUID and a known tool. Nothing else is ever removed, so
 // another project's "warden-…" containers (Compose names this project's own
 // services warden-api-1 and so on) are never touched.
-var scannerName = regexp.MustCompile(`^warden-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-(gitleaks|opengrep|trivy|checkov)$`)
+var scannerName = regexp.MustCompile(`^warden-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-(gitleaks|opengrep|trivy|checkov|joern)$`)
 
 // ParseContainerName returns the scan id and tool of a name ContainerName
 // made for a scan (a UUID) and a known tool; ok is false for anything else.

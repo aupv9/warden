@@ -66,6 +66,16 @@ func (r *Repo) SetProjectArchived(ctx context.Context, projectID uuid.UUID, arch
 	return tag.RowsAffected() > 0, mapErr(err)
 }
 
+func (r *Repo) LockDefaultTools(ctx context.Context, projectID uuid.UUID) (tools []string, archived bool, err error) {
+	err = r.tx.QueryRow(ctx, `SELECT default_tools, archived_at IS NOT NULL FROM project WHERE id = $1 FOR UPDATE`, projectID).Scan(&tools, &archived)
+	return tools, archived, mapErr(err)
+}
+
+func (r *Repo) SetDefaultTools(ctx context.Context, projectID uuid.UUID, tools []string) error {
+	_, err := r.tx.Exec(ctx, `UPDATE project SET default_tools = $2 WHERE id = $1`, projectID, tools)
+	return mapErr(err)
+}
+
 func (r *Repo) ProjectArchived(ctx context.Context, projectID uuid.UUID) (bool, error) {
 	var archived bool
 	err := r.tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM project WHERE id = $1`, projectID).Scan(&archived)

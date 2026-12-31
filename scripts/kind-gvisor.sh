@@ -6,8 +6,8 @@
 #     pinned and checksummed) installed in the node and registered with
 #     containerd as the handler "runsc"; a RuntimeClass "gvisor" for it;
 #   - a local registry (pinned) the node pulls from: the warden image
-#     (scan.kube.io_image) and the Gitleaks and Opengrep images built from
-#     scanners/ are pushed there and referenced by digest, like any image a
+#     (scan.kube.io_image) and the Gitleaks, Opengrep and Joern images built
+#     from scanners/ are pushed there and referenced by digest, like any image a
 #     kubelet pulls; Trivy and Checkov come from scanners/images.lock.json;
 #   - kube-network-policies (pinned), which enforces NetworkPolicy next to
 #     kindnet. kindnet alone did not: on kind v0.33 a runc pod and a gVisor
@@ -335,10 +335,11 @@ push() { # name dockerfile
   docker push -q "$ref" >/dev/null
   docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | grep -m1 "^localhost:${REGISTRY_PORT}/$1@"
 }
-echo "==> images (warden, gitleaks, opengrep) into the local registry"
+echo "==> images (warden, gitleaks, opengrep, joern) into the local registry"
 IO_IMAGE="$(push warden "$ROOT/backend/Dockerfile")"
 GITLEAKS="$(push warden-gitleaks "$ROOT/scanners/gitleaks/Dockerfile")"
 OPENGREP="$(push warden-opengrep "$ROOT/scanners/opengrep/Dockerfile")"
+JOERN="$(push warden-joern "$ROOT/scanners/joern/Dockerfile")"
 TRIVY="$(jq -er .trivy.upstream "$LOCK")"
 CHECKOV="$(jq -er .checkov.upstream "$LOCK")"
 
@@ -357,6 +358,7 @@ WARDEN_KUBE_TEST_IMAGE_GITLEAKS=$GITLEAKS
 WARDEN_KUBE_TEST_IMAGE_OPENGREP=$OPENGREP
 WARDEN_KUBE_TEST_IMAGE_TRIVY=$TRIVY
 WARDEN_KUBE_TEST_IMAGE_CHECKOV=$CHECKOV
+WARDEN_KUBE_TEST_IMAGE_JOERN=$JOERN
 EOF
 echo "==> ready; settings in $OUT. Run the test with:"
 echo "    set -a; . $OUT; set +a; go -C backend test -tags kube -count=1 -v ./internal/scan/sandbox/kube/"

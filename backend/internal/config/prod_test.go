@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -225,5 +226,36 @@ func TestMissingImages(t *testing.T) {
 	c.Scan.Images["trivy"] = ""
 	if got := c.MissingImages(); strings.Join(got, ",") != "trivy,checkov" {
 		t.Fatal(got)
+	}
+}
+
+// Joern is optional: no image, or an empty one from a compose file's ${…:-},
+// stops neither Load nor a prod worker. A set one is checked like the others.
+func TestJoernImageIsOptional(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("WARDEN_SCAN__IMAGES__JOERN", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(c.MissingImages(), "joern") {
+		t.Error("joern counts as missing")
+	}
+	t.Setenv("WARDEN_SCAN__IMAGES__JOERN", "ghcr.io/x/joern:latest")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "joern") {
+		t.Errorf("an unpinned image: %v", err)
+	}
+	if err := validateImages(map[string]string{"checkov": ""}); err == nil {
+		t.Error("an empty image of a scanner that needs one")
+	}
+	p := validProd()
+	p.Scan.Images["joern"] = ""
+	if got := p.MissingImages(); len(got) != 0 {
+		t.Error(got)
+	}
+	for _, t0 := range OptionalScanners {
+		if !slices.Contains(Scanners, t0) {
+			t.Error(t0)
+		}
 	}
 }

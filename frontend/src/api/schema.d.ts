@@ -274,7 +274,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change the tools a scan runs by default (create_archive_project)
+         * @description Audited as project.updated, with the old and the new list. Changes no issue: those of a scanner that isn't run any more stay open. API tokens can't call it.
+         */
+        patch: operations["updateProject"];
         trace?: never;
     };
     "/orgs/{org_id}/projects/{project_id}/archive": {
@@ -1582,10 +1586,10 @@ export interface components {
         /** @enum {string} */
         ToolStatus: "queued" | "running" | "succeeded" | "failed" | "timeout" | "skipped";
         /**
-         * @description Warden's scanners, and external for issues and scans imported from another tool (POST …/scans/import); external is never accepted where a scan's tools are chosen.
+         * @description Warden's scanners, and external for issues and scans imported from another tool (POST …/scans/import); external is never accepted where a scan's tools are chosen. joern (data flows from file to file, Java, Kotlin and Python) isn't among a new project's default tools, and needs an image that an installation may not have: a scan that asks for it then ends as partial.
          * @enum {string}
          */
-        Tool: "gitleaks" | "opengrep" | "trivy" | "checkov" | "external";
+        Tool: "gitleaks" | "opengrep" | "trivy" | "checkov" | "joern" | "external";
         SeverityCounts: {
             critical: number;
             high: number;
@@ -1817,8 +1821,13 @@ export interface components {
              */
             reachability: "imported" | "not_imported" | null;
             code_context: components["schemas"]["CodeContext"];
-            /** @description Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it. */
+            /** @description Other rules that report the same flaw at the same place, sorted: Opengrep's, and Joern's (wdn.flow.…). The issue has the highest severity of all, and is fixed only when none of the rules finds it and each of them looked. */
             also_rules: string[];
+            /** @description Where the data flow starts, when that is another file than the issue's: the request that reaches this line. */
+            flow_from: {
+                file_path: string;
+                line: number;
+            } | null;
         };
         Issue: {
             /** Format: uuid */
@@ -1943,8 +1952,13 @@ export interface components {
             /** @description OWASP Top 10 2021 categories, from the issue's CWEs by OWASP's own lists. A tool that names no CWE implies one: Gitleaks CWE-798 (A07), Trivy vulnerabilities and malicious packages CWE-1035 (A06), Checkov CWE-16 (A05). */
             owasp: components["schemas"]["OWASPCategory"][];
             code_context: components["schemas"]["CodeContext"];
-            /** @description Other Opengrep rules that report the same flaw at the same place, sorted. The issue has the highest severity of all, and is fixed only when none of the rules finds it. */
+            /** @description Other rules that report the same flaw at the same place, sorted: Opengrep's, and Joern's (wdn.flow.…). The issue has the highest severity of all, and is fixed only when none of the rules finds it and each of them looked. */
             also_rules: string[];
+            /** @description Where the data flow starts, when that is another file than the issue's: the request that reaches this line. */
+            flow_from: {
+                file_path: string;
+                line: number;
+            } | null;
             /** @description Set on an issue that was closed (status fixed) because this other one stands for the same flaw. */
             duplicate_of: {
                 /** Format: uuid */
@@ -2127,6 +2141,10 @@ export interface components {
             name: string;
             description?: string | null;
             default_tools?: components["schemas"]["Tool"][];
+        };
+        UpdateProjectRequest: {
+            /** @description At least one of Warden's scanners, each once; not external. */
+            default_tools: components["schemas"]["Tool"][];
         };
         SetProjectRoleRequest: {
             role: components["schemas"]["ProjectRole"];
@@ -2872,6 +2890,8 @@ export interface components {
                 files: number;
                 /** @description Rules that ran on the language's files (Warden's and the org's); 0 means its code got no SAST, also when Opengrep wasn't selected or failed. */
                 rules: number;
+                /** @description Of files, those Joern followed data through, from file to file. Missing or 0: none, because the scan didn't run Joern, it doesn't know the language, or it didn't get to the end of it. */
+                flow_files?: number;
             }[];
             /** @description Rules a scanner couldn't load. */
             rule_errors: number;
@@ -4104,6 +4124,92 @@ export interface operations {
             };
             /** @description Not found, or not visible to the caller. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Project"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description PROJECT_ARCHIVED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed or invalid transition. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

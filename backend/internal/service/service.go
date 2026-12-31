@@ -225,8 +225,12 @@ var (
 	projectRoles = []rbac.Role{rbac.Owner, rbac.Developer, rbac.Viewer}
 	// allTools are Warden's scanners: the only tools a scan or a project's
 	// default_tools may choose. ToolExternal is deliberately not one of them.
-	allTools   = []string{"gitleaks", "opengrep", "trivy", "checkov"}
-	severities = []string{"critical", "high", "medium", "low", "info"}
+	allTools = []string{"gitleaks", "opengrep", "trivy", "checkov", "joern"}
+	// defaultTools are a new project's unless it says otherwise. Joern isn't one:
+	// it is slow, and an installation may have no image for it.
+	defaultTools = []string{"gitleaks", "opengrep", "trivy", "checkov"}
+	toolsMsg     = "must be a non-empty list of distinct tools: " + strings.Join(allTools, ", ")
+	severities   = []string{"critical", "high", "medium", "low", "info"}
 )
 
 func validOrgRole(r string) bool     { return slices.Contains(orgRoles, rbac.Role(r)) }

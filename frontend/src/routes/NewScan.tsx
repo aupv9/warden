@@ -4,15 +4,15 @@ import { errorMessage, fieldErrors, waitText } from "../api/errors";
 import { usePullScan } from "../api/hooks/registries";
 import { useUploadScan } from "../api/hooks/scans";
 import { isApiError } from "../api/client";
-import { TOOLS } from "../api/types";
 import type { Limits, Scan, ScanKind, ScannerTool, UploadKind } from "../api/types";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { CopyButton } from "../components/CopyButton";
 import { AlertIcon, FileIcon, UploadIcon } from "../components/Icons";
 import { ActionError, Banner } from "../components/States";
+import { ToolChecks } from "../components/ToolChecks";
 import { useOrgCtx } from "../layout/OrgLayout";
-import { formatBytes, formatMb, TOOL_KIND, TOOL_LABELS } from "../lib/format";
+import { formatBytes, formatMb } from "../lib/format";
 import { onlyScanners } from "../lib/imports";
 import { can } from "../lib/permissions";
 import { PULL_REF_EXAMPLE, PULL_REF_MAX, validatePullRef } from "../lib/registries";
@@ -40,49 +40,12 @@ const IMAGE_TOOL_KIND: Partial<Record<ScannerTool, string>> = { trivy: "packages
  *  (a git bundle) come only from the CLI: a browser can't build a bundle. */
 const ACCEPT: Record<UploadKind, string> = { source: ".zip,application/zip", image: ".tar,application/x-tar" };
 
-function ToolChecks({
-  tools,
-  setTools,
-  disabled,
-  choices = TOOLS,
-  note = "(project defaults)",
-}: {
-  tools: ScannerTool[];
-  setTools: (t: ScannerTool[]) => void;
-  disabled?: boolean;
-  choices?: ScannerTool[];
-  note?: string;
-}) {
-  const image = choices !== TOOLS;
-  return (
-    <fieldset disabled={disabled}>
-      <legend>
-        Scanners <span className="muted" style={{ fontWeight: 400 }}>{note}</span>
-      </legend>
-      <div className="checks-grid">
-        {choices.map((t) => (
-          <label key={t} className="checkbox-card">
-            <input
-              type="checkbox"
-              checked={tools.includes(t)}
-              onChange={(e) =>
-                setTools(e.target.checked ? choices.filter((x) => x === t || tools.includes(x)) : tools.filter((x) => x !== t))
-              }
-            />
-            <span>
-              <strong>{TOOL_LABELS[t]}</strong> <span className="muted">{(image && IMAGE_TOOL_KIND[t]) || TOOL_KIND[t]}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      {tools.length === 0 && (
-        <p className="field" style={{ marginTop: 8 }}>
-          <span className="error">Choose at least one scanner.</span>
-        </p>
-      )}
-    </fieldset>
-  );
-}
+const scannersLegend = (note: string) => (
+  <>
+    Scanners <span className="muted" style={{ fontWeight: 400 }}>{note}</span>
+  </>
+);
+const noTools = (tools: ScannerTool[]) => (tools.length === 0 ? "Choose at least one scanner." : null);
 
 function ProgressBar({ label, value, right }: { label: string; value: number; right?: string }) {
   const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
@@ -460,9 +423,9 @@ function UploadScan({
 
         {!locked &&
           (image ? (
-            <ToolChecks tools={imageTools} setTools={setImageTools} choices={IMAGE_TOOLS} note="(for images)" />
+            <ToolChecks tools={imageTools} setTools={setImageTools} choices={IMAGE_TOOLS} kinds={IMAGE_TOOL_KIND} legend={scannersLegend("(for images)")} error={noTools(imageTools)} />
           ) : (
-            <ToolChecks tools={tools} setTools={setTools} disabled={locked} />
+            <ToolChecks tools={tools} setTools={setTools} legend={scannersLegend("(project defaults)")} error={noTools(tools)} disabled={locked} />
           ))}
 
         <div className="row-between">
@@ -597,7 +560,7 @@ function PullScanForm({ initialRef, onStarted }: { initialRef: string; onStarted
         <p className="small text-2">Print the digest of an image you have pulled or pushed:</p>
         <Command text="docker inspect --format '{{index .RepoDigests 0}}' IMAGE" label="docker inspect command" />
       </div>
-      <ToolChecks tools={tools} setTools={setTools} choices={IMAGE_TOOLS} note="(for images)" disabled={pull.isPending} />
+      <ToolChecks tools={tools} setTools={setTools} choices={IMAGE_TOOLS} kinds={IMAGE_TOOL_KIND} legend={scannersLegend("(for images)")} error={noTools(tools)} disabled={pull.isPending} />
       <p className="faint small">
         Warden pulls the image itself and signs in with your org's credentials for its host, if an org admin or security lead added them
         {can("manage_registries", org.role) ? (

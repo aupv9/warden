@@ -1,11 +1,12 @@
 // selfscan scans Warden with Warden: it zips the repo like a developer
-// upload, validates it with zipcheck, runs the four scanners with production
-// sandbox flags and applies the release gate. Opengrep runs the rules every
+// upload, validates it with zipcheck, runs the scanners (Joern only with -tools)
+// with production sandbox flags and applies the release gate. Opengrep runs the rules every
 // customer gets plus Warden's guardrails (rules/guardrails, for this repository
 // only), and the scan fails when any of them doesn't load.
 //
 //	go -C backend run ./cmd/selfscan -root .. -fail-on high
 //	go -C backend run ./cmd/selfscan -root .. -zip sample.zip   # push any archive through
+//	go -C backend run ./cmd/selfscan -root .. -zip sample.zip -tools opengrep,joern -joern-image IMAGE
 //	go -C backend run ./cmd/selfscan -root .. -bundle repo.bundle   # a history scan: Gitleaks over every commit
 //	go -C backend run ./cmd/selfscan -root .. -image image.tar      # an image scan: Trivy, Gitleaks over the layers
 package main
@@ -34,6 +35,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/scan/layerscan"
 	"github.com/aupv9/warden/backend/internal/scan/orchestrator"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
+	"github.com/aupv9/warden/backend/internal/scan/sarif"
 	"github.com/aupv9/warden/backend/internal/scan/zipcheck"
 )
 
@@ -57,6 +59,9 @@ type options struct {
 	// imagePath: an image scan of this docker save tarball (Trivy, and
 	// Gitleaks over the layers).
 	imagePath string
+	// joernImage: a Joern image that is here already, instead of a build of
+	// scanners/joern.
+	joernImage string
 	// rulesMirror: the mirror Opengrep gets, with the guardrails, and ruleIDs
 	// the rules it must load (prepareRules).
 	rulesMirror string
@@ -72,7 +77,8 @@ func run() (int, error) {
 	flag.StringVar(&o.mirror, "mirror", "", "offline mirror (default ROOT/.cache/mirror)")
 	flag.StringVar(&o.reports, "reports", "", "report dir (default ROOT/reports/selfscan)")
 	flag.StringVar(&o.baseline, "baseline", "", "baseline (default ROOT/.warden/baseline.json)")
-	flag.StringVar(&tools, "tools", strings.Join(sandbox.ToolNames, ","), "comma-separated scanners")
+	flag.StringVar(&tools, "tools", strings.Join(sandbox.DefaultToolNames, ","), "comma-separated scanners; also "+sarif.ToolJoern)
+	flag.StringVar(&o.joernImage, "joern-image", "", "with -tools …,joern: use this image instead of building scanners/joern")
 	flag.StringVar(&o.zipPath, "zip", "", "scan this archive instead of the Warden repo")
 	flag.StringVar(&o.bundlePath, "bundle", "", "history scan of this git bundle (Gitleaks in git mode) instead of the Warden repo")
 	flag.IntVar(&o.maxCommits, "max-commits", historyMaxCommits, "with -bundle: the newest commits Gitleaks reads (scan.history_max_commits)")
@@ -146,7 +152,7 @@ func run() (int, error) {
 		return 2, fmt.Errorf("mirror missing at %s; run `make mirror` first", o.mirror)
 	}
 
-	images, err := buildImages(o.root, o.tools)
+	images, err := buildImages(o.root, o.tools, o.joernImage)
 	if err != nil {
 		return 2, err
 	}
@@ -292,6 +298,11 @@ func scan(o options, failOn severity.Severity, images map[string]string, scanID,
 				unloaded = true
 			}
 		}
+		if r.Tool == sarif.ToolJoern {
+			if err := checkFlowReport(out, filepath.Join(scanDir, "src")); err != nil {
+				return 1, err
+			}
+		}
 		// Trivy's JSON report and CycloneDX SBOM, for review.
 		for _, p := range r.Artifacts {
 			if err := copyFile(p, filepath.Join(o.reports, r.Tool+"-"+filepath.Base(p))); err != nil {
@@ -407,7 +418,7 @@ type lockEntry struct {
 
 // buildImages builds the Warden scanner images and pulls the pinned upstream ones.
 // Locally built images are referenced by their sha256 image ID.
-func buildImages(root string, tools []string) (map[string]string, error) {
+func buildImages(root string, tools []string, joernImage string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, "scanners/images.lock.json"))
 	if err != nil {
 		return nil, err
@@ -418,8 +429,12 @@ func buildImages(root string, tools []string) (map[string]string, error) {
 	}
 	images := map[string]string{}
 	for _, t := range tools {
+		if t == sarif.ToolJoern && joernImage != "" {
+			images[t] = joernImage
+			continue
+		}
 		switch t {
-		case "gitleaks", "opengrep":
+		case "gitleaks", "opengrep", sarif.ToolJoern:
 			tag := "warden/" + t + ":selfscan"
 			fmt.Println("==> building", tag)
 			cmd := exec.Command("docker", "build", "-q", "-f", "scanners/"+t+"/Dockerfile", "-t", tag, ".")

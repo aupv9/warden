@@ -46,6 +46,8 @@ must_fail "no existingSecret" "existingSecret is required" "${R[@]}" --set exist
 must_fail "image by tag" "image/digest" "${R[@]}" --set image.digest=latest
 must_fail "scanner image by tag" "scannerImages/trivy" "${R[@]}" --set scannerImages.trivy=docker.io/aquasec/trivy:0.75.0
 must_fail "no gitleaks image" "scannerImages.gitleaks is required" "${R[@]}" --set scannerImages.gitleaks=
+must_fail "joern image by tag" "scannerImages/joern" "${R[@]}" --set scannerImages.joern=registry.example.com/warden/joern:4.0.708
+must_fail "scanner image in extraEnv" "set scannerImages instead" "${R[@]}" --set extraEnv.WARDEN_SCAN__IMAGES__JOERN=registry.example.com/warden/joern:latest
 must_fail "mirror image by tag" "mirror/cronjob/image" "${R[@]}" --set mirror.cronjob.image=registry.example.com/warden/mirror:latest
 must_fail "unknown value" "additional properties" "${R[@]}" --set api.hostNetwork=true
 must_fail "http issuer" "oidc/issuer" "${R[@]}" --set oidc.issuer=http://sso.example.com/realms/warden
@@ -87,7 +89,19 @@ must_pass prod-example -f "$CHART/values-prod-example.yaml"
 must_pass variants "${R[@]}" -f "$V/variants.yaml"
 must_pass ingress-secret "${R[@]}" --set ingress.enabled=true --set ingress.tls.secretName=warden-tls \
   --set mirror.cronjob.enabled=false --set networkPolicy.enabled=false --set networkPolicy.egress.kubeAPI.cidrs=null
+JOERN="registry.example.com/warden/joern@sha256:6666666666666666666666666666666666666666666666666666666666666666"
+must_pass joern "${R[@]}" --set scannerImages.joern="$JOERN"
 rm -f "$out/lint.log"
+
+echo "==> Joern is optional"
+# joern_env RENDER: the values of the worker's Joern image variable, one per line.
+joern_env() {
+  yq -N 'select(.kind == "Deployment" and .metadata.labels."app.kubernetes.io/component" == "worker") | .spec.template.spec.containers[].env[] | select(.name == "WARDEN_SCAN__IMAGES__JOERN") | .value' "$out/$1.yaml"
+}
+[ -z "$(joern_env required)" ] || fail "no Joern image, but the worker got one: $(joern_env required)"
+grep -q JOERN "$out/required.yaml" && fail "no Joern image, but the render mentions it"
+[ "$(joern_env joern)" = "$JOERN" ] || fail "the worker's Joern image is '$(joern_env joern)', not $JOERN"
+echo "    ok  left out when empty, set for the worker when given"
 
 echo "==> kubeconform"
 for k in $K8S_VERSIONS; do

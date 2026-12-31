@@ -153,6 +153,8 @@ services:
       WARDEN_SCAN__IMAGES__OPENGREP: ${WARDEN_SCAN__IMAGES__OPENGREP:-}
       WARDEN_SCAN__IMAGES__TRIVY: ${WARDEN_SCAN__IMAGES__TRIVY:-}
       WARDEN_SCAN__IMAGES__CHECKOV: ${WARDEN_SCAN__IMAGES__CHECKOV:-}
+      # Optional: empty leaves Joern out (scanner-images.sh --with-joern).
+      WARDEN_SCAN__IMAGES__JOERN: ${WARDEN_SCAN__IMAGES__JOERN:-}
     # The docker CLI in the image talks to the host daemon; the socket's group
     # (DOCKER_GID, filled in by gen-secrets.sh) is the only extra right.
     group_add: ["${DOCKER_GID:-}"]
