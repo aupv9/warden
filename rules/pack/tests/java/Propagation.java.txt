@@ -1,0 +1,177 @@
+package com.example.flows;
+
+// How a value travels between the source and the sink inside one file.
+class Propagation {
+  private JdbcTemplate jdbc;
+  private ObjectMapper objectMapper;
+
+  void collections(HttpServletRequest req) throws Exception {
+    String id = req.getParameter("id");
+    List<String> ids = new ArrayList<>();
+    ids.addAll(Arrays.asList(req.getParameterValues("ids")));
+    // ruleid: sql-injection
+    jdbc.queryForList("SELECT * FROM t WHERE id IN (" + String.join(",", ids) + ")");
+    Map<String, Object> all = new HashMap<>();
+    all.putAll(req.getParameterMap());
+    // ruleid: sql-injection
+    jdbc.queryForList("SELECT * FROM t WHERE a = '" + all.get("a") + "'");
+    List<String> more = new ArrayList<>();
+    Collections.addAll(more, req.getParameterValues("ids"));
+    // ruleid: sql-injection
+    jdbc.queryForList("SELECT * FROM t WHERE a = '" + more.get(0) + "'");
+    // The value is only an argument, the text comes from constants
+    StringBuilder sql = new StringBuilder("SELECT * FROM t WHERE 1 = 1");
+    List<Object> args = new ArrayList<>();
+    if (id != null) {
+      sql.append(" AND id = ?");
+      args.add(id);
+    }
+    // ok: sql-injection
+    jdbc.queryForList(sql.toString(), args.toArray());
+    String marks = String.join(",", Collections.nCopies(req.getParameterValues("ids").length, "?"));
+    // ok: sql-injection
+    jdbc.queryForList("SELECT * FROM t WHERE id IN (" + marks + ")", args.toArray());
+  }
+
+  void streams(HttpServletRequest req) throws Exception {
+    byte[] buffer = new byte[1024];
+    req.getInputStream().read(buffer);
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + new String(buffer) + "')");
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    IOUtils.copy(req.getInputStream(), out);
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + out.toString() + "')");
+    StringWriter writer = new StringWriter();
+    writer.write(req.getParameter("a"));
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + writer + "')");
+    Properties properties = new Properties();
+    properties.load(req.getInputStream());
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + properties.getProperty("a") + "')");
+    // Read from somewhere else
+    byte[] local = new byte[1024];
+    new FileInputStream("/etc/app/table").read(local);
+    // ok: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + new String(local) + "')");
+    ByteArrayOutputStream other = new ByteArrayOutputStream();
+    IOUtils.copy(new FileInputStream("/etc/app/table"), other);
+    // ok: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + other.toString() + "')");
+  }
+
+  void json(HttpServletRequest req) throws Exception {
+    // An ObjectMapper isn't a MyBatis mapper: what it returns is still the request's
+    UserForm form = objectMapper.readValue(req.getInputStream(), UserForm.class);
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + form.name + "')");
+    JsonNode node = objectMapper.readTree(req.getParameter("json"));
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + node.get("a").asText() + "')");
+    User user = userMapper.selectByName(form.name);
+    // ok: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + user.getGroup() + "')");
+  }
+
+  void beans(HttpServletRequest req) {
+    UserForm form = new UserForm();
+    BeanUtils.populate(form, req.getParameterMap());
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + form.getName() + "')");
+    User user = new User();
+    BeanUtils.copyProperties(form, user);
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + user.getName() + "')");
+    User.Builder userBuilder = User.builder();
+    userBuilder.name(req.getParameter("name"));
+    // ruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + userBuilder.build().getName() + "')");
+    User copy = new User();
+    BeanUtils.copyProperties(defaults, copy);
+    // ok: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + copy.getName() + "')");
+    // A setter that returns the object, in one expression with the constructor
+    User chained = new User().setName(req.getParameter("name")).setAge(3);
+    // todoruleid: sql-injection
+    jdbc.execute("INSERT INTO t VALUES ('" + chained.getName() + "')");
+  }
+
+  void callbacks(HttpServletRequest req, Mono<UserForm> unused) {
+    String id = req.getParameter("id");
+    // ruleid: sql-injection
+    Optional.ofNullable(id).ifPresent(v -> jdbc.execute("DELETE FROM t WHERE a = '" + v + "'"));
+    Optional.ofNullable(id).ifPresent(v -> {
+      // ruleid: sql-injection
+      jdbc.execute("DELETE FROM t WHERE a = '" + v + "'");
+      // ok: sql-injection
+      jdbc.update("DELETE FROM t WHERE a = ?", v);
+    });
+    // ruleid: sql-injection
+    Mono.just(id).doOnNext(v -> jdbc.execute("DELETE FROM t WHERE a = '" + v + "'")).subscribe();
+    // ruleid: sql-injection
+    CompletableFuture.completedFuture(id).thenAccept(v -> jdbc.execute("DELETE FROM t WHERE a = '" + v + "'"));
+    // ok: sql-injection
+    CompletableFuture.supplyAsync(() -> tables.current()).thenAccept(v -> jdbc.execute("DELETE FROM " + v));
+    // The body of an anonymous class
+    executor.submit(new Runnable() {
+      public void run() {
+        // todoruleid: sql-injection
+        jdbc.execute("DELETE FROM t WHERE a = '" + id + "'");
+      }
+    });
+  }
+
+  void helpers(HttpServletRequest req) {
+    String id = req.getParameter("id");
+    // ruleid: sql-injection
+    jdbc.execute("DELETE FROM t WHERE a = " + quote(id));
+    remove(id);
+    new Remover().remove(id);
+    // A static method of another class in the file
+    StaticRemover.remove(id);
+    // A field set by the constructor
+    new FieldRemover(id).remove();
+  }
+
+  private String quote(String value) {
+    return "'" + value + "'";
+  }
+
+  private static void remove(String value) {
+    // ruleid: sql-injection
+    jdbc.execute("DELETE FROM t WHERE a = '" + value + "'");
+  }
+
+  private static void neverCalled(String value) {
+    // ok: sql-injection
+    jdbc.execute("DELETE FROM t WHERE a = '" + value + "'");
+  }
+}
+
+class Remover {
+  void remove(String value) {
+    // ruleid: sql-injection
+    jdbc.execute("DELETE FROM t WHERE a = '" + value + "'");
+  }
+}
+
+class StaticRemover {
+  static void remove(String value) {
+    // todoruleid: sql-injection
+    jdbc.execute("DELETE FROM t WHERE a = '" + value + "'");
+  }
+}
+
+class FieldRemover {
+  private final String value;
+
+  FieldRemover(String value) {
+    this.value = value;
+  }
+
+  void remove() {
+    // todoruleid: sql-injection
+    jdbc.execute("DELETE FROM t WHERE a = '" + value + "'");
+  }
+}

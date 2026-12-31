@@ -1,0 +1,146 @@
+package com.example.sinks;
+
+// Database libraries: the text of a query is dangerous, a bound value isn't.
+class DatabaseCalls {
+  private JdbcTemplate jdbc;
+  private DSLContext dsl;
+
+  void jpa(HttpServletRequest req) {
+    String name = req.getParameter("name");
+    // ruleid: sql-injection
+    entityManager.createQuery("FROM User u WHERE u.name = '" + name + "'");
+    // ruleid: sql-injection
+    getEntityManager().createQuery("FROM User u WHERE u.name = '" + name + "'");
+    // ruleid: sql-injection
+    sessionFactory.openSession().createQuery("FROM User u WHERE u.name = '" + name + "'");
+    // ruleid: sql-injection
+    getHibernateTemplate().find("FROM User u WHERE u.name = '" + name + "'");
+    // ruleid: sql-injection
+    repository.findAll(JpaSort.unsafe("LENGTH(" + name + ")"));
+    // ok: sql-injection
+    entityManager.createQuery("FROM User u WHERE u.name = :name").setParameter("name", name);
+    // ok: sql-injection
+    repository.findAll(Sort.by(name));
+    CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+    CriteriaQuery<User> query = cb.createQuery(User.class);
+    Root<User> root = query.from(User.class);
+    List<Predicate> predicates = new ArrayList<>();
+    predicates.add(cb.like(root.get("name"), "%" + name + "%"));
+    query.where(predicates.toArray(new Predicate[0]));
+    // ok: sql-injection
+    entityManager.createQuery(query);
+    query.where(cb.equal(root.get("name"), name));
+    // ok: sql-injection
+    entityManager.createQuery(query);
+  }
+
+  void spring(HttpServletRequest req) {
+    String name = req.getParameter("name");
+    // ruleid: sql-injection
+    getJdbcTemplate().queryForList("SELECT * FROM t WHERE a = '" + name + "'");
+    // ruleid: sql-injection
+    this.userJdbcTemplate.update("DELETE FROM t WHERE a = '" + name + "'");
+    // ruleid: sql-injection
+    new PreparedStatementCreatorFactory("DELETE FROM t WHERE a = '" + name + "'");
+    // ok: sql-injection
+    getJdbcTemplate().queryForList("SELECT * FROM t WHERE a = ?", name);
+    // Not a database
+    // ok: sql-injection
+    freemarkerTemplate.update("DELETE FROM t WHERE a = '" + name + "'");
+  }
+
+  void jooq(HttpServletRequest req) {
+    String name = req.getParameter("name");
+    // ruleid: sql-injection
+    dsl.fetch("SELECT * FROM t WHERE a = '" + name + "'");
+    // ruleid: sql-injection
+    dsl.selectFrom(USERS).where(DSL.condition("a = '" + name + "'"));
+    // ruleid: sql-injection
+    dsl.selectFrom(USERS).orderBy(DSL.field(name));
+    // ok: sql-injection
+    dsl.fetch("SELECT * FROM t WHERE a = ?", name);
+    // ok: sql-injection
+    dsl.fetch(dsl.selectFrom(USERS).where(USERS.NAME.eq(name)));
+    // ok: sql-injection
+    dsl.selectFrom(USERS).orderBy(DSL.field(DSL.name(name)));
+  }
+
+  void mybatisPlus(HttpServletRequest req) {
+    String sort = req.getParameter("sort");
+    QueryWrapper<User> wrapper = new QueryWrapper<>();
+    // ok: sql-injection
+    wrapper.eq("name", sort);
+    // ok: sql-injection
+    wrapper.apply("created > {0}", sort);
+    // ruleid: sql-injection
+    wrapper.eq("name", 1).last("ORDER BY " + sort);
+    // ruleid: sql-injection
+    wrapper.orderByAsc(sort);
+    // ruleid: sql-injection
+    wrapper.orderBy(true, false, sort);
+    // ruleid: sql-injection
+    PageHelper.startPage(1, 20, sort);
+    // ok: sql-injection
+    PageHelper.startPage(1, Integer.parseInt(sort));
+    // ruleid: sql-injection
+    example.setOrderByClause(sort + " desc");
+    // ok: sql-injection
+    example.setOrderByClause("id desc");
+    // ok: sql-injection
+    example.createCriteria().andNameEqualTo(sort);
+  }
+
+  void others(HttpServletRequest req, Handle handle, PgPool pool) {
+    String name = req.getParameter("name");
+    // ruleid: sql-injection
+    handle.createQuery("SELECT * FROM t WHERE a = '" + name + "'");
+    // ok: sql-injection
+    handle.createQuery("SELECT * FROM t WHERE a = :a").bind("a", name);
+    // ruleid: sql-injection
+    pool.preparedQuery("SELECT * FROM t WHERE a = '" + name + "'");
+    // ok: sql-injection
+    pool.preparedQuery("SELECT * FROM t WHERE a = $1").execute(Tuple.of(name));
+    // ruleid: sql-injection
+    Db.find("SELECT * FROM t WHERE a = '" + name + "'");
+    // ok: sql-injection
+    Db.find("SELECT * FROM t WHERE a = ?", name);
+  }
+
+  void neo4j(HttpServletRequest req, Driver driver) {
+    String name = req.getParameter("name");
+    try (Session session = driver.session()) {
+      // ruleid: nosql-injection
+      session.run("MATCH (u:User {name: '" + name + "'}) RETURN u");
+      // ok: nosql-injection
+      session.run("MATCH (u:User {name: $name}) RETURN u", Values.parameters("name", name));
+    }
+  }
+
+  void directory(HttpServletRequest req, LDAPConnection connection) throws Exception {
+    String uid = req.getParameter("uid");
+    // ruleid: ldap-injection
+    ldapContext.search("ou=people", "(uid=" + uid + ")", controls);
+    // ruleid: ldap-injection
+    connection.search("ou=people", SearchScope.SUB, "(uid=" + uid + ")");
+    // ruleid: ldap-injection
+    new SearchRequest("ou=people", SearchScope.SUB, "(uid=" + uid + ")");
+    // ruleid: ldap-injection
+    template.search(query().filter("(uid=" + uid + ")"), mapper);
+    // ok: ldap-injection
+    template.search(query().where("uid").is(uid), mapper);
+    // ok: ldap-injection
+    connection.search("ou=people", SearchScope.SUB, Filter.createEqualityFilter("uid", uid));
+    // ok: ldap-injection
+    searchIndex.search("people", "uid:" + uid);
+  }
+
+  void xml(HttpServletRequest req, Element root) throws Exception {
+    String name = req.getParameter("name");
+    // ruleid: xpath-injection
+    root.selectNodes("//user[@name='" + name + "']");
+    // ruleid: xpath-injection
+    DocumentHelper.createXPath("//user[@name='" + name + "']");
+    // ok: xpath-injection
+    root.selectNodes("//user").contains(name);
+  }
+}

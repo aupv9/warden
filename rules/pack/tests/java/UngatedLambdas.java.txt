@@ -1,0 +1,11 @@
+package com.example.other;
+
+// The shapes of Javalin's and Spark's routes in a file that imports neither.
+class OtherLambdas {
+  void run() {
+    // ok: sql-injection
+    settings.get("/a", key -> st.executeQuery("SELECT * FROM t WHERE a = '" + key.body() + "'"));
+    // ok: sql-injection
+    steps.forEach(context -> st.executeQuery("SELECT * FROM t WHERE a = '" + context.params() + "'"));
+  }
+}

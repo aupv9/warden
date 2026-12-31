@@ -1,0 +1,35 @@
+package com.example.sinks;
+
+import java.net.http.HttpRequest;
+
+// Connections to an address, and the JDK's client, whose HttpRequest is not one that comes in.
+class ConnectTo {
+  void open(HttpServletRequest req) throws Exception {
+    String host = req.getParameter("host");
+    Socket socket = new Socket();
+    // ruleid: ssrf
+    socket.connect(new InetSocketAddress(host, 443), 1000);
+    // ruleid: ssrf
+    InetSocketAddress address = new InetSocketAddress(host, 443);
+    channel.connect(address);
+    InetSocketAddress fixed = new InetSocketAddress("api.example.com", 443);
+    // ok: ssrf
+    channel.connect(fixed);
+  }
+
+  void later(HttpServletRequest req) throws Exception {
+    // ruleid: ssrf
+    InetSocketAddress named = new InetSocketAddress(req.getParameter("host"), 443);
+    channel.connect(named);
+  }
+
+  Connection remoteAddress(HttpServletRequest req, Connection info) {
+    // ok: ssrf
+    return info.withRemoteAddress(new InetSocketAddress(req.getHeader("X-Real-IP"), 0));
+  }
+
+  void outgoing(HttpRequest request) throws Exception {
+    // ok: sql-injection
+    stmt.executeQuery("select * from calls where uri = '" + request.uri() + "'");
+  }
+}

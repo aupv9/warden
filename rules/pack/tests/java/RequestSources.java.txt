@@ -1,0 +1,437 @@
+package com.example.sources;
+
+import static spark.Spark.get;
+import static spark.Spark.post;
+
+import graphql.schema.DataFetchingEnvironment;
+import io.javalin.Javalin;
+import io.vertx.ext.web.RoutingContext;
+
+// Where request data enters a program, one framework after the other. The sink is always the same.
+@RestController
+class SpringSources implements PetApi {
+  private Statement st;
+  private HttpServletRequest servletRequest;
+
+  void servlet(final HttpServletRequest req, HttpServletResponse res) throws Exception {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + this.servletRequest.getParameter("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.getParameter("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + getRequest().getParameter("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + ServletActionContext.getRequest().getHeader("A") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + WebUtils.toHttp(any).getParameter("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + ServletRequestUtils.getStringParameter(req, "a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = " + ServletRequestUtils.getIntParameter(req, "a"));
+    // Set by the server
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + req.getAttribute("a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + req.getRemoteUser() + "'");
+    // Not an HTTP request
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + config.getParameter("a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + signature.getParameter("a") + "'");
+  }
+
+  @PostMapping("/users")
+  String bound(@Valid UserForm form, @RequestBody @Valid UserForm body, @NotNull @RequestParam String name,
+      HttpEntity<String> entity, @RequestAttribute String tenant, @AuthenticationPrincipal User user, @Valid Integer page) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + form.getName() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t LIMIT " + form.getPageSize());
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t ORDER BY " + SortField.valueOf(form.getSort()));
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t ORDER BY " + String.valueOf(form.getSort()));
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + body.getName() + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + name + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + entity.getBody() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + tenant + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + user.getName() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t LIMIT " + page);
+    return "ok";
+  }
+
+  // An interface generated from an API description carries the annotations
+  @Override
+  public ResponseEntity<Pet> getPet(String id) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + id + "'");
+    return find(1);
+  }
+
+  @Override
+  public String toString(String prefix) {
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + prefix + "'");
+    return "";
+  }
+
+  Mono<ServerResponse> functional(ServerRequest request) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.pathVariable("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.queryParam("a").orElse("") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.method() + "'");
+    return request.bodyToMono(UserForm.class).map(UserForm::getName).flatMap(name -> {
+      // ruleid: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + name + "'");
+      return ServerResponse.ok().build();
+    });
+  }
+
+  Mono<Void> filter(ServerWebExchange exchange, WebRequest web) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + exchange.getRequest().getQueryParams().getFirst("a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + exchange.getAttribute("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + web.getParameter("a") + "'");
+    return null;
+  }
+
+  // A service gets an upload: its name is still the client's
+  void uploads(MultipartFile file, List<MultipartFile> files, Part part, FileItem item) throws Exception {
+    // ruleid: sql-injection
+    st.executeQuery("INSERT INTO f VALUES ('" + file.getOriginalFilename() + "')");
+    // ruleid: sql-injection
+    files.forEach(f -> st.executeQuery("INSERT INTO f VALUES ('" + f.getOriginalFilename() + "')"));
+    // ruleid: sql-injection
+    st.executeQuery("INSERT INTO f VALUES ('" + part.getSubmittedFileName() + "')");
+    // ruleid: sql-injection
+    st.executeQuery("INSERT INTO f VALUES ('" + item.getString() + "')");
+    // ok: sql-injection
+    st.executeQuery("INSERT INTO f VALUES (" + file.getSize() + ")");
+    // ok: sql-injection
+    st.executeQuery("INSERT INTO f VALUES ('" + localFile.getName() + "')");
+  }
+
+  @MessageMapping("/chat")
+  void stomp(@Payload Message message, @DestinationVariable String room) {
+    // ruleid: sql-injection
+    st.executeQuery("INSERT INTO m VALUES ('" + message.getText() + "')");
+    // ruleid: sql-injection
+    st.executeQuery("INSERT INTO m VALUES ('" + room + "')");
+  }
+
+  // A queue inside the system
+  @KafkaListener(topics = "orders")
+  void queue(@Payload Message message) {
+    // ok: sql-injection
+    st.executeQuery("INSERT INTO m VALUES ('" + message.getText() + "')");
+  }
+
+  void handleTextMessage(WebSocketSession session, TextMessage message) {
+    // ruleid: sql-injection
+    st.executeQuery("INSERT INTO m VALUES ('" + message.getPayload() + "')");
+    // ok: sql-injection
+    st.executeQuery("INSERT INTO m VALUES ('" + session.getId() + "')");
+  }
+
+  @QueryMapping
+  User user(@Argument String name, DataFetchingEnvironment env) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + name + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + env.getArgument("name") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + env.getField().getName() + "'");
+    return null;
+  }
+}
+
+// The checked value ends up in a message template, which evaluates ${...}
+class NameValidator implements ConstraintValidator<Name, String> {
+  public boolean isValid(String value, ConstraintValidatorContext context) {
+    // ruleid: code-injection
+    context.buildConstraintViolationWithTemplate("bad name " + value).addConstraintViolation();
+    // ok: code-injection
+    context.buildConstraintViolationWithTemplate("bad name").addConstraintViolation();
+    return false;
+  }
+
+  public boolean isValid(String value) {
+    // ok: code-injection
+    context.buildConstraintViolationWithTemplate("bad name " + value).addConstraintViolation();
+    return false;
+  }
+}
+
+@Path("/items")
+class JaxRsSources {
+  @QueryParam("q")
+  private String query;
+  @Inject
+  private String table;
+  @Context
+  UriInfo uri;
+  private Statement st;
+
+  @GET
+  public String list(@RestQuery String sort, @Context HttpHeaders headers) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + query + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM " + table);
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + uri.getQueryParameters().getFirst("q") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + headers.getHeaderString("X-A") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t ORDER BY " + sort);
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + uri.getBaseUri() + "'");
+    return "";
+  }
+
+  public void filter(ContainerRequestContext ctx, @FormDataParam("file") FormDataContentDisposition file) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + ctx.getHeaderString("X-A") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + file.getFileName() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + ctx.getMethod() + "'");
+  }
+}
+
+// Struts 2 calls the setters with the parameters of the request
+public class SearchAction extends ActionSupport {
+  private String term;
+  private String table = "items";
+  private ItemService itemService;
+  private Statement st;
+
+  public void setTerm(String term) {
+    this.term = term;
+  }
+
+  public void setItemService(ItemService itemService) {
+    this.itemService = itemService;
+  }
+
+  public String execute() {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + term + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM " + table);
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + itemService.tenant() + "'");
+    return search();
+  }
+
+  private String search() {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + this.term + "'");
+    return SUCCESS;
+  }
+}
+
+class UserAction implements ModelDriven<User> {
+  private User user = new User();
+
+  public User getModel() {
+    return user;
+  }
+
+  public String execute() {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + user.getName() + "'");
+    return "ok";
+  }
+}
+
+class LoginAction extends Action {
+  public ActionForward execute(ActionMapping mapping, ActionForm form, HttpServletRequest rq, HttpServletResponse rs) {
+    LoginForm login = (LoginForm) form;
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + login.getName() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + mapping.getPath() + "'");
+    return null;
+  }
+}
+
+// JSF sets the properties of a bean from the form
+@Named
+@RequestScoped
+public class SearchBean {
+  private String term;
+  private Statement st;
+
+  public void setTerm(String term) {
+    this.term = term;
+  }
+
+  public void search() {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + term + "'");
+    Map<String, String> params = FacesContext.getCurrentInstance().getExternalContext().getRequestParameterMap();
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + params.get("a") + "'");
+  }
+}
+
+// The same setter in a bean that the configuration fills
+@Named
+public class ConfiguredBean {
+  private String table;
+
+  public void setTable(String table) {
+    this.table = table;
+  }
+
+  public void search() {
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM " + table);
+  }
+}
+
+class VertxSources {
+  void routes(Router router, RoutingContext routing) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + routing.pathParam("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + routing.body().asJsonObject().getString("a") + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + routing.fileUploads().get(0).fileName() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + routing.get("tenant") + "'");
+    router.get("/x").handler(ctx -> {
+      // ruleid: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + ctx.request().getParam("a") + "'");
+      // ok: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + ctx.currentRoute().getName() + "'");
+    });
+  }
+}
+
+class LambdaRoutes {
+  void javalin(Javalin app) {
+    // ruleid: sql-injection
+    app.get("/a/{id}", ctx -> st.executeQuery("SELECT * FROM t WHERE a = '" + ctx.pathParam("id") + "'"));
+    app.post("/a", c -> {
+      String body = c.body();
+      // ruleid: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + body + "'");
+      // ok: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + c.status() + "'");
+    });
+  }
+
+  void spark() {
+    get("/a/:id", (req, res) -> {
+      // ruleid: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + req.params(":id") + "'");
+      // ok: sql-injection
+      st.executeQuery("SELECT * FROM t WHERE a = '" + res.status() + "'");
+      return "";
+    });
+    // ruleid: sql-injection
+    post("/a", (rq, rs) -> st.executeQuery("SELECT * FROM t WHERE a = '" + rq.body() + "'"));
+  }
+
+  // A lambda of something else with the same shape
+  void other() {
+    // ok: sql-injection
+    cache.get("/a", key -> st.executeQuery("SELECT * FROM t WHERE a = '" + key.name() + "'"));
+  }
+}
+
+class LowLevelServers {
+  protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest msg) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + msg.content().toString(UTF_8) + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + msg.protocolVersion() + "'");
+    QueryStringDecoder decoder = new QueryStringDecoder(msg.uri());
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + decoder.parameters().get("a").get(0) + "'");
+  }
+
+  void undertow(HttpServerExchange exchange) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + exchange.getQueryParameters().get("a").getFirst() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = " + exchange.getStatusCode());
+  }
+
+  void jdk(HttpExchange exchange) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + exchange.getRequestURI().getQuery() + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + exchange.getProtocol() + "'");
+  }
+
+  APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent event, Context context) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + event.getQueryStringParameters().get("a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + context.getFunctionName() + "'");
+    return null;
+  }
+
+  void socket(ServerSocket server) throws Exception {
+    Socket peer = server.accept();
+    // ruleid: unsafe-deserialization
+    new ObjectInputStream(peer.getInputStream()).readObject();
+    // ok: unsafe-deserialization
+    new ObjectInputStream(new FileInputStream("cache")).readObject();
+  }
+}
+
+class MicronautSources {
+  @Get("/{id}")
+  String show(String id, @QueryValue String sort, @Header("X-A") String header, HttpRequest<?> request) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + id + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t ORDER BY " + sort);
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + header + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.getParameters().get("a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.getServerName() + "'");
+    return "";
+  }
+}
+
+class PlayController extends Controller {
+  public Result show(String id, Http.Request request) {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + id + "'");
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + request.getQueryString("a") + "'");
+    return ok();
+  }
+
+  // Not an action
+  private String helper(String id) {
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + id + "'");
+    return "";
+  }
+
+  // JFinal
+  public void find() {
+    // ruleid: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = '" + getPara("a") + "'");
+    // ok: sql-injection
+    st.executeQuery("SELECT * FROM t WHERE a = " + getParaToInt("a"));
+  }
+}
