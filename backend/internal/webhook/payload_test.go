@@ -98,7 +98,7 @@ func TestGenericBody(t *testing.T) {
 		t.Fatal(e)
 	}
 	if a := got["dast_approval"].(map[string]any); a["decision"] != "revoke" || a["version"] != 4.0 || a["environment"] != "production" ||
-		a["url"] != "https://warden.example/orgs/"+f.OrgID.String()+"/dast/approvals" {
+		a["url"] != "https://warden.example/orgs/"+f.OrgID.String()+"/dynamic-scans" {
 		t.Fatal(a)
 	}
 	if got["actor"].(map[string]any)["display_name"] != "Mallory "+hostile {
@@ -179,7 +179,7 @@ func TestSlackEscapesHostileText(t *testing.T) {
 		}
 	}
 	if text = slackMessage(NewEvent(uuid.New(), notify.DASTApprovalRequested, f, "https://w")).Text; !strings.Contains(text, "Approval requested for dynamic scans of WEB (shop)") ||
-		!strings.Contains(text, "/dast/approvals|Open in Warden>") {
+		!strings.Contains(text, "/dynamic-scans|Open in Warden>") {
 		t.Fatal(text)
 	}
 }

@@ -115,7 +115,7 @@ describe("webhook list and delivery log words", () => {
     expect(lastDeliveryText({ last_delivery: { at: "2026-10-29T11:55:00Z", state: "delivered", status_code: 200 } }, NOW)).toBe("Delivered 5 min ago");
     expect(lastDeliveryText({ last_delivery: { at: "2026-10-29T10:00:00Z", state: "failed", status_code: 500 } }, NOW)).toBe("Failed 2 h ago · HTTP 500");
     expect(eventsText(["issue.reopened", "scan.finished"])).toBe("Scan finished, Issue reopened");
-    expect(eventsText(["scan.finished", "issue.assigned", "issue.reopened", "exception.requested", "exception.decided", "component.malicious"])).toBe("All events");
+    expect(eventsText(["scan.finished", "issue.assigned", "issue.reopened", "exception.requested", "exception.decided", "component.malicious", "dast_approval.requested", "dast_approval.decided"])).toBe("All events");
     expect(projectsText([])).toBe("All projects");
     expect(projectsText([P1, P2])).toBe("2 projects");
     expect(minSeverityText(null)).toBe("Any severity");

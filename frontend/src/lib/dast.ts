@@ -2,6 +2,7 @@ import { DAST_METHODS } from "../api/types";
 import type {
   DastApprovalStatus,
   DastCredentialConfig,
+  DastActor,
   DastCredentialError,
   DastCredentialKind,
   DastCredentialSecret,
@@ -22,6 +23,7 @@ import type {
   IssueSummary,
   RelatedIssue,
   Scan,
+  ScanStatus,
   ScenarioResult,
 } from "../api/types";
 import { utf8Length } from "./scanRules";
@@ -120,13 +122,15 @@ export const GATE_PROBLEM_TEXT: Record<GateProblem, string> = {
   auth: "The scan wasn't signed in the whole time, so it can't pass the pipeline gate.",
   coverage: "The scan reached fewer endpoints than the target asks for, so it can't pass the pipeline gate.",
   inconclusive: "A scenario proved nothing, so the scan can't pass the pipeline gate.",
+  tools: "A tool didn't finish, or not everything it found was kept, so the scan can't pass the pipeline gate.",
 };
 /** What the gate will say of a finished scan, in the server's order of precedence. */
-export function gateProblem(s: DastSummary): GateProblem | null {
+export function gateProblem(status: ScanStatus, s: DastSummary): GateProblem | null {
   if (s.truncated) return "truncated";
   if (s.auth === "failed" || s.auth === "lost") return "auth";
   if (s.endpoints < s.min_endpoints) return "coverage";
   if (s.scenarios.some((x) => x.result !== "passed" && x.result !== "violated")) return "inconclusive";
+  if (status === "partial") return "tools";
   return null;
 }
 
@@ -438,7 +442,7 @@ export interface ConfigChange {
   wider: boolean;
 }
 
-type Versioned = Pick<DastTargetVersion, "config"> & Partial<Pick<DastTargetVersion, "api_spec">>;
+type Versioned = Pick<DastTargetVersion, "config"> & Partial<Pick<DastTargetVersion, "api_spec" | "actors">>;
 
 /** What changed between two versions, in words. */
 export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
@@ -468,7 +472,13 @@ export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
     const spec = (s: DastTargetVersion["api_spec"] | undefined) => (s ? apiSpecText(s) : "none");
     if (spec(from.api_spec) !== spec(to.api_spec)) add(`API description: ${spec(from.api_spec)} → ${spec(to.api_spec)}`, (to.api_spec?.operations ?? 0) > (from.api_spec?.operations ?? 0));
   }
+  if (from.actors && to.actors) lists("Signs in as", from.actors.map(actorText), to.actors.map(actorText), true, false);
   return out;
+}
+
+/** An actor's name can't hold anything odd: the server takes a-z, 0-9, "-" and "_". */
+export function actorText(a: DastActor): string {
+  return `${a.name} (${CREDENTIAL_KIND_LABELS[a.kind] ?? a.kind}${a.is_default ? ", default" : ""})`;
 }
 
 export function authCheckText(a: NonNullable<DastTargetConfig["auth_check"]>): string {

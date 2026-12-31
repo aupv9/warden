@@ -40,6 +40,8 @@ export const MESSAGES: Record<string, string> = {
   DAST_NOT_APPROVED: "The target's current version isn't approved for this. Request an approval, or run a passive scan.",
   DAST_OUTSIDE_WINDOW: "The approval allows this only in its window. Try again when it is open.",
   DAST_SCAN_RUNNING: "A scan of this target is running already. Wait for it to end, or cancel it.",
+  // A schedule's last_error, never an answer to a request.
+  SCHEDULE_CREATOR_NOT_ALLOWED: "Whoever saved this schedule last may no longer run dynamic scans here. Someone who may has to save it again.",
   SCENARIO_INVALID: "Warden can't use this scenario. Fix the problems shown at their lines, then try again.",
   [NETWORK_ERROR]: "Warden didn't answer. Check your connection and try again.",
   // Client-side codes from the upload (lib/upload.ts).

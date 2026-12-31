@@ -89,7 +89,7 @@ func approvalFacts(ctx context.Context, db DB, id uuid.UUID, decision string) (A
 }
 
 // ApprovalsPath is the app path of an org's dynamic scan approvals.
-func ApprovalsPath(org uuid.UUID) string { return "/orgs/" + org.String() + "/dast/approvals" }
+func ApprovalsPath(org uuid.UUID) string { return "/orgs/" + org.String() + "/dynamic-scans" }
 
 // Decided is a decision as a sentence says it.
 func Decided(decision string) string {

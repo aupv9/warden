@@ -612,7 +612,7 @@ export interface Gate {
   /** v0.9: why a dynamic scan can't pass although nothing blocks (GATE_PROBLEM_TEXT). */
   problem: GateProblem | null;
 }
-export type GateProblem = "truncated" | "auth" | "coverage" | "inconclusive";
+export type GateProblem = "truncated" | "auth" | "coverage" | "inconclusive" | "tools";
 
 // ---- v0.2: notifications ----
 
@@ -627,7 +627,10 @@ export type NotificationType =
   // v0.4: an OSV malicious-package advisory matched a component (at scan time or later).
   | "component.malicious"
   // v0.4 wave 2: Warden turned a webhook off after failed deliveries (org admins, security leads).
-  | "webhook.disabled";
+  | "webhook.disabled"
+  // v0.9: a dynamic target's version waits for a security lead, or one decided on it.
+  | "dast_approval.requested"
+  | "dast_approval.decided";
 
 export const NOTIFICATION_TYPES: NotificationType[] = [
   "issue.assigned",
@@ -639,6 +642,8 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   "sla.overdue",
   "component.malicious",
   "webhook.disabled",
+  "dast_approval.requested",
+  "dast_approval.decided",
 ];
 
 export interface Notification {
@@ -857,7 +862,9 @@ export type WebhookEventType =
   | "issue.reopened"
   | "exception.requested"
   | "exception.decided"
-  | "component.malicious";
+  | "component.malicious"
+  | "dast_approval.requested"
+  | "dast_approval.decided";
 export const WEBHOOK_EVENT_TYPES: WebhookEventType[] = [
   "scan.finished",
   "issue.assigned",
@@ -865,6 +872,8 @@ export const WEBHOOK_EVENT_TYPES: WebhookEventType[] = [
   "exception.requested",
   "exception.decided",
   "component.malicious",
+  "dast_approval.requested",
+  "dast_approval.decided",
 ];
 export type WebhookDeliveryState = "pending" | "delivered" | "failed";
 export type WebhookDeliveryType = WebhookEventType | "webhook.test";
@@ -1235,10 +1244,18 @@ export interface UpdateDastTargetBody {
   version?: number;
 }
 
+/** Whom the scans of a version can sign in as. Changing one makes a new version. */
+export interface DastActor {
+  name: string;
+  kind: DastCredentialKind;
+  is_default: boolean;
+}
+
 export interface DastTargetVersion {
   version: number;
   config: DastTargetConfig;
   api_spec: DastApiSpec | null;
+  actors: DastActor[];
   created_by: UserRef;
   created_at: Timestamp;
 }
@@ -1260,6 +1277,8 @@ export interface DastApproval {
   version: number;
   /** Whether `version` is still the target's current one. */
   current: boolean;
+  /** Of `version`, as the scope is. */
+  actors: DastActor[];
   reason: string;
   window: DastWindow | null;
   status: DastApprovalStatus;

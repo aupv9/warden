@@ -351,7 +351,7 @@ export function ApprovalPanel({ approval: a, projectKey, onDecided }: { approval
             <SkeletonBlock label="the requested scope" lines={5} />
           ) : version ? (
             <>
-              <ScopeFacts config={version.config} spec={version.api_spec} />
+              <ScopeFacts config={version.config} spec={version.api_spec} actors={version.actors} />
               {before && changes && (
                 <div className="stack" style={{ gap: 6 }}>
                   <h4>Changes since version {before.version}</h4>

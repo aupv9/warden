@@ -372,7 +372,7 @@ function Versions() {
                   )}
                   <details>
                     <summary>Everything this version allows</summary>
-                    <ScopeFacts config={v.config} spec={v.api_spec} />
+                    <ScopeFacts config={v.config} spec={v.api_spec} actors={v.actors} />
                   </details>
                 </li>
               );

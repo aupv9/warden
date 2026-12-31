@@ -64,7 +64,8 @@ export function TargetCredentials() {
     <div className="stack target-tab" style={{ gap: 16 }}>
       <p className="comp-intro muted">
         Users a scan can act as, called actors. Warden's proxy signs in and adds the session to each request, so the scanners never see a password or a
-        token. Use test accounts made for this.
+        token. Use test accounts made for this. Adding or deleting an actor, or changing how it signs in, makes a new version of the target: a running
+        scan stops, and active scans need a new approval. A new password or token alone doesn't.
       </p>
       {needsCheck && manage && (
         <Banner tone="warning" title="Set the sign-in check first.">

@@ -54,6 +54,8 @@ export interface TargetCtx {
   /** manage_dast_targets, on a project and a target that aren't archived. */
   manage: boolean;
   canManageScenarios: boolean;
+  /** Who saves a schedule starts its scans: that takes run_dast too. Deleting one doesn't. */
+  canSchedule: boolean;
 }
 export const useTargetCtx = () => useOutletContext<TargetCtx>();
 
@@ -106,6 +108,7 @@ export function DynamicTargetLayout() {
     dast: dast.data,
     manage: can("manage_dast_targets", org.role, project.my_role) && open,
     canManageScenarios: can("manage_dast_scenarios", org.role, project.my_role) && open,
+    canSchedule: can("manage_dast_targets", org.role, project.my_role) && can("run_dast", org.role, project.my_role) && open,
   };
   return (
     <div className="page-body target-page">

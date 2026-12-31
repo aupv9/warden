@@ -22,6 +22,14 @@ export const NOTIFICATION_LABELS: Record<NotificationType, { label: string; deta
     label: "Webhook turned off",
     detail: "Warden turns off a webhook or Slack channel after its deliveries keep failing. Sent to org admins and security leads.",
   },
+  "dast_approval.requested": {
+    label: "Dynamic scan approval requested",
+    detail: "Someone asks to let active scans run against a dynamic target. Sent to security leads.",
+  },
+  "dast_approval.decided": {
+    label: "Dynamic scan approval decided",
+    detail: "A security lead approves or rejects your request, or an approval you asked for is revoked.",
+  },
 };
 
 /** The contract's defaults: email on for every type except scan.finished. */

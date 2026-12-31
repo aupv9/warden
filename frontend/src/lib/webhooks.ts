@@ -38,6 +38,8 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEventType, string> = {
   "exception.requested": "Exception requested",
   "exception.decided": "Exception decided",
   "component.malicious": "Malicious package found",
+  "dast_approval.requested": "Dynamic scan approval requested",
+  "dast_approval.decided": "Dynamic scan approval decided",
 };
 
 export const DELIVERY_TYPE_LABELS: Record<WebhookDeliveryType, string> = { ...WEBHOOK_EVENT_LABELS, "webhook.test": "Test" };

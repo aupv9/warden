@@ -77,7 +77,7 @@ function Outcome({ scan, dast, summary: s }: { scan: Scan; dast: DastScanInfo; s
   const blocked = blockedRows(s.blocked);
   const few = s.endpoints < s.min_endpoints;
   // A retest looks at one issue; the gate isn't its business.
-  const problem = dast.retest_issue_id ? null : gateProblem(s);
+  const problem = dast.retest_issue_id ? null : gateProblem(scan.status, s);
   return (
     <>
       {s.truncated && (

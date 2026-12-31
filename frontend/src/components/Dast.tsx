@@ -1,9 +1,10 @@
 import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { DastApiSpec, DastEnvironment, DastOrg, DastTargetConfig, DastWindow, ScenarioResult } from "../api/types";
+import type { DastActor, DastApiSpec, DastEnvironment, DastOrg, DastTargetConfig, DastWindow, ScenarioResult } from "../api/types";
 import { can } from "../lib/permissions";
 import {
+  actorText,
   apiSpecText,
   authCheckText,
   changesData,
@@ -90,7 +91,7 @@ function Paths({ paths, none }: { paths: readonly string[]; none: string }) {
 const n = (x: number) => x.toLocaleString("en-US");
 
 /** Everything one version lets a scan do. An approver decides on this, so nothing is left out. */
-export function ScopeFacts({ config: c, spec }: { config: DastTargetConfig; spec: DastApiSpec | null }) {
+export function ScopeFacts({ config: c, spec, actors }: { config: DastTargetConfig; spec: DastApiSpec | null; actors?: DastActor[] }) {
   const changing = c.methods.filter(changesData);
   return (
     <dl className="kv kv-wide">
@@ -127,6 +128,12 @@ export function ScopeFacts({ config: c, spec }: { config: DastTargetConfig; spec
       <dd>{c.auth_check ? <TargetText>{authCheckText(c.auth_check)}</TargetText> : "None"}</dd>
       <dt>API description</dt>
       <dd>{spec ? <TargetText>{apiSpecText(spec)}</TargetText> : "None"}</dd>
+      {actors && (
+        <>
+          <dt>Signs in as</dt>
+          <dd>{actors.length > 0 ? actors.map(actorText).join(", ") : "Nobody: signed-out pages only"}</dd>
+        </>
+      )}
     </dl>
   );
 }

@@ -121,14 +121,14 @@ const skipText = (code: string) =>
 
 export function TargetSchedules() {
   const { orgId } = useOrgCtx();
-  const { at, manage } = useTargetCtx();
+  const { at, manage, canSchedule } = useTargetCtx();
   const list = useDastSchedules(at);
   const save = useSaveDastSchedule(at);
   const [editing, setEditing] = useState<{ schedule: DastSchedule | null } | null>(null);
   const [removing, setRemoving] = useState<DastSchedule | null>(null);
   const items = list.data ?? [];
   const add =
-    manage && items.length < MAX_SCHEDULES ? (
+    canSchedule && items.length < MAX_SCHEDULES ? (
       <Button variant="primary" onClick={() => setEditing({ schedule: null })}>
         <PlusIcon /> Add schedule
       </Button>
@@ -144,7 +144,7 @@ export function TargetSchedules() {
           <ErrorState error={list.error} onRetry={() => void list.refetch()} what="the schedules" />
         ) : items.length === 0 ? (
           <EmptyState title="No schedules" action={add}>
-            {manage ? "A nightly passive scan is a good start." : "Project owners, security leads and org admins can add one."}
+            {canSchedule ? "A nightly passive scan is a good start." : "Project owners and security leads can add one."}
           </EmptyState>
         ) : (
           <ul className="hook-list">
@@ -173,7 +173,7 @@ export function TargetSchedules() {
                         type="checkbox"
                         role="switch"
                         checked={s.enabled}
-                        disabled={save.isPending}
+                        disabled={!canSchedule || save.isPending}
                         aria-label={`Run ${title(s)}`}
                         onChange={(e) =>
                           save.mutate({ id: s.id, body: { profile: s.profile, weekdays: s.weekdays, time: s.time, timezone: s.timezone, enabled: e.target.checked } })
@@ -181,9 +181,11 @@ export function TargetSchedules() {
                       />
                       <span className="switch-track" aria-hidden="true" />
                     </label>
-                    <Button size="sm" onClick={() => setEditing({ schedule: s })} aria-label={`Change ${title(s)}`}>
-                      Change…
-                    </Button>
+                    {canSchedule && (
+                      <Button size="sm" onClick={() => setEditing({ schedule: s })} aria-label={`Change ${title(s)}`}>
+                        Change…
+                      </Button>
+                    )}
                     <Button size="sm" onClick={() => setRemoving(s)} aria-label={`Delete ${title(s)}`}>
                       Delete…
                     </Button>
@@ -195,7 +197,7 @@ export function TargetSchedules() {
         )}
       </Card>
       {editing === null && <ActionError error={save.error} />}
-      {items.length >= MAX_SCHEDULES && manage && <p className="small muted">A target has at most {MAX_SCHEDULES} schedules.</p>}
+      {items.length >= MAX_SCHEDULES && canSchedule && <p className="small muted">A target has at most {MAX_SCHEDULES} schedules.</p>}
       <Dialog open={editing !== null} onClose={() => setEditing(null)} title={editing?.schedule ? "Change schedule" : "Add schedule"}>
         {editing && <ScheduleForm schedule={editing.schedule} onDone={() => setEditing(null)} />}
       </Dialog>

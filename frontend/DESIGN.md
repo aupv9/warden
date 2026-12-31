@@ -1206,7 +1206,7 @@ approvals are those of the projects the caller can see.
   reason, how long the approval lasts, the window; then **What scans may do** from the requested
   *version* (`GET …/versions`): included and excluded paths, methods (POST, PUT, PATCH, DELETE
   marked "changes data", DELETE as danger), start paths, the four limits, invalid TLS, the sign-in
-  check and the API description. If an earlier version exists, **Changes since version N** shows
+  check, the API description and the actors the scans can sign in as. If an earlier version exists, **Changes since version N** shows
   the difference. If the version can't be loaded, Approve is disabled: nobody approves a scope they
   can't see. If the version is no longer current: "The target changed after this request. It can't
   be approved any more; reject it or wait for a new request."
@@ -1280,6 +1280,9 @@ tab has its own URL: Overview, Scope & limits (`/scope`), Credentials (`/credent
   page and field, an optional JSON pointer to a token.
 - Secrets are write-only: password inputs, never prefilled, "Stored encrypted. Never shown again."
   Changing the kind or its settings asks for the whole secret again.
+- Adding or deleting an actor, or changing its kind, settings or Default, makes a new version of the
+  target: the approval no longer covers it and a running scan stops. The intro says so. A new secret
+  alone keeps the version.
 - Row: actor, kind, **Default**, last used, last error in words. **Test sign-in** queues a test and
   polls the list until `last_used_at` or `last_error` moves (at most 2 minutes, then "Still
   running; the result shows here when it is done."). With no sign-in check set, the form links to
@@ -1315,7 +1318,9 @@ so the described ones no scan reached are a number, not a list.
 **Schedules**
 
 Profile, weekdays, time and time zone, on/off, next run, last run, and why the last one didn't start.
-A schedule that can't run is skipped, never queued. At most 10. The form warns when the profile isn't
+A schedule that can't run is skipped, never queued. At most 10. Its scans run as whoever saved it
+last, so adding and changing need `run_dast` as well; deleting needs only `manage_dast_targets`. If
+that person loses the role, the schedule is skipped with the reason until somebody saves it again. The form warns when the profile isn't
 available now.
 
 ### Scans tab and the scan panel

@@ -713,8 +713,8 @@ describe("v0.4 screens: component inventory, malicious packages, SPDX", () => {
     expect(t).toContain("never closes or hides one");
     const prefs = text(await render(`${org()}/preferences`));
     expect(prefs).toContain("Malicious package found");
-    // v0.4 wave 2 adds "Webhook turned off" (on by default).
-    expect(prefs).toMatch(/7 ?of ?9 ?emailed/);
+    // v0.4 wave 2 adds "Webhook turned off", v0.9 the two approval types (all on by default).
+    expect(prefs).toMatch(/9 ?of ?11 ?emailed/);
   });
 
   it("mock API follows the v0.4 contract: components, usage, targets, visibility, SBOM formats", async () => {

@@ -4,6 +4,7 @@
 // credential's secret as soon as it has checked that one was sent.
 import { DAST_APPROVAL_STATUSES, DAST_CREDENTIAL_KINDS, DAST_ENVIRONMENTS, DAST_PROFILES } from "../types";
 import type {
+  DastActor,
   DastApproval,
   DastCredential,
   DastEndpoint,
@@ -156,7 +157,7 @@ const PAYMENTS = target(PAY, {
 
 export const targets: Target[] = db.mockFlags.dast === "empty" ? [] : [STAGING, PROD, PREVIEW, SEARCH, OLD, PAYMENTS];
 
-const version = (t: DastTarget, v: number, config: DastTargetConfig, by: UserRef, at: string, api_spec: DastTargetVersion["api_spec"] = null): DastTargetVersion => ({ version: v, config, api_spec, created_by: by, created_at: at });
+const version = (t: DastTarget, v: number, config: DastTargetConfig, by: UserRef, at: string, api_spec: DastTargetVersion["api_spec"] = null): DastTargetVersion => ({ version: v, config, api_spec, actors: [], created_by: by, created_at: at });
 export const versions: Record<string, DastTargetVersion[]> = {
   [STAGING.id]: [
     version(STAGING, 3, STAGING_CONFIG, u.minh, ago(9 * DAY), STAGING_SPEC),
@@ -171,7 +172,7 @@ export const versions: Record<string, DastTargetVersion[]> = {
 for (const t of targets) versions[t.id] ??= [version(t, t.version, t.config, t.created_by, t.created_at, t.api_spec)];
 
 const NIGHT: DastWindow = { days: [1, 2, 3, 4, 5], start: "23:00", end: "04:00", timezone: "Asia/Ho_Chi_Minh" };
-type Approval = Omit<DastApproval, "can_decide" | "current" | "target"> & { target_id: string };
+type Approval = Omit<DastApproval, "can_decide" | "current" | "target" | "actors"> & { target_id: string };
 const approval = (t: DastTarget, a: Partial<Approval> & Pick<Approval, "status" | "requested_by" | "reason">, at: number): Approval => ({
   id: db.uuid(),
   target_id: t.id,
@@ -229,6 +230,8 @@ export const credentials: Record<string, DastCredential[]> = {
     credential({ actor: "support", kind: "header", config: { header_name: "X-Support-Key" }, last_used_at: ago(3 * DAY), last_error: "auth_failed" }),
   ],
 };
+const actorsOf = (targetId: string): DastActor[] => (credentials[targetId] ?? []).map((c) => ({ name: c.actor, kind: c.kind, is_default: c.is_default }));
+for (const [id, list] of Object.entries(versions)) for (const v of list) v.actors = actorsOf(id);
 
 const endpoint = (method: string, path: string, last_status: number, requests: number, described = true, seen = 6 * H): DastEndpoint => ({
   method,
@@ -745,6 +748,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
       ...rest,
       target: { id: t.id, project_id: t.project_id, key: t.key, name: t.name, base_url: t.base_url, environment: t.environment },
       current: a.version === t.version,
+      actors: versions[t.id]?.find((v) => v.version === a.version)?.actors ?? [],
       can_decide: can("approve_dast", roleOf(orgId)) && a.requested_by.id !== s.me().id,
     };
   };
@@ -794,7 +798,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
   };
   const newVersion = (t: Target, change: Partial<Pick<DastTarget, "config" | "api_spec" | "environment">>) => {
     Object.assign(t, change, { version: t.version + 1, updated_at: now() });
-    versions[t.id]!.unshift(version(t, t.version, t.config, s.me(), now(), t.api_spec));
+    versions[t.id]!.unshift({ ...version(t, t.version, t.config, s.me(), now(), t.api_spec), actors: actorsOf(t.id) });
     // Requests for the old version can't be approved any more; an approval no longer counts.
     for (const a of approvals) if (a.target_id === t.id && a.version < t.version && a.status === "approved") Object.assign(a, { status: "expired", expires_at: now() });
   };
@@ -969,6 +973,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         const c = credential({ actor: b.actor!, kind: b.kind!, config, is_default: b.is_default === true || list.length === 0, created_by: s.me(), created_at: now(), updated_at: now() });
         if (c.is_default) for (const x of list) x.is_default = false;
         list.push(c);
+        newVersion(t, {});
         s.audit("dast.credential_created", "dast_target", t.id, { target_key: t.key, actor: c.actor, kind: c.kind });
         return [201, c];
       },
@@ -983,6 +988,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         if (!c) throw s.fail(404, "NOT_FOUND");
         const b = obj(body) as { is_default?: boolean; kind?: DastCredential["kind"]; config?: DastCredential["config"]; secret?: Record<string, string> };
         const changed = b.kind !== undefined || b.config !== undefined;
+        const wasDefault = c.is_default;
         if (changed && !b.secret) invalid({ secret: "is required when the kind or its settings change" });
         if (b.secret) invalid(validateCredential(credentialForm({ actor: c.actor, is_default: false, kind: b.kind ?? c.kind, config: b.config ?? c.config }), b.secret, true));
         if (b.is_default === true) for (const x of list) x.is_default = false;
@@ -991,6 +997,8 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         if (b.config) c.config = b.config;
         if (b.secret) c.last_error = null;
         c.updated_at = now();
+        // A new secret alone is the same identity, so the approval still covers it.
+        if (changed || c.is_default !== wasDefault) newVersion(t, {});
         s.audit("dast.credential_updated", "dast_target", t.id, { target_key: t.key, actor: c.actor });
         return c;
       },
@@ -1004,6 +1012,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
         const i = list.findIndex((x) => x.id === m[4]);
         if (i < 0) throw s.fail(404, "NOT_FOUND");
         const [c] = list.splice(i, 1);
+        newVersion(t, {});
         s.audit("dast.credential_deleted", "dast_target", t.id, { target_key: t.key, actor: c!.actor });
         return [204, null];
       },
@@ -1037,6 +1046,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
       re(`${T}/schedules`),
       (m, _u, body) => {
         const { t } = at(m, "manage_dast_targets");
+        at(m, "run_dast");
         const list = (schedules[t.id] ??= []);
         if (list.length >= 10) throw s.fail(422, "VALIDATION_FAILED", { profile: "a target has at most 10 schedules" });
         const b = body as DastSchedule;
@@ -1050,6 +1060,7 @@ export function dastRoutes(s: Server): [string, RegExp, Handler][] {
       re(`${T}/schedules/([^/]+)`),
       (m, _u, body) => {
         const { t } = at(m, "manage_dast_targets");
+        at(m, "run_dast");
         const x = (schedules[t.id] ?? []).find((y) => y.id === m[4]);
         if (!x) throw s.fail(404, "NOT_FOUND");
         const b = body as DastSchedule;

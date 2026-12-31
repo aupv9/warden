@@ -157,6 +157,9 @@ describe("scope editor", () => {
       "Invalid TLS certificates accepted": true,
     });
     expect(configChanges({ config: to }, { config: to })).toEqual([]);
+    // Another identity reaches other data: a changed kind counts as one.
+    const who = (kind: "login" | "bearer") => [{ name: "alice", kind, is_default: true }];
+    expect(configChanges({ config: to, actors: who("login") }, { config: to, actors: who("bearer") }).map((c) => c.wider)).toEqual([true, false]);
   });
 });
 
@@ -207,11 +210,14 @@ describe("results", () => {
   });
   it("the gate's problem, in the server's order", () => {
     const inconclusive = [{ result: "passed" }, { result: "inconclusive" }] as DastSummary["scenarios"];
-    expect(gateProblem(summary())).toBeNull();
-    expect(gateProblem(summary({ scenarios: inconclusive }))).toBe("inconclusive");
-    expect(gateProblem(summary({ scenarios: inconclusive, min_endpoints: 6 }))).toBe("coverage");
-    expect(gateProblem(summary({ auth: "lost", min_endpoints: 6 }))).toBe("auth");
-    expect(gateProblem(summary({ auth: "lost", truncated: "max_requests" }))).toBe("truncated");
+    expect(gateProblem("completed", summary())).toBeNull();
+    expect(gateProblem("completed", summary({ scenarios: inconclusive }))).toBe("inconclusive");
+    expect(gateProblem("completed", summary({ scenarios: inconclusive, min_endpoints: 6 }))).toBe("coverage");
+    expect(gateProblem("completed", summary({ auth: "lost", min_endpoints: 6 }))).toBe("auth");
+    expect(gateProblem("completed", summary({ auth: "lost", truncated: "max_requests" }))).toBe("truncated");
+    expect(gateProblem("partial", summary({ scenarios: inconclusive }))).toBe("inconclusive");
+    // A tool that failed left nothing else in the summary.
+    expect(gateProblem("partial", summary())).toBe("tools");
     expect(AUTH_TEXT.lost.tone).toBe("danger");
   });
   it("refused requests by reason; a reason from a newer server is still listed", () => {

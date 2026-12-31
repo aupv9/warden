@@ -200,8 +200,8 @@ const credentialsKey = (r: TargetRef) => qk.dastPart(r.orgId, r.projectId, r.tar
 function afterCredentials(qc: QueryClient, r: TargetRef) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: credentialsKey(r) }),
-    // The target lists its actors.
-    qc.invalidateQueries({ queryKey: qk.dastTarget(r.orgId, r.projectId, r.targetId), exact: true }),
+    // The target lists its actors, and changing one makes a new version, which no approval covers.
+    qc.invalidateQueries({ queryKey: qk.dastTarget(r.orgId, r.projectId, r.targetId) }),
   ]);
 }
 

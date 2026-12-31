@@ -383,7 +383,7 @@ func TestDispatchDASTApprovals(t *testing.T) {
 	}
 	var c Content
 	if err := json.Unmarshal(w.db.Calls("INSERT INTO notification")[0].Args[8].([]byte), &c); err != nil || c.Target != "shop" ||
-		c.TargetInfo != "production, version 3" || c.Link != "/orgs/"+orgID.String()+"/dast/approvals" || c.ActorName != "owner" {
+		c.TargetInfo != "production, version 3" || c.Link != "/orgs/"+orgID.String()+"/dynamic-scans" || c.ActorName != "owner" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	if n := len(w.db.Calls("UPDATE outbox_event SET dispatched_at")); n != 8 {
