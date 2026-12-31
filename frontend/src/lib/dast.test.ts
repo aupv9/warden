@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import type { DastCredentialKind, DastSummary, DastTarget, DastWindow } from "../api/types";
+import type { DastActor, DastCredentialKind, DastSummary, DastTarget, DastWindow } from "../api/types";
 import {
   AUTH_TEXT,
   baseUrlProblem,
@@ -10,7 +10,6 @@ import {
   credentialConfig,
   credentialForm,
   credentialSecret,
-  credentialVoids,
   dastFieldErrors,
   dastTargetChoices,
   dastTargetKey,
@@ -24,6 +23,7 @@ import {
   type ProfileContext,
   readiness,
   scenarioResult,
+  secretFields,
   signInTestDone,
   suggestKey,
   TARGET_KEY_RE,
@@ -161,19 +161,23 @@ describe("scope editor", () => {
     });
     expect(configChanges({ config: to }, { config: to })).toEqual([]);
     // Another identity reaches other data: a changed kind counts as one.
-    const who = (kind: "login" | "bearer") => [{ name: "alice", kind, is_default: true, identity: null }];
+    const who = (kind: "login" | "bearer") => [{ name: "alice", kind, is_default: true, identity: null, login: null, secret_set_at: "" }];
     expect(configChanges({ config: to, actors: who("login") }, { config: to, actors: who("bearer") }).map((c) => c.wider)).toEqual([true, false]);
   });
-  it("another account shows, written out; a new token isn't called no change", () => {
-    const v = (identity: string | null) => ({ config: DEFAULT_CONFIG, actors: [{ name: "bob", kind: "basic" as const, is_default: false, identity }] });
+  it("another account shows, written out, and so does a new secret or another login", () => {
+    const v = (identity: string | null, more: Partial<DastActor> = {}) => ({ config: DEFAULT_CONFIG, actors: [{ name: "bob", kind: "basic" as const, is_default: false, identity, login: null, secret_set_at: "1", ...more }] });
     expect(configChanges(v("bob"), v("root\u202e"))).toEqual([
-      { text: "Signs in as: bob as “root⟨U+202E⟩” (Basic (user name and password)) added", wider: true },
-      { text: "Signs in as: bob as “bob” (Basic (user name and password)) removed", wider: false },
+      { text: "Signs in as: bob, user name “root⟨U+202E⟩” (Basic (user name and password)) added", wider: true },
+      { text: "Signs in as: bob, user name “bob” (Basic (user name and password)) removed", wider: false },
     ]);
     // Names that differ only at the end, as far as the server takes them.
     expect(configChanges(v("a".repeat(511) + "x"), v("a".repeat(511) + "y"))).toHaveLength(2);
     expect(configChanges(v("bob"), v("bob"))).toEqual([]);
-    expect(configChanges(v(null), v(null))).toEqual([{ text: expect.stringContaining("may have a new secret"), wider: true }]);
+    expect(configChanges(v("bob"), v("bob", { secret_set_at: "2" }))).toEqual([{ text: "bob: new secret, perhaps of another account", wider: true }]);
+    const login = (name: string, value: "username" | "fixed") => ({ login: { path: "/login", fields: [{ name, value }] } });
+    expect(configChanges(v("bob", login("user", "username")), v("bob", login("user\u202e", "fixed")))).toEqual([
+      { text: "bob: POST /login with “user” (user name) → POST /login with “user⟨U+202E⟩” (a fixed value)", wider: true },
+    ]);
   });
 });
 
@@ -253,20 +257,15 @@ describe("credentials", () => {
     const f = { ...credentialForm(), actor: "alice", header_name: "X-Key" };
     expect(credentialConfig({ ...f, kind: "bearer" })).toEqual({});
     expect(credentialConfig({ ...f, kind: "header" })).toEqual({ header_name: "X-Key" });
-    expect(Object.keys(credentialSecret("bearer", { value: pw, username: "alice", password: pw }))).toEqual(["value"]);
+    expect(Object.keys(credentialSecret({ ...f, kind: "bearer" }, { value: pw, username: "alice", password: pw }))).toEqual(["value"]);
   });
-  it("only a new password of the same account keeps the approval", () => {
-    const c = (kind: DastCredentialKind, identity: string | null) => ({ kind, identity, is_default: true });
-    const same = { is_default: true };
-    expect(credentialVoids(c("basic", "alice"), same, { username: "alice", password: pw }, false)).toBe(false);
-    expect(credentialVoids(c("oauth2_client_credentials", "app"), same, { client_id: "app", client_secret: pw }, false)).toBe(false);
-    expect(credentialVoids(c("bearer", null), same, {}, false)).toBe(false);
-    expect(credentialVoids(c("basic", "alice"), same, { username: "admin", password: pw }, false)).toBe(true);
-    expect(credentialVoids(c("oauth2_client_credentials", "app"), same, { client_id: "other", client_secret: pw }, false)).toBe(true);
-    expect(credentialVoids(c("basic", null), same, { username: "alice", password: pw }, false)).toBe(true);
-    for (const k of ["bearer", "header", "cookie"] as const) expect(credentialVoids(c(k, null), same, { value: pw }, false), k).toBe(true);
-    expect(credentialVoids(c("basic", "alice"), same, {}, true)).toBe(true);
-    expect(credentialVoids(c("basic", "alice"), { is_default: false }, {}, false)).toBe(true);
+  it("a login whose user is a fixed field needs no user name, and sends none", () => {
+    const f = { ...credentialForm(), actor: "clerk", loginFields: [{ name: "user", value: "clerk" }, { name: "pw", value: "{password}" }] };
+    expect(secretFields(f).map((x) => x.name)).toEqual(["password"]);
+    expect(validateCredential(f, { password: pw }, true)).toEqual({});
+    expect(credentialSecret(f, { username: "left over", password: pw })).toEqual({ password: pw });
+    const totp = { ...f, loginFields: [...f.loginFields, { name: "otp", value: "{totp}" }] };
+    expect(Object.keys(validateCredential(totp, { password: pw }, true))).toEqual(["totp_secret"]);
   });
   it("the server's field names reach this form's fields", () => {
     const fields = { "config.login.path": "a", "config.login.csrf_path": "b", "config.token_path": "c", "config.exclude_paths": "d", "config.login.fields": "e", "secret.password": "f", "config.auth_check.path": "g", "config.login.token_pointer": "h" };

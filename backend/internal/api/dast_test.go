@@ -461,9 +461,8 @@ func TestDASTCredentials(t *testing.T) {
 	e.expect(e.do("PATCH", other+"/credentials/"+second, owner, map[string]any{"is_default": true}), 404, "NOT_FOUND")
 }
 
-// An approval covers the actors its approver saw: whatever changes who signs in
-// makes a new version, which nobody has approved. Only another password for the
-// same account doesn't.
+// An approval covers the credentials its approver was asked about: any change,
+// so any new secret, makes a new version, which nobody has approved.
 func TestDASTCredentialVersions(t *testing.T) {
 	e := newDASTEnv(t, func(c *service.Config) { c.DAST.RateLimitPerHour = 0 })
 	type m = map[string]any
@@ -487,6 +486,9 @@ func TestDASTCredentialVersions(t *testing.T) {
 		approval = e.approve(path, nil)
 		a := e.do("GET", path+"/approvals", lead, nil).items()[0].(m)
 		conforms(t, "DastApproval", a)
+		for _, x := range a["actors"].([]any) {
+			delete(x.(m), "secret_set_at")
+		}
 		if a["id"] != approval || fmt.Sprint(a["actors"]) != actors || a["version"] != float64(version) || a["current"] != true {
 			t.Fatalf("%v, want actors %s of version %d", a, actors, version)
 		}
@@ -499,14 +501,22 @@ func TestDASTCredentialVersions(t *testing.T) {
 	approve("[]")
 
 	var alice, bob string
-	const both = "[map[identity:<nil> is_default:false kind:bearer name:alice] map[identity:bob is_default:true kind:basic name:bob]]"
+	const both = "[map[identity:<nil> is_default:false kind:bearer login:<nil> name:alice] map[identity:bob is_default:true kind:basic login:<nil> name:bob]]"
 	bobs := func(user, password string) func() resp {
 		return func() resp {
 			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"username": user, "password": password}})
 		}
 	}
 	only := func(kind, identity string) string {
-		return fmt.Sprintf("[map[identity:%s is_default:true kind:%s name:bob]]", identity, kind)
+		return fmt.Sprintf("[map[identity:%s is_default:true kind:%s login:<nil> name:bob]]", identity, kind)
+	}
+	signsIn := func(identity, fields string) string {
+		return fmt.Sprintf("[map[identity:%s is_default:true kind:login login:map[fields:[%s] path:/login] name:bob]]", identity, fields)
+	}
+	login := func(fields m) func() resp {
+		return func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"kind": "login", "config": m{"login": m{"path": "/login", "format": "json", "fields": fields}}, "secret": m{"username": "customer", "password": dastSecret}})
+		}
 	}
 	for _, c := range []struct {
 		name   string
@@ -517,17 +527,17 @@ func TestDASTCredentialVersions(t *testing.T) {
 			r := e.do("POST", creds, owner, m{"actor": "alice", "kind": "header", "config": m{"header_name": "X-Key"}, "secret": m{"value": dastSecret}})
 			alice = r.obj()["id"].(string)
 			return r
-		}, "[map[identity:<nil> is_default:true kind:header name:alice]]"},
+		}, "[map[identity:<nil> is_default:true kind:header login:<nil> name:alice]]"},
 		{"config", func() resp {
 			return e.do("PATCH", creds+"/"+alice, owner, m{"config": m{"header_name": "X-Other"}, "secret": m{"value": dastSecret}})
-		}, "[map[identity:<nil> is_default:true kind:header name:alice]]"},
+		}, "[map[identity:<nil> is_default:true kind:header login:<nil> name:alice]]"},
 		{"kind", func() resp {
 			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "secret": m{"value": dastSecret}})
-		}, "[map[identity:<nil> is_default:true kind:bearer name:alice]]"},
+		}, "[map[identity:<nil> is_default:true kind:bearer login:<nil> name:alice]]"},
 		{"another token, of anyone", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"secret": m{"value": dastSecret + "2"}}) },
-			"[map[identity:<nil> is_default:true kind:bearer name:alice]]"},
+			"[map[identity:<nil> is_default:true kind:bearer login:<nil> name:alice]]"},
 		{"the same token", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"secret": m{"value": dastSecret + "2"}}) },
-			"[map[identity:<nil> is_default:true kind:bearer name:alice]]"},
+			"[map[identity:<nil> is_default:true kind:bearer login:<nil> name:alice]]"},
 		{"nothing new", func() resp {
 			return e.do("PATCH", creds+"/"+alice, owner, m{"kind": "bearer", "is_default": true, "config": m{}})
 		}, ""},
@@ -542,9 +552,11 @@ func TestDASTCredentialVersions(t *testing.T) {
 			return r
 		}, both},
 		{"default", func() resp { return e.do("PATCH", creds+"/"+alice, owner, m{"is_default": true}) },
-			"[map[identity:<nil> is_default:true kind:bearer name:alice] map[identity:bob is_default:false kind:basic name:bob]]"},
+			"[map[identity:<nil> is_default:true kind:bearer login:<nil> name:alice] map[identity:bob is_default:false kind:basic login:<nil> name:bob]]"},
 		{"delete", func() resp { return e.do("DELETE", creds+"/"+alice, owner, nil) }, only("basic", "bob")},
-		{"password", bobs("bob", dastSecret+"3"), ""},
+		{"password", bobs("bob", dastSecret+"3"), only("basic", "bob")},
+		{"the same password", bobs("bob", dastSecret+"3"), only("basic", "bob")},
+		{"token behind a fixed user name", bobs("x-access-token", dastSecret), only("basic", "x-access-token")},
 		{"user name", bobs("admin", dastSecret), only("basic", "admin")},
 		{"key as the user name", bobs(dastSecret+strings.Repeat("a1B", 9), dastSecret), only("basic", "<nil>")},
 		{"password behind a key", bobs(dastSecret+strings.Repeat("a1B", 9), dastSecret+"3"), only("basic", "<nil>")},
@@ -554,16 +566,26 @@ func TestDASTCredentialVersions(t *testing.T) {
 		}, only("oauth2_client_credentials", "c1")},
 		{"client secret", func() resp {
 			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"client_id": "c1", "client_secret": dastSecret + "2"}})
-		}, ""},
+		}, only("oauth2_client_credentials", "c1")},
 		{"client id", func() resp {
 			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"client_id": "c2", "client_secret": dastSecret}})
 		}, only("oauth2_client_credentials", "c2")},
 		{"login", func() resp {
 			return e.do("PATCH", creds+"/"+bob, owner, m{"kind": "login", "config": m{"login": m{"path": "/login", "format": "json", "fields": m{"p": "{password}"}}}, "secret": m{"password": dastSecret}})
-		}, only("login", "<nil>")},
+		}, signsIn("<nil>", "map[name:p value:password]")},
 		{"login by password alone", func() resp {
 			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"password": dastSecret + "2"}})
-		}, only("login", "<nil>")},
+		}, signsIn("<nil>", "map[name:p value:password]")},
+		// The user name isn't what decides whose it is, so the approver sees what is.
+		{"key in another field", login(m{"api_key": "{password}", "client_note": "{username}"}),
+			signsIn("customer", "map[name:api_key value:password] map[name:client_note value:username]")},
+		{"another key, same user name", func() resp {
+			return e.do("PATCH", creds+"/"+bob, owner, m{"secret": m{"username": "customer", "password": dastSecret + "2"}})
+		}, signsIn("customer", "map[name:api_key value:password] map[name:client_note value:username]")},
+		{"two user names", login(m{"a": "{username}", "b": "{username}", "p": "{password}"}),
+			signsIn("<nil>", "map[name:a value:username] map[name:b value:username] map[name:p value:password]")},
+		{"a fixed account", login(m{"email": "admin@shop.example", "p": "{password}", "x": "{username}"}),
+			signsIn("customer", "map[name:email value:fixed] map[name:p value:password] map[name:x value:username]")},
 	} {
 		if state()["approval"] != "approved" {
 			t.Fatal(c.name, "starts without an approval")
@@ -598,7 +620,7 @@ func TestDASTCredentialVersions(t *testing.T) {
 	e.f.AddProjectMember(e.web, e.u[outsider], "viewer")
 	for who, sees := range map[string]bool{lead: true, admin: true, owner: true, dev: false, viewer: false, outsider: false} {
 		for _, p := range []string{path + "/versions", path + "/approvals", "/dast/approvals"} {
-			if r := e.do("GET", p, who, nil); r.code != 200 || strings.Contains(r.body, `"identity":"c2"`) != sees || !strings.Contains(r.body, `"name":"bob"`) {
+			if r := e.do("GET", p, who, nil); r.code != 200 || strings.Contains(r.body, `"identity":"customer"`) != sees || strings.Contains(r.body, `"path":"/login"`) != sees || strings.Contains(r.body, "admin@shop") || !strings.Contains(r.body, `"name":"bob"`) {
 				t.Errorf("%s as %.5s: %d %.300s", p, who, r.code, r.body)
 			}
 		}
@@ -615,7 +637,7 @@ func TestDASTCredentialVersions(t *testing.T) {
 			audits++
 		}
 	}
-	if audits != 17 {
+	if audits != 25 {
 		t.Errorf("%d audit entries name the new version", audits)
 	}
 }
@@ -645,6 +667,8 @@ func TestDASTCredentialValidation(t *testing.T) {
 		"connection":        {header("Connection", "x"), "config.header_name"},
 		"proxy":             {header("Proxy-Authorization", dastSecret), "config.header_name"},
 		"warden":            {header("X-WARDEN-Actor", dastSecret), "config.header_name"},
+		"method header":     {header("X-HTTP-Method-Override", "DELETE"), "config.header_name"},
+		"URL header":        {header("x-original-url", "/admin"), "config.header_name"},
 		"cookie":            {header("Cookie", dastSecret), "config.header_name"},
 		"no header":         {header("", dastSecret), "config.header_name"},
 		"header injection":  {header("X-A: b\r\nHost", dastSecret), "config.header_name"},
@@ -671,6 +695,10 @@ func TestDASTCredentialValidation(t *testing.T) {
 		"username unused":      {login(func(l, _ m) { l["fields"] = m{"p": "{password}"} }), "secret.username"},
 		"totp missing":         {login(func(l, _ m) { l["fields"] = m{"p": "{password}", "u": "{username}", "o": "{totp}"} }), "secret.totp_secret"},
 		"totp unused":          {login(func(_, s m) { s["totp_secret"] = "ABCDEFGHIJKLMNOP" }), "secret.totp_secret"},
+		"method field":         {login(func(l, _ m) { l["fields"] = m{"p": "{password}", "u": "{username}", "_method": "DELETE"} }), "config.login.fields"},
+		"method field, secret": {login(func(l, _ m) { l["fields"] = m{"p": "{password}", "_Method": "{username}"} }), "config.login.fields"},
+		"method as the csrf":   {login(func(l, _ m) { l["csrf_path"], l["csrf_field"] = "/login", "_method" }), "config.login.csrf_field"},
+		"long field name":      {login(func(l, _ m) { l["fields"] = m{"p": "{password}", "u": "{username}", strings.Repeat("\u00e9", 65): ""} }), "config.login.fields"},
 		"half a csrf":          {login(func(l, _ m) { l["csrf_path"] = "/login" }), "config.login.csrf_field"},
 		"csrf takes the field": {login(func(l, _ m) { l["csrf_path"], l["csrf_field"] = "/login", "pass" }), "config.login.csrf_field"},
 		"token pointer":        {login(func(l, _ m) { l["token_pointer"] = "access_token" }), "config.login.token_pointer"},
@@ -799,23 +827,48 @@ func TestDASTSpecIsParsedApart(t *testing.T) {
 		t.Fatal(r.body)
 	}
 
-	// Two at a time; the third is told to come back instead of waiting.
+	// One at a time for an org, two in all; who doesn't get in is told to come
+	// back instead of waiting.
+	var orgs [2]uuid.UUID
+	var others [2]string
+	for i := range orgs {
+		orgs[i] = e.f.AddOrg(fmt.Sprintf("Other %d", i))
+		e.f.AddMember(orgs[i], e.u[stranger], "security_lead")
+		others[i] = "/api/v1/orgs/" + orgs[i].String() + e.targets(e.f.AddProject(orgs[i], "SHOP"))
+	}
 	release, busy := make(chan struct{}), make(chan struct{})
 	var wg sync.WaitGroup
-	for range 2 {
+	held := func(f func() resp) {
+		t.Helper()
 		parse <- func() { busy <- struct{}{}; <-release }
-		wg.Go(func() { e.env.do("PATCH", path, owner, change) })
-		<-busy
+		wg.Go(func() { f() })
+		select {
+		case <-busy:
+		case <-time.After(10 * time.Second):
+			t.Fatal("another org's description keeps this one out")
+		}
 	}
-	start := time.Now()
-	r = e.do("POST", e.targets(e.web), owner, body)
-	if e.expect(r, 429, "RATE_LIMITED"); r.header.Get("Retry-After") == "" || time.Since(start) > 10*time.Second {
-		t.Fatal(r.header, time.Since(start))
+	refused := func(f func() resp) {
+		t.Helper()
+		n, start := calls.Load(), time.Now()
+		r := f()
+		if e.expect(r, 429, "RATE_LIMITED"); r.header.Get("Retry-After") == "" || time.Since(start) > 10*time.Second || calls.Load() != n {
+			t.Fatal(r.header, time.Since(start))
+		}
 	}
+	mine := func() resp { return e.do("POST", e.targets(e.web), owner, body) }
+	their := func(i int) func() resp {
+		return func() resp { return e.env.call("POST", others[i], stranger, body, nil) }
+	}
+	held(func() resp { return e.env.do("PATCH", path, owner, change) })
+	refused(mine)
+	held(their(0))
+	refused(their(1))
 	e.expect(e.do("GET", path, viewer, nil), 200, "") // the rest goes on
 	close(release)
 	wg.Wait()
-	e.expect(e.do("POST", e.targets(e.web), owner, body), 201, "")
+	e.expect(mine(), 201, "")
+	e.expect(their(1)(), 201, "")
 }
 
 func TestDASTWithoutAKey(t *testing.T) {

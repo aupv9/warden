@@ -268,7 +268,7 @@ describe("v0.9 dynamic targets", () => {
     });
   });
 
-  it("credentials: another account or an unnameable one makes a new version, the same one's password doesn't", async () => {
+  it("credentials: every new secret makes a new version, also for the same user name", async () => {
     const id = async (r: ReturnType<typeof call>) => (await r).json.data!.id as string;
     const pw = Array.from({ length: 20 }, (_, i) => String.fromCharCode(97 + ((i * 7) % 26))).join("");
     const bumped = async (cred: string, body: unknown) => {
@@ -278,7 +278,8 @@ describe("v0.9 dynamic targets", () => {
     };
     await keepingStaging(async () => {
       const carol = await id(call("POST", api(d.STAGING, "/credentials"), { actor: "carol", kind: "basic", config: {}, secret: { username: "carol", password: pw } }));
-      expect(await bumped(carol, { secret: { username: "carol", password: `${pw}2` } })).toBe(0);
+      expect(await bumped(carol, { secret: { username: "carol", password: `${pw}2` } })).toBe(1);
+      expect(await bumped(carol, { is_default: false })).toBe(0);
       expect(await bumped(carol, { secret: { username: "root\u202e", password: pw } })).toBe(1);
       const dave = await id(call("POST", api(d.STAGING, "/credentials"), { actor: "dave", kind: "bearer", config: {}, secret: { value: pw } }));
       expect(await bumped(dave, { secret: { value: `${pw}2` } })).toBe(1);
@@ -304,13 +305,16 @@ describe("v0.9 dynamic targets", () => {
     const a = approvalOf("shop-staging", "approved");
     const page = `${org()}/dynamic-scans?tab=approved&id=${a.id}`;
     const html = text(await render(page));
-    expect(html).toContain("alice as “alice@shop.acme.example”");
+    expect(html).toContain("alice, user name “alice@shop.acme.example”");
+    expect(html).toContain("POST /login with “email” (user name), “password” (password), “_csrf” (CSRF token)");
+    expect(html).toContain("Only the target knows whose account a secret opens");
     expect(html).toMatch(/bob \(Bearer token\)\s+Warden can't tell whose value it is/);
     await asMember("viewer", async () => {
       const t = text(await render(page));
-      expect(t).toMatch(/alice \(Login form, default\)\s+account not shown/);
+      expect(t).toMatch(/alice \(Login form, default\)\s+user name not shown/);
       expect(t).not.toContain("alice@shop");
-      for (const p of ["/versions", "/approvals"]) expect(JSON.stringify((await call("GET", api(d.STAGING, p))).json), p).not.toContain("alice@shop");
+      expect(t).not.toContain("POST /login");
+      for (const p of ["/versions", "/approvals"]) expect(JSON.stringify((await call("GET", api(d.STAGING, p))).json), p).not.toMatch(/alice@shop|"\/login"/);
     });
   });
 
@@ -334,7 +338,7 @@ describe("v0.9 dynamic targets", () => {
       );
     };
     const ok = form(d.STAGING.version);
-    expect(text(ok)).toContain("alice as “alice@shop.acme.example”");
+    expect(text(ok)).toContain("alice, user name “alice@shop.acme.example”");
     expect(button(ok, "Send request")).not.toMatch(/ disabled/);
     const stale = form(d.STAGING.version + 1);
     expect(text(stale)).toContain("Someone changed this target.");

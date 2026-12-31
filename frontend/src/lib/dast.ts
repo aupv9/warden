@@ -2,9 +2,9 @@ import { fieldErrors } from "../api/errors";
 import { DAST_METHODS } from "../api/types";
 import type {
   DastApprovalStatus,
-  DastCredential,
   DastCredentialConfig,
   DastActor,
+  DastActorLogin,
   DastCredentialError,
   DastCredentialKind,
   DastCredentialSecret,
@@ -476,24 +476,42 @@ export function configChanges(from: Versioned, to: Versioned): ConfigChange[] {
   }
   if (from.actors && to.actors) {
     lists("Signs in as", from.actors.map(actorText), to.actors.map(actorText), true, false);
-    // A new token makes a version that reads the same. Say so rather than "no change".
-    if (out.length === 0 && to.actors.some((x) => x.identity === null)) add("Nothing that shows here. An actor may have a new secret, and with it another account", true);
+    for (const y of to.actors) {
+      const x = from.actors.find((o) => o.name === y.name);
+      if (!x) continue;
+      if (x.login && y.login && loginText(x.login) !== loginText(y.login)) add(`${y.name}: ${loginText(x.login)} → ${loginText(y.login)}`, true);
+      if (x.secret_set_at !== y.secret_set_at) add(`${y.name}: new secret, perhaps of another account`, true);
+    }
   }
   return out;
 }
 
-/** The name can't hold anything odd (the server takes a-z, 0-9 and "_"); the account can. */
+/** The name can't hold anything odd (the server takes a-z, 0-9 and "_"); the account can. It is
+ *  called a user name, not "signs in as": only the target knows whose the secret is. */
 export function actorText(a: DastActor): string {
-  const as = a.identity === null ? "" : ` as “${visibleText(a.identity, { max: 512 })}”`;
+  const as = a.identity === null ? "" : `, ${identityLabel(a.kind)} “${visibleText(a.identity, { max: 512 })}”`;
   return `${a.name}${as} (${CREDENTIAL_KIND_LABELS[a.kind] ?? a.kind}${a.is_default ? ", default" : ""})`;
 }
 
-/** Kinds whose value alone says whose it is. */
+export const identityLabel = (kind: DastCredentialKind) => (kind === "oauth2_client_credentials" ? "client ID" : "user name");
+/** Kinds without a user name. */
 const NAMELESS: readonly DastCredentialKind[] = ["header", "bearer", "cookie"];
-/** Why an actor is shown without its account. */
+/** Why an actor is shown without its user name. */
 export function hiddenIdentity(a: Pick<DastActor, "kind" | "identity">): string | null {
   if (a.identity !== null) return null;
-  return NAMELESS.includes(a.kind) ? "Warden can't tell whose value it is" : "account not shown";
+  return NAMELESS.includes(a.kind) ? "Warden can't tell whose value it is" : `${identityLabel(a.kind)} not shown`;
+}
+
+const LOGIN_VALUE: Record<DastActorLogin["fields"][number]["value"], string> = {
+  username: "user name",
+  password: "password",
+  totp: "one-time code",
+  csrf: "CSRF token",
+  fixed: "a fixed value",
+};
+/** What a login sends, with names that whoever set it up chose. */
+export function loginText(l: DastActorLogin): string {
+  return `POST ${l.path} with ${l.fields.map((f) => `“${visibleText(f.name, { max: 128 })}” (${LOGIN_VALUE[f.value] ?? "a value"})`).join(", ")}`;
 }
 
 export function authCheckText(a: NonNullable<DastTargetConfig["auth_check"]>): string {
@@ -571,8 +589,8 @@ export function validateApprovalForm(f: { reason: string; days: string; window: 
 
 // ---- Credentials ----
 
-/** The secret fields each kind needs. */
-export const SECRET_FIELDS: Record<DastCredentialKind, { name: keyof DastCredentialSecret; label: string; optional?: boolean; hint?: string }[]> = {
+/** The secret fields each kind needs; a login only those its fields use (secretFields). */
+const SECRET_FIELDS: Record<DastCredentialKind, { name: keyof DastCredentialSecret; label: string; hint?: string }[]> = {
   bearer: [{ name: "value", label: "Token" }],
   header: [{ name: "value", label: "Header value" }],
   cookie: [{ name: "value", label: "Cookie value" }],
@@ -587,7 +605,7 @@ export const SECRET_FIELDS: Record<DastCredentialKind, { name: keyof DastCredent
   login: [
     { name: "username", label: "User name" },
     { name: "password", label: "Password" },
-    { name: "totp_secret", label: "TOTP secret", optional: true, hint: "Base32, only if a field uses {totp}." },
+    { name: "totp_secret", label: "TOTP secret", hint: "Base32." },
   ],
 };
 
@@ -657,9 +675,15 @@ export function credentialConfig(f: CredentialForm): DastCredentialConfig {
   }
 }
 
-export function credentialSecret(kind: DastCredentialKind, values: DastCredentialSecret): DastCredentialSecret {
+/** A login can name its user in a fixed field, so it has no user name of its own then. */
+export function secretFields(f: Pick<CredentialForm, "kind" | "loginFields">) {
+  const uses = (p: string) => f.loginFields.some((x) => x.value.includes(p));
+  return SECRET_FIELDS[f.kind].filter((x) => f.kind !== "login" || x.name === "password" || uses(x.name === "username" ? "{username}" : "{totp}"));
+}
+
+export function credentialSecret(f: Pick<CredentialForm, "kind" | "loginFields">, values: DastCredentialSecret): DastCredentialSecret {
   const out: DastCredentialSecret = {};
-  for (const { name } of SECRET_FIELDS[kind]) if (values[name]) out[name] = values[name];
+  for (const { name } of secretFields(f)) if (values[name]) out[name] = values[name];
   return out;
 }
 
@@ -685,20 +709,12 @@ export function validateCredential(f: CredentialForm, secret: DastCredentialSecr
     if (!!f.csrfPath.trim() !== !!f.csrfField.trim()) e.csrf_field = "Give both the page and the field, or neither.";
     if (f.tokenPointer.trim() && !f.tokenPointer.trim().startsWith("/")) e.token_pointer = "Enter a JSON pointer, such as /access_token.";
   }
-  const typed = SECRET_FIELDS[f.kind].some((x) => !!secret[x.name]);
-  if (needSecret || typed) {
-    for (const x of SECRET_FIELDS[f.kind]) if (!x.optional && !secret[x.name]) e[x.name] = `Enter the ${x.label.toLowerCase().replace("id", "ID")}.`;
-    if (f.kind === "login" && f.loginFields.some((x) => x.value.includes("{totp}")) && !secret.totp_secret) e.totp_secret = "A field uses {totp}, so enter the TOTP secret.";
+  const fields = secretFields(f);
+  if (needSecret || fields.some((x) => !!secret[x.name])) {
+    for (const x of fields)
+      if (!secret[x.name]) e[x.name] = x.name === "totp_secret" ? "A field uses {totp}, so enter the TOTP secret." : `Enter the ${x.label.toLowerCase().replace("id", "ID")}.`;
   }
   return e;
-}
-
-/** Whether saving makes a new version, which no approval covers: the server keeps it only for the
- *  same user name or client id (UpdateDASTCredential). */
-export function credentialVoids(c: Pick<DastCredential, "kind" | "identity" | "is_default">, f: Pick<CredentialForm, "is_default">, secret: DastCredentialSecret, moved: boolean): boolean {
-  const typed = SECRET_FIELDS[c.kind].some((x) => !!secret[x.name]);
-  const id = c.kind === "oauth2_client_credentials" ? secret.client_id : secret.username;
-  return moved || f.is_default !== c.is_default || (typed && (c.identity === null || id !== c.identity));
 }
 
 /** The server's fields by this form's names: config.login.path is login_path. */

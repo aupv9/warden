@@ -1249,9 +1249,19 @@ export interface DastActor {
   name: string;
   kind: DastCredentialKind;
   is_default: boolean;
-  /** The user name or client id. null: only the secret says whose it is, or the caller neither
-   *  manages the project's targets nor approves. */
+  /** The user name or client id, to read and no more: only the target knows whose the secret is.
+   *  null: none, one that may be a key, or the caller neither manages the project's targets nor
+   *  approves. */
   identity: string | null;
+  /** null too for whoever may not read it, and for the other kinds. */
+  login: DastActorLogin | null;
+  secret_set_at: Timestamp;
+}
+
+/** What a login sends; `fixed` is a value that is always the same, not shown here. */
+export interface DastActorLogin {
+  path: string;
+  fields: { name: string; value: "username" | "password" | "totp" | "csrf" | "fixed" }[];
 }
 
 export interface DastTargetVersion {
@@ -1347,6 +1357,7 @@ export interface DastCredential {
   config: DastCredentialConfig;
   /** As in DastActor. */
   identity: string | null;
+  secret_set_at: Timestamp;
   created_by: UserRef;
   created_at: Timestamp;
   updated_at: Timestamp;

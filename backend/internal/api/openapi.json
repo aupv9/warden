@@ -5439,17 +5439,75 @@
               "null"
             ],
             "maxLength": 512,
-            "description": "The account on the target it signs in as: the user name (basic, login) or client id. null when only the secret says whose it is (header, bearer, cookie, a login without {username}, a user name that looks like a key). Also null for a caller who has neither manage_dast_targets nor approve_dast in the project."
+            "description": "For information only: the user name (basic, or a login with exactly one {username} field) or client id, when that is plainly a name and doesn't look like a key; null otherwise. Whose account the secret opens, only the target knows. Also null for a caller who has neither manage_dast_targets nor approve_dast in the project."
+          },
+          "login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DastActorLogin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a login sends; null for the other kinds. Also null for a caller who has neither manage_dast_targets nor approve_dast in the project."
+          },
+          "secret_set_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the secret this version signs in with was set. Later than in the version approved last: a new secret, perhaps of another account."
           }
         },
         "required": [
           "name",
           "kind",
           "is_default",
-          "identity"
+          "identity",
+          "login",
+          "secret_set_at"
         ],
         "additionalProperties": false,
         "description": "Whom a target version's scans can sign in as."
+      },
+      "DastActorLogin": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string",
+                  "enum": [
+                    "username",
+                    "password",
+                    "totp",
+                    "csrf",
+                    "fixed"
+                  ],
+                  "description": "fixed: always the same value, which isn't shown here. It can name an account too."
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "path",
+          "fields"
+        ],
+        "additionalProperties": false
       },
       "DastApproval": {
         "type": "object",
@@ -5679,7 +5737,7 @@
               "type": "string",
               "maxLength": 1024
             },
-            "description": "Values may be {username}, {password} or {totp}."
+            "description": "Values may be {username}, {password} or {totp}. Names are at most 128 bytes, and none may override the request's method or URL, such as _method."
           },
           "csrf_path": {
             "type": "string",
@@ -5709,7 +5767,8 @@
         "properties": {
           "header_name": {
             "type": "string",
-            "maxLength": 128
+            "maxLength": 128,
+            "description": "Not Host, Cookie, Proxy-*, X-Warden-*, one that frames the message, or one that overrides the method or URL, such as X-HTTP-Method-Override."
           },
           "cookie_name": {
             "type": "string",
@@ -5733,7 +5792,7 @@
       },
       "DastCredentialSecret": {
         "type": "object",
-        "description": "Write-only: stored encrypted, given only to the scan's egress proxy, never to a scanner and never returned.",
+        "description": "Write-only: stored encrypted, given only to the scan's egress proxy, never to a scanner and never returned, but for a user name or client id that is plainly a name (identity).",
         "properties": {
           "value": {
             "type": "string",
@@ -5791,7 +5850,11 @@
               "null"
             ],
             "maxLength": 512,
-            "description": "The account on the target it signs in as: the user name (basic, login) or client id. null when only the secret says whose it is (header, bearer, cookie, a login without {username}, a user name that looks like a key)."
+            "description": "For information only: the user name (basic, or a login with exactly one {username} field) or client id, when that is plainly a name and doesn't look like a key; null otherwise. Whose account the secret opens, only the target knows."
+          },
+          "secret_set_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "created_by": {
             "$ref": "#/components/schemas/UserRef"
@@ -5832,6 +5895,7 @@
           "kind",
           "config",
           "identity",
+          "secret_set_at",
           "created_by",
           "created_at",
           "updated_at",
@@ -5885,7 +5949,7 @@
                 "$ref": "#/components/schemas/DastCredentialSecret"
               }
             ],
-            "description": "Replaces the whole secret; required when kind or config changes. A new value voids the approval unless only the password (or client secret) of the same user name (or client id) changed."
+            "description": "Replaces the whole secret; required when kind or config changes. Every new secret voids the approval."
           }
         },
         "required": [],
@@ -18192,7 +18256,7 @@
         ],
         "operationId": "createDastCredential",
         "summary": "Add a credential (manage_dast_targets)",
-        "description": "At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.",
+        "description": "At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18339,7 +18403,7 @@
         ],
         "operationId": "updateDastCredential",
         "summary": "Change a credential (manage_dast_targets)",
-        "description": "Changing kind, config, is_default or the account it signs in as makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop. Only a new password or client secret for the same user name or client id keeps the version and its approval. Any new header, bearer or cookie value voids the approval, as does a new password of a login without {username}: Warden can't tell whose it is.",
+        "description": "Every change makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop. That includes every new secret, also a new password for the same user name: only the target knows whose it is.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18445,7 +18509,7 @@
         ],
         "operationId": "deleteDastCredential",
         "summary": "Delete a credential (manage_dast_targets)",
-        "description": "Deleting one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.",
+        "description": "Deleting one makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop.",
         "responses": {
           "204": {
             "description": "Deleted"

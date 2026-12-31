@@ -77,12 +77,17 @@ func (r *Repo) InsertDASTVersion(ctx context.Context, v service.NewDASTVersion) 
 	if v.KeepSpec {
 		spec = `(SELECT p.api_spec FROM dast_target_version p WHERE p.target_id = $3 AND p.version = $4 - 1 AND $5::jsonb IS NULL)`
 	}
-	_, err := r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, config, created_by, created_at, actors)
-		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8,
-			(SELECT coalesce(jsonb_agg(jsonb_build_object('name', c.actor, 'kind', c.kind, 'is_default', c.is_default,
-				'identity', c.identity) ORDER BY c.actor), '[]')
-				FROM dast_credential c WHERE c.target_id = $3))`,
-		v.ID, v.OrgID, v.TargetID, v.Version, v.Spec, v.Config, v.CreatedBy, v.At)
+	creds, err := r.DASTCredentials(ctx, v.TargetID)
+	if err != nil {
+		return err
+	}
+	actors, err := json.Marshal(service.DASTActors(creds))
+	if err != nil {
+		return err
+	}
+	_, err = r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, config, created_by, created_at, actors)
+		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8, $9)`,
+		v.ID, v.OrgID, v.TargetID, v.Version, v.Spec, v.Config, v.CreatedBy, v.At, actors)
 	return mapErr(err)
 }
 

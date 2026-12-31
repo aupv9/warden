@@ -14,7 +14,7 @@ import { focusFirstInvalid, Select, TextField } from "../components/Field";
 import { AlertIcon, KeyIcon, LockIcon, PlusIcon, TrashIcon } from "../components/Icons";
 import { ActionError, Banner, EmptyState, ErrorState, SkeletonRows } from "../components/States";
 import { useOrgCtx } from "../layout/OrgLayout";
-import { CREDENTIAL_ERROR_TEXT, CREDENTIAL_KIND_LABELS, credentialConfig, credentialForm, credentialSecret, credentialVoids, dastFieldErrors, dastTargetHref, SECRET_FIELDS, validateCredential } from "../lib/dast";
+import { CREDENTIAL_ERROR_TEXT, CREDENTIAL_KIND_LABELS, credentialConfig, credentialForm, credentialSecret, dastFieldErrors, dastTargetHref, identityLabel, secretFields, validateCredential } from "../lib/dast";
 import type { CredentialForm } from "../lib/dast";
 import { formatDateTime, relativeTime, userName } from "../lib/format";
 import { can } from "../lib/permissions";
@@ -27,8 +27,6 @@ import { useProjectCtx } from "./projectCtx";
 // when the dialog closes. Nothing here puts one into a cache, a URL, storage or a message.
 
 const MAX = 20;
-/** The part of a kind's secret that names the account. */
-const NAMED: Partial<Record<DastCredentialKind, string>> = { basic: "user name", login: "user name", oauth2_client_credentials: "client ID" };
 
 export function TargetCredentials() {
   const { orgId, org } = useOrgCtx();
@@ -65,9 +63,8 @@ export function TargetCredentials() {
     <div className="stack target-tab" style={{ gap: 16 }}>
       <p className="comp-intro muted">
         Users a scan can act as, called actors. Warden's proxy signs in and adds the session to each request, so the scanners never see a password or a
-        token. Use test accounts made for this. Adding or deleting an actor, or changing how or as whom it signs in, makes a new version of the target: a
-        running scan stops, and active scans need a new approval. A new password or client secret for the same user name or client ID doesn't. A new
-        token, header or cookie value always does: Warden can't tell whose it is.
+        token. Use test accounts made for this. Adding, changing or deleting an actor makes a new version of the target: a running scan stops, and active
+        scans need a new approval. A new password or token does too, because Warden can't tell whose it is.
       </p>
       {needsCheck && manage && (
         <Banner tone="warning" title="Set the sign-in check first.">
@@ -160,7 +157,7 @@ export function CredentialRow({
             {CREDENTIAL_KIND_LABELS[c.kind]}
             {c.identity !== null && (
               <>
-                {" as "}
+                {`, ${identityLabel(c.kind)} `}
                 <TargetText max={5000}>{c.identity}</TargetText>
               </>
             )}
@@ -238,20 +235,22 @@ export function CredentialDialog({ credential: c, first, onDone }: { credential:
   const config = credentialConfig(form);
   const moved = c !== null && (form.kind !== c.kind || JSON.stringify(config) !== JSON.stringify(credentialConfig(credentialForm(c))));
   const needSecret = c === null || moved;
-  const typed = SECRET_FIELDS[form.kind].some((x) => !!secret[x.name]);
-  const voids = (t.approval === "approved" || t.approval === "pending") && (c === null || credentialVoids(c, form, secret, moved));
+  const inputs = secretFields(form);
+  const typed = inputs.some((x) => !!secret[x.name]);
+  const named = inputs.some((x) => x.name === "username" || x.name === "client_id");
+  const voids = (t.approval === "approved" || t.approval === "pending") && (needSecret || typed || form.is_default !== c.is_default);
 
   const create = useCreateDastCredential(at, () => ({
     actor: form.actor.trim(),
     is_default: form.is_default || first,
     kind: form.kind,
     config,
-    secret: credentialSecret(form.kind, secret),
+    secret: credentialSecret(form, secret),
   }));
   const update = useUpdateDastCredential(at, c?.id ?? "", () => ({
     ...(form.is_default !== c?.is_default ? { is_default: form.is_default } : {}),
     ...(moved ? { kind: form.kind, config } : {}),
-    ...(typed ? { secret: credentialSecret(form.kind, secret) } : {}),
+    ...(typed ? { secret: credentialSecret(form, secret) } : {}),
   }));
   const mutation = c ? update : create;
   const shown = { ...dastFieldErrors(mutation.error), ...errors };
@@ -306,16 +305,15 @@ export function CredentialDialog({ credential: c, first, onDone }: { credential:
             Stored encrypted. Never shown again.
             {c && !needSecret && " Leave it empty to keep the current one."}
             {c && needSecret && " The kind or its settings changed, so enter the whole secret again."}
-            {NAMED[form.kind]
-              ? ` Except the ${NAMED[form.kind]}: whoever manages this project's targets or approves its scans can read it. Another one voids the approval; a new ${form.kind === "oauth2_client_credentials" ? "client secret" : "password"} doesn't.`
-              : " Every new value voids the approval, because Warden can't tell whose it is."}
+            {named && ` Except a ${identityLabel(form.kind)} that doesn't look like a key: whoever manages this project's targets or approves its scans can read it.`}
+            {" Every new secret voids the approval, because Warden can't tell whose it is."}
           </span>
         </p>
         <div className="form-row">
-          {SECRET_FIELDS[form.kind].map((x) => (
+          {inputs.map((x) => (
             <TextField
               key={`${form.kind}.${x.name}`}
-              label={x.optional ? `${x.label} (optional)` : x.label}
+              label={x.label}
               type="password"
               // "new-password" keeps password managers from filling or offering to save it.
               autoComplete="new-password"
@@ -399,7 +397,7 @@ function LoginFields({ form, set, errors }: { form: CredentialForm; set: (p: Par
             </Button>
           </div>
           <span id="login-fields-h" className="hint">
-            Name and value. Write <code>{"{username}"}</code>, <code>{"{password}"}</code> and <code>{"{totp}"}</code> where the secret goes: these values are not secret and others can read them.
+            Name and value. Write <code>{"{username}"}</code>, <code>{"{password}"}</code> and <code>{"{totp}"}</code> where the secret goes. Anything else is sent as it is, isn't secret, and others can read it; without {"{username}"}, name the user there.
           </span>
           {errors.login_fields && (
             <span className="field-error">

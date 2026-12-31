@@ -111,23 +111,23 @@ func canDecideDAST(a *Actor, ap DASTApproval) bool {
 	return a.Token == nil && rbac.Can(rbac.ApproveDAST, a.OrgRole, "", false) && ap.RequestedBy.ID != a.UserID
 }
 
-// seesDASTIdentities: the account a scan signs in with is for those who manage
+// seesDASTAccounts: the account a scan signs in with, and how, is for those who manage
 // the target's credentials or approve scans with them, not for everyone who
 // reads results, nor for an API token.
-func seesDASTIdentities(a *Actor, role rbac.Role) bool {
+func seesDASTAccounts(a *Actor, role rbac.Role) bool {
 	return a.Token == nil && (rbac.Can(rbac.ManageDASTTargets, a.OrgRole, role, false) || rbac.Can(rbac.ApproveDAST, a.OrgRole, role, false))
 }
 
-func withoutIdentities(actors []DASTActor) []DASTActor {
+func withoutAccounts(actors []DASTActor) []DASTActor {
 	out := slices.Clone(actors)
 	for i := range out {
-		out[i].Identity = nil
+		out[i].Identity, out[i].Login = nil, nil
 	}
 	return out
 }
 
-// hideDASTIdentities judges each approval by the caller's role in its project.
-func hideDASTIdentities(ctx context.Context, r Repo, a *Actor, rows []DASTApproval) error {
+// hideDASTAccounts judges each approval by the caller's role in its project.
+func hideDASTAccounts(ctx context.Context, r Repo, a *Actor, rows []DASTApproval) error {
 	sees := map[uuid.UUID]bool{}
 	for i, x := range rows {
 		ok, known := sees[x.Target.ProjectID]
@@ -136,11 +136,11 @@ func hideDASTIdentities(ctx context.Context, r Repo, a *Actor, rows []DASTApprov
 			if err != nil {
 				return err
 			}
-			ok = seesDASTIdentities(a, role)
+			ok = seesDASTAccounts(a, role)
 			sees[x.Target.ProjectID] = ok
 		}
 		if !ok {
-			rows[i].Actors = withoutIdentities(x.Actors)
+			rows[i].Actors = withoutAccounts(x.Actors)
 		}
 	}
 	return nil
@@ -186,7 +186,7 @@ func (s *Service) DASTApprovals(ctx context.Context, a *Actor, f DASTApprovalFil
 		for i := range rows {
 			rows[i].CanDecide = canDecideDAST(a, rows[i])
 		}
-		if err := hideDASTIdentities(ctx, r, a, rows); err != nil {
+		if err := hideDASTAccounts(ctx, r, a, rows); err != nil {
 			return err
 		}
 		out.Items, out.NextCursor = page(rows, limit, func(x DASTApproval) any {
@@ -211,7 +211,7 @@ func (s *Service) DASTTargetApprovals(ctx context.Context, a *Actor, projectID, 
 		if err != nil {
 			return err
 		}
-		if err := hideDASTIdentities(ctx, r, a, rows); err != nil {
+		if err := hideDASTAccounts(ctx, r, a, rows); err != nil {
 			return err
 		}
 		for _, x := range rows {

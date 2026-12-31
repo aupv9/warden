@@ -359,26 +359,26 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 	}
 	steps := []struct {
 		name   string
+		fresh  string // whose secret is new
 		change func() error
-		stops  bool
 		actors []service.DASTActor
 	}{
-		{"add", func() error {
+		{"add", "alice", func() error {
 			_, err := svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: "alice", Kind: dast.CredHeader,
 				Config: dast.CredentialConfig{HeaderName: "X-Key"}, Secret: *secret})
 			return err
-		}, true, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
-		{"token", func() error {
+		}, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
+		{"token", "bob", func() error {
 			_, err := svc.UpdateDASTCredential(ctx, owner, f.project, x.ID, bob.ID, service.UpdateDASTCredentialInput{Secret: secret})
 			return err
-		}, true, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
-		{"kind", basic("bob@shop.example", secret.Value), true,
+		}, []service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "bearer", IsDefault: true}}},
+		{"kind", "bob", basic("bob@shop.example", secret.Value),
 			[]service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "basic", IsDefault: true, Identity: ptr("bob@shop.example")}}},
-		{"password", basic("bob@shop.example", secret.Value+"2"), false,
+		{"password", "bob", basic("bob@shop.example", secret.Value+"2"),
 			[]service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "basic", IsDefault: true, Identity: ptr("bob@shop.example")}}},
-		{"account", basic("root@shop.example", secret.Value+"2"), true,
+		{"account", "bob", basic("root@shop.example", secret.Value+"2"),
 			[]service.DASTActor{{Name: "alice", Kind: "header"}, {Name: "bob", Kind: "basic", IsDefault: true, Identity: ptr("root@shop.example")}}},
-		{"delete", func() error { return svc.DeleteDASTCredential(ctx, owner, f.project, x.ID, bob.ID) }, true,
+		{"delete", "", func() error { return svc.DeleteDASTCredential(ctx, owner, f.project, x.ID, bob.ID) },
 			[]service.DASTActor{{Name: "alice", Kind: "header", IsDefault: true}}},
 	}
 	for _, s := range steps {
@@ -388,21 +388,23 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 			t.Fatal(s.name, err)
 		}
 		after := target()
-		if !s.stops {
-			check(scan, "")
-			if after.Version != before.Version || after.Approval != "approved" {
-				t.Fatal(s.name, after.Version, after.Approval)
-			}
-		} else {
-			check(scan, dast.ErrNotApproved)
-			if after.Version != before.Version+1 || after.Approval == "approved" {
-				t.Fatal(s.name, after.Version, after.Approval)
-			}
-			approveDAST(t, svc, owner, lead, f.project, x.ID)
-			check(scan, dast.ErrNotApproved) // the new approval isn't the running scan's
+		check(scan, dast.ErrNotApproved)
+		if after.Version != before.Version+1 || after.Approval == "approved" {
+			t.Fatal(s.name, after.Version, after.Approval)
 		}
+		approveDAST(t, svc, owner, lead, f.project, x.ID)
+		check(scan, dast.ErrNotApproved) // the new approval isn't the running scan's
 		a := must(svc.DASTTargetApprovals(ctx, owner, f.project, x.ID)).Items[0]
 		v := must(svc.DASTVersions(ctx, owner, f.project, x.ID, service.PageParams{})).Items[0]
+		// Whose secret is new since the last version, and only theirs.
+		for _, l := range [][]service.DASTActor{a.Actors, v.Actors} {
+			for i := range l {
+				if at := l[i].SecretSetAt; at.T().Before(before.UpdatedAt.T()) == (l[i].Name == s.fresh) {
+					t.Fatal(s.name, l[i].Name, at.T(), before.UpdatedAt.T())
+				}
+				l[i].SecretSetAt = service.Time{}
+			}
+		}
 		if v.Version != after.Version || !reflect.DeepEqual(v.Actors, s.actors) || !reflect.DeepEqual(a.Actors, s.actors) || v.Config.AuthCheck == nil {
 			t.Fatalf("%s: %+v %+v", s.name, a.Actors, v)
 		}
@@ -414,11 +416,17 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	// As many and as long as they may be, they fit the version's row.
+	fields := map[string]string{strings.Repeat(`"`, 128): "{username}", strings.Repeat(`\`, 128): "{password}"}
 	for i := range 18 {
-		must(svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: fmt.Sprintf("a%031d", i), Kind: dast.CredOAuth2,
-			Config: dast.CredentialConfig{TokenPath: "/token"}, Secret: dast.CredentialSecret{ClientID: strings.Repeat("\U0001F511", 512), ClientSecret: secret.Value}}))
+		fields[strings.Repeat(`"`, 126)+fmt.Sprintf("%02d", i)] = ""
 	}
-	if v := must(svc.DASTVersions(ctx, owner, f.project, x.ID, service.PageParams{Limit: "1"})).Items[0]; len(v.Actors) != 20 {
+	user := "alice@" + strings.Repeat(strings.Repeat("a", 63)+".", 7) + "example"
+	for i := range 18 {
+		must(svc.CreateDASTCredential(ctx, owner, f.project, x.ID, service.CreateDASTCredentialInput{Actor: fmt.Sprintf("a%031d", i), Kind: dast.CredLogin,
+			Config: dast.CredentialConfig{Login: &dast.Login{Path: "/" + strings.Repeat(`"`, 511), Format: "form", Fields: fields, CSRFPath: "/", CSRFField: strings.Repeat("<", 128)}},
+			Secret: dast.CredentialSecret{Username: user, Password: secret.Value}}))
+	}
+	if v := must(svc.DASTVersions(ctx, owner, f.project, x.ID, service.PageParams{Limit: "1"})).Items[0]; len(v.Actors) != 20 || v.Actors[0].Identity == nil || len(v.Actors[0].Login.Fields) != 21 {
 		t.Fatal(len(v.Actors))
 	}
 	// The approver of the first version still sees the actors it had: none.

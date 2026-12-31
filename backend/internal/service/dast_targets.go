@@ -32,8 +32,9 @@ const (
 	maxSpecProblems      = 20
 	auditDASTTargetCheck = "dast.target_checked"
 	dastTargetRef        = "dast_target"
-	// maxSpecParses: API descriptions read at once by one API process. Reading
-	// one takes a core for up to seconds, which other requests need too.
+	// maxSpecParses: API descriptions read at once by one API process, of
+	// different orgs. Reading one takes a core for up to seconds, which other
+	// requests need too.
 	maxSpecParses = 2
 	specWait      = 2 * time.Second
 )
@@ -112,9 +113,24 @@ type DASTActor struct {
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
 	IsDefault bool   `json:"is_default"`
-	// Identity is credentialIdentity when the version was made; nil also when
-	// the caller may not see it (seesDASTIdentities).
-	Identity *string `json:"identity"`
+	// Identity (credentialIdentity) and Login are nil also when the caller may
+	// not see them (seesDASTAccounts).
+	Identity *string         `json:"identity"`
+	Login    *DASTActorLogin `json:"login"`
+	// SecretSetAt tells an approver whose secret is new since another version.
+	SecretSetAt Time `json:"secret_set_at"`
+}
+
+// DASTActorLogin is what a login sends, without the values: one that is always
+// the same can name another account than the user name does.
+type DASTActorLogin struct {
+	Path   string           `json:"path"`
+	Fields []DASTLoginField `json:"fields"`
+}
+
+type DASTLoginField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"` // username, password, totp, csrf or fixed
 }
 
 type DASTTargetVersion struct {
@@ -278,8 +294,9 @@ func (s *Service) defaultDASTConfig() dast.Config {
 // Warden rendered, never the text itself. It is the costliest check there is, so
 // it is made only for someone allowed to save the result, holds no transaction,
 // lock or database connection meanwhile (the caller checks everything again in
-// its own transaction), and runs a few at a time: when those are taken, the
-// caller hears it soon rather than waiting in line.
+// its own transaction), and runs a few at a time, one per org so that no org
+// keeps the others out: when those are taken, the caller hears it soon rather
+// than waiting in line.
 func (s *Service) dastSpec(ctx context.Context, a *Actor, fe fieldErrors, body string, allowed func(Repo) error) ([]byte, error) {
 	if err := s.inOrg(ctx, a, allowed); err != nil {
 		return nil, err
@@ -290,14 +307,18 @@ func (s *Service) dastSpec(ctx context.Context, a *Actor, fe fieldErrors, body s
 	}
 	wait, cancel := context.WithTimeout(ctx, specWait)
 	defer cancel()
-	select {
-	case s.specSlots <- struct{}{}:
-		defer func() { <-s.specSlots }()
-	case <-wait.Done():
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	// One small channel stays per org that ever uploaded a description.
+	org, _ := s.specOrgs.LoadOrStore(a.OrgID, make(chan struct{}, 1))
+	for _, slot := range []chan struct{}{org.(chan struct{}), s.specSlots} { // the org's first: waiting for it takes no other's
+		select {
+		case slot <- struct{}{}:
+			defer func() { <-slot }()
+		case <-wait.Done():
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, rateLimited(5*time.Second, "the server is reading other API descriptions; try again in a few seconds")
 		}
-		return nil, rateLimited(5*time.Second, "the server is reading other API descriptions; try again in a few seconds")
 	}
 	parse := s.cfg.DAST.ParseSpec
 	if parse == nil {
@@ -456,9 +477,9 @@ func dastTargetRoom(ctx context.Context, r Repo, projectID uuid.UUID, adding boo
 	return nil
 }
 
-// bumpDASTVersion makes a version with the same config after a change of who
-// signs in: an approval must not cover an account its approver didn't see. The
-// caller holds the target's lock.
+// bumpDASTVersion makes a version with the same config after any change of a
+// credential, which may be a change of who signs in: an approval doesn't cover
+// an account its approver wasn't asked about. The caller holds the target's lock.
 func (s *Service) bumpDASTVersion(ctx context.Context, r Repo, a *Actor, t DASTTarget) (int, error) {
 	config, ok := storable(normalConfig(t.Config), maxDASTConfig)
 	if !ok {
@@ -699,8 +720,8 @@ func (s *Service) DASTVersions(ctx context.Context, a *Actor, projectID, id uuid
 		}
 		for i := range rows {
 			rows[i].Config = normalConfig(rows[i].Config)
-			if !seesDASTIdentities(a, role) {
-				rows[i].Actors = withoutIdentities(rows[i].Actors)
+			if !seesDASTAccounts(a, role) {
+				rows[i].Actors = withoutAccounts(rows[i].Actors)
 			}
 		}
 		out.Items, out.NextCursor = page(rows, limit, func(v DASTTargetVersion) any { return DASTVersionCursor{Version: v.Version} })

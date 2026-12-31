@@ -183,14 +183,13 @@ func (f *Fake) InsertDASTVersion(_ context.Context, v service.NewDASTVersion) er
 	if v.KeepSpec && len(list) > 0 {
 		v.Spec = list[len(list)-1].Spec
 	}
-	actors := []service.DASTActor{}
+	var creds []service.DASTCredential
 	for _, c := range f.st.dast.creds {
 		if c.TargetID == v.TargetID {
-			actors = append(actors, service.DASTActor{Name: c.Actor, Kind: c.Kind, IsDefault: c.IsDefault, Identity: c.Identity})
+			creds = append(creds, c.DASTCredential)
 		}
 	}
-	slices.SortFunc(actors, func(a, b service.DASTActor) int { return strings.Compare(a.Name, b.Name) })
-	put(&f.st.dast.versions, v.TargetID, append(slices.Clone(list), dastVersionRow{v, actors}))
+	put(&f.st.dast.versions, v.TargetID, append(slices.Clone(list), dastVersionRow{v, service.DASTActors(creds)}))
 	return f.fail("InsertDASTVersion")
 }
 
@@ -474,7 +473,7 @@ func (f *Fake) UpdateDASTCredential(_ context.Context, c service.DASTCredentialR
 	}
 	old.IsDefault, old.Kind, old.Config, old.UpdatedAt = c.IsDefault, c.Kind, c.Config, c.UpdatedAt
 	if c.SecretEnc != nil {
-		old.SecretEnc, old.KeyID, old.Identity, old.LastError = c.SecretEnc, c.KeyID, c.Identity, nil
+		old.SecretEnc, old.KeyID, old.Identity, old.SecretSetAt, old.LastError = c.SecretEnc, c.KeyID, c.Identity, c.UpdatedAt, nil
 	}
 	if err := f.oneDefault(old); err != nil {
 		return err

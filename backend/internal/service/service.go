@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -66,7 +67,9 @@ type Service struct {
 	// scenarios: what lists show of scenarios' bodies (dast_scenarios.go).
 	scenarios scenarioCache
 	// specSlots bounds the API descriptions read at once (dast_targets.go).
+	// specOrgs has a slot for each org (uuid.UUID to chan struct{}).
 	specSlots chan struct{}
+	specOrgs  sync.Map
 }
 
 func New(db DB, objects ObjectStore, cfg Config, log *slog.Logger) *Service {

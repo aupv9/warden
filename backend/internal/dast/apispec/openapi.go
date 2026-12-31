@@ -42,6 +42,12 @@ type builder struct {
 
 	refs  map[*node]*node // where each $ref leads
 	enums map[enumKey]enumValues
+	bases map[*node]serverBase // of each list of servers
+}
+
+type serverBase struct {
+	path string
+	ok   bool
 }
 
 type enumKey struct {
@@ -88,7 +94,7 @@ func parseOpenAPI(p *problems, body []byte, limit int) *API {
 		return nil
 	}
 	for _, d := range schemaDepths {
-		b := &builder{problems: &problems{}, root: root, v2: v2, depth: d, refs: map[*node]*node{}, enums: map[enumKey]enumValues{}}
+		b := &builder{problems: &problems{}, root: root, v2: v2, depth: d, refs: map[*node]*node{}, enums: map[enumKey]enumValues{}, bases: map[*node]serverBase{}}
 		api := b.api()
 		if len(b.list) > 0 {
 			p.list = b.list
@@ -256,47 +262,66 @@ func (b *builder) api() *API {
 // base is the path part of n's first server, or of a Swagger document's
 // basePath; def when it has none. The host is ignored: the target's is fixed.
 func (b *builder) base(n *node, def string) (string, bool) {
-	var at *node
-	var raw string
 	if b.v2 {
 		if n != b.root {
 			return def, true
 		}
-		at = n.get("basePath")
-		raw = at.str()
-	} else {
-		servers := n.get("servers")
-		if servers == nil || len(servers.list) == 0 {
-			return def, true
-		}
-		at = servers.list[0].get("url")
-		raw = at.str()
-		if vars := servers.list[0].get("variables"); vars != nil {
-			b.spend(len(vars.keys))
-			for _, k := range vars.keys {
-				if len(raw) > maxServer || b.over {
-					break
-				}
-				if v := vars.fields[k].get("default"); v != nil && len(k) < len(raw) {
-					raw = strings.ReplaceAll(raw, "{"+k+"}", v.text)
-				}
+		at := n.get("basePath")
+		return b.plainBase(at, at.str())
+	}
+	servers := n.get("servers")
+	if servers == nil || len(servers.list) == 0 {
+		return def, true
+	}
+	// Thousands of paths may share them.
+	out, known := b.bases[servers]
+	if !known {
+		out.path, out.ok = b.server(servers.list[0])
+		b.bases[servers] = out
+	}
+	return out.path, out.ok
+}
+
+func (b *builder) server(n *node) (string, bool) {
+	at := n.get("url")
+	raw := at.str()
+	size := len(raw)
+	if vars := n.get("variables"); vars != nil {
+		b.spend(len(vars.keys))
+		for _, k := range vars.keys {
+			if size > maxServer || b.over {
+				break
+			}
+			v := vars.fields[k].get("default")
+			if v == nil || len(k) >= len(raw) {
+				continue
+			}
+			// Measured first: a short URL can name a variable a thousand times,
+			// and its default be nearly as long as the document.
+			name := "{" + k + "}"
+			if size += strings.Count(raw, name) * (len(v.text) - len(name)); size <= maxServer {
+				raw = strings.ReplaceAll(raw, name, v.text)
 			}
 		}
-		if b.over {
-			return "", false
-		}
-		if len(raw) > maxServer {
-			b.node(at, "the server's URL %s is longer than %d bytes", quote(raw), maxServer)
-			return "", false
-		}
-		if i := strings.Index(raw, "://"); i >= 0 {
-			_, path, _ := strings.Cut(raw[i+3:], "/")
-			raw = "/" + path
-		} else if strings.HasPrefix(raw, "//") {
-			_, path, _ := strings.Cut(raw[2:], "/")
-			raw = "/" + path
-		}
 	}
+	if b.over {
+		return "", false
+	}
+	if size > maxServer {
+		b.node(at, "the server's URL %s is longer than %d bytes", quote(raw), maxServer)
+		return "", false
+	}
+	if i := strings.Index(raw, "://"); i >= 0 {
+		_, path, _ := strings.Cut(raw[i+3:], "/")
+		raw = "/" + path
+	} else if strings.HasPrefix(raw, "//") {
+		_, path, _ := strings.Cut(raw[2:], "/")
+		raw = "/" + path
+	}
+	return b.plainBase(at, raw)
+}
+
+func (b *builder) plainBase(at *node, raw string) (string, bool) {
 	raw = strings.TrimRight(raw, "/")
 	if raw == "" {
 		return "", true

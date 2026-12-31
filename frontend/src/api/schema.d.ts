@@ -1716,7 +1716,7 @@ export interface paths {
         put?: never;
         /**
          * Add a credential (manage_dast_targets)
-         * @description At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.
+         * @description At most 20 per target. Not for API tokens. Adding one makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop.
          */
         post: operations["createDastCredential"];
         delete?: never;
@@ -1743,14 +1743,14 @@ export interface paths {
         post?: never;
         /**
          * Delete a credential (manage_dast_targets)
-         * @description Deleting one makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop.
+         * @description Deleting one makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop.
          */
         delete: operations["deleteDastCredential"];
         options?: never;
         head?: never;
         /**
          * Change a credential (manage_dast_targets)
-         * @description Changing kind, config, is_default or the account it signs in as makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop. Only a new password or client secret for the same user name or client id keeps the version and its approval. Any new header, bearer or cookie value voids the approval, as does a new password of a login without {username}: Warden can't tell whose it is.
+         * @description Every change makes a new target version with the same settings, so an approval never covers a sign-in its approver wasn't asked about: active profiles need a new approval, and scans of the target that are running stop. That includes every new secret, also a new password for the same user name: only the target knows whose it is.
          */
         patch: operations["updateDastCredential"];
         trace?: never;
@@ -3465,8 +3465,26 @@ export interface components {
             kind: components["schemas"]["DastCredentialKind"];
             /** @description The actor crawls and active scans use. */
             is_default: boolean;
-            /** @description The account on the target it signs in as: the user name (basic, login) or client id. null when only the secret says whose it is (header, bearer, cookie, a login without {username}, a user name that looks like a key). Also null for a caller who has neither manage_dast_targets nor approve_dast in the project. */
+            /** @description For information only: the user name (basic, or a login with exactly one {username} field) or client id, when that is plainly a name and doesn't look like a key; null otherwise. Whose account the secret opens, only the target knows. Also null for a caller who has neither manage_dast_targets nor approve_dast in the project. */
             identity: string | null;
+            /** @description What a login sends; null for the other kinds. Also null for a caller who has neither manage_dast_targets nor approve_dast in the project. */
+            login: components["schemas"]["DastActorLogin"] | null;
+            /**
+             * Format: date-time
+             * @description When the secret this version signs in with was set. Later than in the version approved last: a new secret, perhaps of another account.
+             */
+            secret_set_at: string;
+        };
+        DastActorLogin: {
+            path: string;
+            fields: {
+                name: string;
+                /**
+                 * @description fixed: always the same value, which isn't shown here. It can name an account too.
+                 * @enum {string}
+                 */
+                value: "username" | "password" | "totp" | "csrf" | "fixed";
+            }[];
         };
         DastApproval: {
             /** Format: uuid */
@@ -3526,7 +3544,7 @@ export interface components {
             path: string;
             /** @enum {string} */
             format: "form" | "json";
-            /** @description Values may be {username}, {password} or {totp}. */
+            /** @description Values may be {username}, {password} or {totp}. Names are at most 128 bytes, and none may override the request's method or URL, such as _method. */
             fields: {
                 [key: string]: string;
             };
@@ -3538,6 +3556,7 @@ export interface components {
         };
         /** @description By kind: header needs header_name, cookie cookie_name, oauth2_client_credentials token_path, login login. Nothing here is secret. */
         DastCredentialConfig: {
+            /** @description Not Host, Cookie, Proxy-*, X-Warden-*, one that frames the message, or one that overrides the method or URL, such as X-HTTP-Method-Override. */
             header_name?: string;
             cookie_name?: string;
             /** @description Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments. */
@@ -3545,7 +3564,7 @@ export interface components {
             scope?: string;
             login?: components["schemas"]["DastLogin"];
         };
-        /** @description Write-only: stored encrypted, given only to the scan's egress proxy, never to a scanner and never returned. */
+        /** @description Write-only: stored encrypted, given only to the scan's egress proxy, never to a scanner and never returned, but for a user name or client id that is plainly a name (identity). */
         DastCredentialSecret: {
             value?: string;
             username?: string;
@@ -3563,8 +3582,10 @@ export interface components {
             is_default: boolean;
             kind: components["schemas"]["DastCredentialKind"];
             config: components["schemas"]["DastCredentialConfig"];
-            /** @description The account on the target it signs in as: the user name (basic, login) or client id. null when only the secret says whose it is (header, bearer, cookie, a login without {username}, a user name that looks like a key). */
+            /** @description For information only: the user name (basic, or a login with exactly one {username} field) or client id, when that is plainly a name and doesn't look like a key; null otherwise. Whose account the secret opens, only the target knows. */
             identity: string | null;
+            /** Format: date-time */
+            secret_set_at: string;
             created_by: components["schemas"]["UserRef"];
             /** Format: date-time */
             created_at: string;
@@ -3586,7 +3607,7 @@ export interface components {
             is_default?: boolean;
             kind?: components["schemas"]["DastCredentialKind"];
             config?: components["schemas"]["DastCredentialConfig"];
-            /** @description Replaces the whole secret; required when kind or config changes. A new value voids the approval unless only the password (or client secret) of the same user name (or client id) changed. */
+            /** @description Replaces the whole secret; required when kind or config changes. Every new secret voids the approval. */
             secret?: components["schemas"]["DastCredentialSecret"];
         };
         DastEndpoint: {

@@ -10,6 +10,7 @@ import {
   changesData,
   dastOrgHref,
   hiddenIdentity,
+  loginText,
   ENVIRONMENT_LABELS,
   scenarioResult,
   sortMethods,
@@ -89,18 +90,29 @@ function Paths({ paths, none }: { paths: readonly string[]; none: string }) {
   );
 }
 
-/** Whom a version's scans sign in as, with the account where Warden knows it. */
+/** Whom a version's scans sign in as: the user name where Warden can show it, and what a login sends. */
 export function Actors({ actors }: { actors: readonly DastActor[] }) {
   if (actors.length === 0) return <>Nobody: signed-out pages only</>;
   return (
-    <ul className="path-list">
-      {actors.map((a) => (
-        <li key={a.name}>
-          <TargetText max={5000}>{actorText(a)}</TargetText>
-          {hiddenIdentity(a) && <span className="small muted"> {hiddenIdentity(a)}</span>}
-        </li>
-      ))}
-    </ul>
+    <div className="stack" style={{ gap: 4 }}>
+      <ul className="path-list">
+        {actors.map((a) => (
+          <li key={a.name}>
+            <TargetText max={5000}>{actorText(a)}</TargetText>
+            {hiddenIdentity(a) && <span className="small muted"> {hiddenIdentity(a)}</span>}
+            {a.login && (
+              <div className="small muted">
+                <TargetText max={5000}>{loginText(a.login)}</TargetText>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <span className="small muted">
+        Only the target knows whose account a secret opens
+        {actors.some((a) => a.login?.fields.some((f) => f.value === "fixed")) && "; a fixed value in a login can name one too"}.
+      </span>
+    </div>
   );
 }
 
