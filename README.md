@@ -94,10 +94,14 @@ reason. Each rule gets a `security-severity` from its impact, likelihood and con
 states one. Rule ids are upstream's paths (`java.lang.security.…`); Warden's start with `wdn.`.
 How much the rules find and what they flag wrongly is measured: [benchmarks/README.md](benchmarks/README.md).
 
-Warden's own rules (147, MIT) cover Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript and Ruby.
+Warden's own rules (149, MIT) cover Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript, Ruby and
+GitHub Actions workflows.
 They follow data from the web framework's request to SQL, commands, files, URLs, redirects, HTML,
 templates, deserializers, LDAP and XPath, also through functions of the same file, and find
-switched-off TLS checks, unverified JWTs, fast password hashes and predictable tokens. Expect to
+switched-off TLS checks, unverified JWTs, fast password hashes and predictable tokens. A check that a
+value passed is recognised by its name (`isAllowedHost`, not `isValidUrl`) and isn't read: one that is
+wrong hides a finding. Upstream rules that were mostly wrong on mature projects run with low
+confidence; `backend/internal/rulepack/precision_*.go` has the evidence. Expect to
 triage: on mature open-source projects most of their few findings turned out to be harmless.
 
 **What a scan covered.** A source scan records the files it scanned, the languages with the number

@@ -14,7 +14,8 @@ Compose and Helm mirror images must be rebuilt from this release.
 - SAST rules for every language Opengrep has security rules for: 24 instead of 8 rule directories
   (Java, C#, PHP, Ruby, Kotlin, Scala, Rust, Swift, C, … had none). `warden-rulepack` builds them,
   with Warden's own pack (`rules/pack`), into the mirror and writes `opengrep/manifest.json`.
-- 147 SAST rules of Warden's own for Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript and Ruby
+- 149 SAST rules of Warden's own for Java, Kotlin, C#, PHP, Go, Python, JavaScript/TypeScript, Ruby and
+  GitHub Actions (text that anybody can write, pasted into a workflow's script)
   (ids `wdn.<lang>.<rule>`). `make test-rules` runs each on vulnerable and safe code with the pinned
   Opengrep; CI runs it too.
 - Source scans record what they covered: files, languages with their rule counts, what was left

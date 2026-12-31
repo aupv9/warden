@@ -26,7 +26,7 @@ var doubtedWeb = map[string]string{
 	"ruby.rails.security.injection.tainted-sql-string":                     "0 of 13 right: discourse; placeholders, numbers, quoted values and hash conditions (wdn.ruby.sql-injection covers the real case)",
 	"ruby.rails.security.injection.tainted-url-host":                       "0 of 1 right: lobsters; any URL text with request data counts, whether or not it is ever requested",
 	"typescript.react.security.audit.react-unsanitized-method":             "1 of 6 right: discourse, gitea, phpmyadmin; fixed icons, sanitized HTML and HTML of the own server",
-	"yaml.github-actions.security.run-shell-injection":                     "0 of 2 right: redash; both are workflow_dispatch inputs, which only people with write access can give",
+	"yaml.github-actions.security.run-shell-injection":                     "0 of 2 right: redash; both are workflow_dispatch inputs, which only people with write access can give; wdn.yaml.github-actions-script-injection keeps text from anybody at high",
 
 	// Medium before
 	"python.django.security.django-no-csrf-token":                            "0 of 17 right, 1 unsure: bitwarden, miniflux, petclinic, redash, shiro; templates of other frameworks, whose token the rule doesn't know",
