@@ -97,6 +97,11 @@ func TestScannerContainersOnlyWardenScanners(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("%+v", got)
 	}
+	for _, tool := range append(slices.Clone(NetworkTools), EgressTool) {
+		if _, got, ok := ParseContainerName(ContainerName(id, tool)); !ok || got != tool {
+			t.Errorf("%s would be left behind", tool)
+		}
+	}
 	if err := RemoveContainer(context.Background(), f, "warden-api-1"); err == nil {
 		t.Fatal("removed a non-scanner container")
 	}

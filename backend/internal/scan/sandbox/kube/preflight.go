@@ -73,6 +73,11 @@ func (b *Backend) Ready(ctx context.Context) error {
 	if _, err := b.Client.CoreV1().Pods(b.Namespace).List(ctx, metav1.ListOptions{Limit: 1}); err != nil {
 		return fmt.Errorf("listing pods in %s: %w", b.Namespace, err)
 	}
+	if ns := b.DASTNamespace; ns != "" {
+		if _, err := b.Client.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{Limit: 1}); err != nil {
+			return fmt.Errorf("listing pods in %s: %w", ns, err)
+		}
+	}
 	if st, err := b.RuntimeClass(ctx); st == RuntimeClassBad {
 		return err
 	}
@@ -81,8 +86,18 @@ func (b *Backend) Ready(ctx context.Context) error {
 
 // ScannerPods lists the Pods named and labelled like scanner Pods
 // (sandbox.ParseContainerName; a warden.scan label that disagrees with the
-// name is not one the worker made).
+// name is not one the worker made), and dynamic scans' in their namespace. What
+// could be listed is returned with an error, too.
 func (b *Backend) ScannerPods(ctx context.Context) ([]sandbox.Container, error) {
+	out, err := b.scannerPods(ctx)
+	if b.DASTNamespace != "" {
+		more, err2 := b.dast().scannerPods(ctx)
+		out, err = append(out, more...), errors.Join(err, err2)
+	}
+	return out, err
+}
+
+func (b *Backend) scannerPods(ctx context.Context) ([]sandbox.Container, error) {
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
 	sel := labels.SelectorFromSet(labels.Set{labelManagedBy: managedBy}).String() + "," + LabelScan
@@ -103,12 +118,13 @@ func (b *Backend) ScannerPods(ctx context.Context) ([]sandbox.Container, error) 
 
 // RemovePod deletes a scanner Pod by name (only a scanner Pod's name).
 func (b *Backend) RemovePod(ctx context.Context, name string) error {
-	if _, _, ok := sandbox.ParseContainerName(name); !ok {
+	_, tool, ok := sandbox.ParseContainerName(name)
+	if !ok {
 		return errors.New("not a scanner pod name")
 	}
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
-	return b.deletePod(ctx, name, nil)
+	return b.forTool(tool).deletePod(ctx, name, nil)
 }
 
 // CanaryResult is what the canary Pod found.
@@ -123,6 +139,12 @@ type CanaryResult struct {
 	Early []string
 	// GVisor: it ran on gVisor's kernel.
 	GVisor bool
+	// NoProxy (DASTCanary): the scanner's stand-in couldn't reach the
+	// proxy's.
+	NoProxy bool
+	// ProxyReached (DASTCanary): what the proxy's stand-in reached of what no
+	// proxy may.
+	ProxyReached []string
 }
 
 // Canary runs a Pod with the io image and every scanner Pod's settings that
@@ -134,15 +156,27 @@ type CanaryResult struct {
 // crashed start) are removed first.
 func (b *Backend) Canary(ctx context.Context) (CanaryResult, error) {
 	var res CanaryResult
-	b.removeCanaries(ctx)
-	suffix := make([]byte, 4)
-	_, _ = rand.Read(suffix)
-	pod := canaryPod(b.Config, "warden-canary-"+hex.EncodeToString(suffix), b.Targets())
+	b.removeCanaries(ctx, labels.Set{LabelRole: RoleCanary})
 	ctx, cancel := context.WithTimeout(ctx, canaryTimeout+workerGrace)
 	defer cancel()
+	r, err := b.runProbe(ctx, canaryPod(b.Config, canaryName(), b.Targets()))
+	if err != nil {
+		return res, err
+	}
+	return CanaryResult{Reached: r.Reached, Tried: r.Tried, Early: r.Early, GVisor: r.GVisor}, nil
+}
+
+func canaryName() string {
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	return "warden-canary-" + hex.EncodeToString(suffix)
+}
+
+// runProbe runs a probePod and returns its report.
+func (b *Backend) runProbe(ctx context.Context, pod *corev1.Pod) (r sandboxio.ProbeReport, err error) {
 	created, err := b.Client.CoreV1().Pods(b.Namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
-		return res, fmt.Errorf("creating the canary pod: %w", err)
+		return r, fmt.Errorf("creating the canary pod: %w", err)
 	}
 	defer b.remove(pod.Name, created.UID)
 	done, err := b.waitFor(ctx, pod.Name, created.UID, func(p *corev1.Pod) (bool, error) {
@@ -158,33 +192,38 @@ func (b *Backend) Canary(ctx context.Context) (CanaryResult, error) {
 		return false, podFailure(p)
 	})
 	if err != nil {
-		return res, fmt.Errorf("canary pod: %w", err)
+		return r, fmt.Errorf("canary pod: %w", err)
 	}
 	t := containerStatus(done.Status.ContainerStatuses, containerCanary).State.Terminated
 	if t.ExitCode != sandboxio.ExitOK && t.ExitCode != sandboxio.ExitReached {
-		return res, fmt.Errorf("canary exited %d: %s", t.ExitCode, clip(t.Reason+" "+t.Message))
+		return r, fmt.Errorf("canary exited %d: %s", t.ExitCode, clip(t.Reason+" "+t.Message))
 	}
-	var r sandboxio.ProbeReport
-	if len(t.Message) > 4096 || json.Unmarshal([]byte(t.Message), &r) != nil {
-		return res, fmt.Errorf("canary exited %d without a readable report", t.ExitCode)
-	}
-	res = CanaryResult{Reached: r.Reached, Tried: r.Tried, Early: r.Early, GVisor: r.GVisor}
-	if (t.ExitCode == sandboxio.ExitOK) != (len(r.Reached) == 0 && r.GVisor) {
-		return res, fmt.Errorf("canary exit %d disagrees with its report", t.ExitCode)
-	}
-	return res, nil
+	return parseReport(int(t.ExitCode), t.Message)
 }
 
-func (b *Backend) removeCanaries(ctx context.Context) {
+// parseReport reads a probe's report and holds it against the exit status.
+func parseReport(code int, msg string) (r sandboxio.ProbeReport, err error) {
+	if len(msg) > 4096 || json.Unmarshal([]byte(msg), &r) != nil {
+		return r, fmt.Errorf("canary exited %d without a readable report", code)
+	}
+	if (code == sandboxio.ExitOK) != (len(r.Reached) == 0 && len(r.Missing) == 0 && r.GVisor) {
+		return r, fmt.Errorf("canary exit %d disagrees with its report", code)
+	}
+	return r, nil
+}
+
+// removeCanaries deletes what a crashed start left. Not a younger one: workers
+// that start together would fail each other's preflight.
+func (b *Backend) removeCanaries(ctx context.Context, which labels.Set) {
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
-	sel := labels.SelectorFromSet(labels.Set{labelManagedBy: managedBy, LabelRole: "canary"}).String()
+	sel := labels.SelectorFromSet(labels.Merge(which, labels.Set{labelManagedBy: managedBy})).String()
 	list, err := b.Client.CoreV1().Pods(b.Namespace).List(ctx, metav1.ListOptions{LabelSelector: sel})
 	if err != nil {
 		return
 	}
 	for _, p := range list.Items {
-		if strings.HasPrefix(p.Name, "warden-canary-") {
+		if strings.HasPrefix(p.Name, "warden-canary-") && time.Since(p.CreationTimestamp.Time) > 2*canaryTimeout {
 			_ = b.deletePod(ctx, p.Name, nil)
 		}
 	}
@@ -229,4 +268,4 @@ func firstNameserver(path string) string {
 }
 
 // PreflightTimeout bounds the whole kubernetes preflight.
-const PreflightTimeout = canaryTimeout + 2*time.Minute
+const PreflightTimeout = 2*canaryTimeout + 2*time.Minute

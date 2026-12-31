@@ -1,5 +1,6 @@
 // Package sandbox runs one scanner in a throw-away container: gVisor, no
 // network, read-only rootfs, non-root, no capabilities, pids/cpu/memory limits. The argv is built here and nowhere else.
+// Dynamic scans' tools get one route, to their scan's egress proxy (network.go, egress.go).
 package sandbox
 
 import (
@@ -14,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/aupv9/warden/backend/internal/dast"
 )
 
 const (
@@ -332,6 +335,17 @@ func (s ToolSpec) tmpfsSize() string {
 	return s.TmpfsSize
 }
 
+func (s ToolSpec) pids() int {
+	if s.Pids <= 0 {
+		return 256
+	}
+	return s.Pids
+}
+
+// HasMirror: the tool reads offline data at /data. Of the dynamic scans' tools
+// only Nuclei does (its templates).
+func (s ToolSpec) HasMirror() bool { return !s.Network || s.Name == dast.ToolNuclei }
+
 func (s ToolSpec) sarifName() string {
 	if s.SarifName == "" {
 		return "result.sarif"
@@ -405,6 +419,16 @@ func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 	if !immutableImage.MatchString(c.Image) {
 		return nil, errors.New("scanner image must be pinned by digest")
 	}
+	if err := CheckNetwork(spec, c); err != nil {
+		return nil, err
+	}
+	network := []string{"--network=none"}
+	if spec.Network {
+		if c.Egress.Network != ScanNetwork(c.ScanID) {
+			return nil, fmt.Errorf("%s: %q is not the scan's network", spec.Name, c.Egress.Network)
+		}
+		network = []string{"--network=" + c.Egress.Network, "--dns=" + noDNS}
+	}
 	tmpExec := "noexec"
 	if spec.TmpExec {
 		tmpExec = "exec"
@@ -414,21 +438,25 @@ func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 		"--name", ContainerName(c.ScanID, spec.Name),
 		"--label", LabelScan + "=" + c.ScanID,
 		"--runtime=" + c.Runtime,
-		"--network=none",
+	}
+	argv = append(argv, network...)
+	argv = append(argv,
 		"--read-only",
-		"--tmpfs", "/tmp:rw," + tmpExec + ",nosuid,size=" + spec.tmpfsSize() + ",mode=1777",
+		"--tmpfs", "/tmp:rw,"+tmpExec+",nosuid,size="+spec.tmpfsSize()+",mode=1777",
 		"--user", SandboxUID,
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
-		"--pids-limit=256",
-		"--cpus=" + spec.CPUs,
-		"--memory=" + spec.Memory,
-		"--memory-swap=" + spec.Memory,
+		"--pids-limit="+strconv.Itoa(spec.pids()),
+		"--cpus="+spec.CPUs,
+		"--memory="+spec.Memory,
+		"--memory-swap="+spec.Memory,
 		"--workdir", "/tmp",
 		"--env", "HOME=/tmp",
-		"-v", filepath.Join(c.ScanDir, "src") + ":/src:ro",
-		"-v", filepath.Join(c.ScanDir, "out", spec.Name) + ":/out:rw",
-		"-v", filepath.Join(c.MirrorDir, spec.Name) + ":/data:ro",
+		"-v", filepath.Join(c.ScanDir, "src")+":/src:ro",
+		"-v", filepath.Join(c.ScanDir, "out", spec.Name)+":/out:rw",
+	)
+	if spec.HasMirror() {
+		argv = append(argv, "-v", filepath.Join(c.MirrorDir, spec.Name)+":/data:ro")
 	}
 	if spec.NeedsHMACKey {
 		argv = append(argv, "-v", filepath.Join(c.ScanDir, "secrets", "hmac")+":/run/warden/hmac:ro")
@@ -444,8 +472,13 @@ func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 	return append(argv, spec.Command[1:]...), nil
 }
 
-// Kill removes the tool's container; used on timeout and cancel.
+// Kill removes the tool's container; used on timeout and cancel. EgressTool:
+// the scan's proxy and its network, as EgressProc.Close does.
 func Kill(scanID, tool string) {
+	if tool == EgressTool {
+		_ = removeEgress(ExecRunner{}, scanID)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_ = exec.CommandContext(ctx, "docker", "rm", "-f", ContainerName(scanID, tool)).Run()
