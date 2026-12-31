@@ -341,11 +341,14 @@ func (p *osvParser) entry(f *zip.File, id string) error {
 		if !all {
 			for _, v := range a.Versions {
 				// A version no component can have (components keep 128
-				// printable characters) can't match: drop it.
-				if v = strings.TrimSpace(v); v == "" || len(v) > maxOSVVersion || !printableName(v) {
+				// printable characters) can't match: drop it. So is one that
+				// is empty once normalized (Go's "v"): it would match every
+				// component whose version isn't known.
+				v = ecosystem.MatchVersion(p.eco, v)
+				if v == "" || len(v) > maxOSVVersion || !printableName(v) {
 					continue
 				}
-				versions = append(versions, ecosystem.MatchVersion(p.eco, v))
+				versions = append(versions, v)
 			}
 		}
 		switch {
@@ -469,10 +472,11 @@ func cleanText(s string, max int) string {
 			continue
 		}
 		if space && n > 0 {
-			b.WriteByte(' ')
-			if n++; n >= max {
+			if n+1 >= max { // no room for what follows the space
 				break
 			}
+			b.WriteByte(' ')
+			n++
 		}
 		space = false
 		b.WriteRune(r)
