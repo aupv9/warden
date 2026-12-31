@@ -58,7 +58,9 @@ type world struct {
 	claim  [][]any
 	db     *dbtest.DB
 	mailer *fakeMailer
-	d      *Dispatcher
+	// scanTarget is the finished scan's target.
+	scanTarget string
+	d          *Dispatcher
 }
 
 func payload(p Payload) []byte { b, _ := json.Marshal(p); return b }
@@ -95,7 +97,7 @@ func newWorld(t *testing.T, extra ...dbtest.Step) *world {
 			return w.userRows(func(u user) bool { return u.role == "security_lead" })
 		}},
 		{Prefix: "SELECT s.created_by", Do: func([]any) dbtest.Step {
-			return dbtest.Step{Rows: [][]any{{w.uid("dev"), "completed", projID, "WEB"}}}
+			return dbtest.Step{Rows: [][]any{{w.uid("dev"), "completed", projID, "WEB", w.scanTarget}}}
 		}},
 		{Prefix: "SELECT u.email::text, u.is_active", Do: func(args []any) dbtest.Step {
 			u, ok := w.users[args[1].(uuid.UUID)]
@@ -317,6 +319,21 @@ func TestDispatchPropagatesDatabaseErrors(t *testing.T) {
 		if err := w.d.DispatchOrg(context.Background(), orgID); !errors.Is(err, errDB) {
 			t.Errorf("%s: %v", prefix, err)
 		}
+	}
+}
+
+// A dynamic scan's title names its target. The prefix is dast.TargetPrefix,
+// which this package can't import.
+func TestDispatchDynamicScan(t *testing.T) {
+	w := newWorld(t)
+	w.addUser("dev", "developer", true, true)
+	w.scanTarget = "(dast) shop"
+	w.event(1, ScanFinished, Payload{ScanID: ID(uuid.New())})
+	if err := w.d.DispatchOrg(context.Background(), orgID); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.inserted(); len(n) != 1 || n[0][2] != "Dynamic scan of WEB target shop finished: completed" {
+		t.Fatal(n)
 	}
 }
 

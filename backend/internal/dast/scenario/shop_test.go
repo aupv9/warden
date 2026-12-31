@@ -162,7 +162,7 @@ func newFakeProxy(t *testing.T, target http.Handler) *fakeProxy {
 		p.mu.Unlock()
 		if p.refuse != nil {
 			if why := p.refuse(r); why != "" {
-				w.Header().Set(proxyErrorHeader, why)
+				w.Header().Set(dast.ProxyErrorHeader, why)
 				w.WriteHeader(403)
 				return
 			}

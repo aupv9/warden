@@ -508,7 +508,7 @@ func TestTLS(t *testing.T) {
 	defer target.Close()
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, _, ok := proxyAuth(r); r.Method != "CONNECT" || r.Host != "example.com:443" || !ok || user != "scenario+ann" {
-			w.Header().Set(proxyErrorHeader, dast.BlockClient)
+			w.Header().Set(dast.ProxyErrorHeader, dast.BlockClient)
 			w.WriteHeader(403)
 			return
 		}

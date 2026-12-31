@@ -216,6 +216,37 @@ func TestLoadChecksOnlySecretsInProd(t *testing.T) {
 	}
 }
 
+func TestMissingDASTImages(t *testing.T) {
+	c := validProd()
+	if got := c.MissingDASTImages(); len(got) != 0 {
+		t.Fatal("asked for images while dynamic scans are off:", got)
+	}
+	c.DAST.Enabled = true
+	c.DAST.Images = map[string]string{"zap": "x@sha256:" + strings.Repeat("a", 64), "nuclei": ""}
+	if got := c.MissingDASTImages(); strings.Join(got, ",") != "egress,nuclei" {
+		t.Fatal(got)
+	}
+}
+
+// A kubelet can't pull a local image ID; docker can run one.
+func TestProdDASTImagesOnKubernetes(t *testing.T) {
+	local := map[string]string{"egress": "sha256:" + strings.Repeat("a", 64)}
+	c := validKubeProd()
+	c.DAST.Images = local
+	if err := c.checkProd(); err != nil {
+		t.Fatal("refused while dynamic scans are off:", err)
+	}
+	c.DAST.Enabled = true
+	if err := c.checkProd(); err == nil || !strings.Contains(err.Error(), "dast.images.egress") {
+		t.Fatal(err)
+	}
+	c = validProd()
+	c.DAST.Enabled, c.DAST.Images = true, local
+	if err := c.checkProd(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMissingImages(t *testing.T) {
 	c := validProd()
 	if got := c.MissingImages(); len(got) != 0 {

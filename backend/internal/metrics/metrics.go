@@ -35,8 +35,9 @@ var (
 	scanDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "warden_scan_duration_seconds",
 		Help: "Wall time of a scan job on the worker, from pickup to its final status.",
-		// Scans take seconds to scan.timeout (30m by default).
-		Buckets: []float64{5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600},
+		// Scans take seconds to scan.timeout (30m by default), dynamic ones
+		// up to dast.max_minutes (4h).
+		Buckets: []float64{5, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400},
 	}, []string{"kind"})
 	toolRuns = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "warden_tool_runs_total",
@@ -65,8 +66,8 @@ func Handler() http.Handler {
 // Label sets. Anything else is recorded as "other".
 var (
 	scanStatuses = []string{"completed", "partial", "failed", "cancelled"}
-	scanKinds    = []string{"source", "image", "history", "import"}
-	tools        = []string{"gitleaks", "opengrep", "trivy", "checkov"}
+	scanKinds    = []string{"source", "image", "history", "import", "dast"}
+	tools        = []string{"gitleaks", "opengrep", "trivy", "checkov", "zap", "nuclei", "scenario", "tls"}
 	toolStatuses = []string{"succeeded", "failed", "timeout", "skipped"}
 	// Delivery outcomes: delivered, a failure that will be retried, and a
 	// final failure (including deliveries not sent: webhook off, key missing).

@@ -169,11 +169,13 @@ func slackMessage(ev Event) SlackMessage {
 		lines = append(lines, head+"*Test message from Warden*", "This webhook is set up.")
 	case notify.ScanFinished:
 		if s, p := ev.Scan, ev.Project; s != nil && p != nil {
-			what := esc(p.Key)
-			if s.Target != "" {
+			kind, what := "Scan", esc(p.Key)
+			if name, ok := notify.DynamicTarget(s.Target); ok {
+				kind, what = "Dynamic scan", what+" ("+esc(name)+")"
+			} else if s.Target != "" {
 				what += " (" + esc(s.Target) + ")"
 			}
-			lines = append(lines, head+"*Scan of "+what+" finished: "+esc(s.Status)+"*",
+			lines = append(lines, head+"*"+kind+" of "+what+" finished: "+esc(s.Status)+"*",
 				strconv.Itoa(s.Stats.New)+" new · "+strconv.Itoa(s.Stats.Reopened)+" reopened · "+
 					strconv.Itoa(s.Stats.Fixed)+" fixed · "+strconv.Itoa(s.Stats.Total)+" found")
 			link = slackLink(s.URL, "Open in Warden")

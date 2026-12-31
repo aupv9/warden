@@ -57,16 +57,12 @@ func (in *runInput) client(roots *x509.CertPool, actor string) (*client, error) 
 		MaxResponseHeaderBytes: 64 << 10,
 		OnProxyConnectResponse: func(_ context.Context, _ *url.URL, _ *http.Request, res *http.Response) error {
 			if res.StatusCode != http.StatusOK {
-				return refusal(res.Header.Get(proxyErrorHeader))
+				return refusal(res.Header.Get(dast.ProxyErrorHeader))
 			}
 			return nil
 		},
 	}}, nil
 }
-
-// proxyErrorHeader is on every answer the egress proxy made itself: a refusal
-// must not be taken for the target's 403.
-const proxyErrorHeader = "X-Warden-Error"
 
 // refusal is the proxy's reason, a dast.Block* or its own.
 type refusal string
@@ -182,7 +178,7 @@ func (c *client) send(ctx context.Context, req *http.Request, ready func()) (a a
 		return a
 	}
 	defer res.Body.Close()
-	if v := res.Header.Get(proxyErrorHeader); v != "" {
+	if v := res.Header.Get(dast.ProxyErrorHeader); v != "" {
 		a.problem, a.refused = refusal(v).Error(), v != "target"
 		return a
 	}

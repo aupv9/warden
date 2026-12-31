@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,12 +278,46 @@ func TestConfig(t *testing.T) {
 		t.Fatal("no env: workers cancel, nothing periodic")
 	}
 	cfg, err = Config(Options{ScanTimeout: 30 * time.Minute, ScanSlots: 3, Env: &Env{}})
-	if err != nil || len(cfg.PeriodicJobs) != 9 || cfg.Queues[QueueScan].MaxWorkers != 3 {
+	if err != nil || len(cfg.PeriodicJobs) != 10 || cfg.Queues[QueueScan].MaxWorkers != 3 {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 	// Rescue must not fire while a scan (timeout + finalization) can still be running.
 	if cfg.RescueStuckJobsAfter <= 30*time.Minute+finalizeTimeout {
 		t.Fatal(cfg.RescueStuckJobsAfter)
+	}
+}
+
+// Workers differ only in their queues.
+func TestConfigQueues(t *testing.T) {
+	for name, c := range map[string]struct {
+		opts Options
+		want map[string]int
+	}{
+		"defaults, dast off":  {Options{Queues: []string{"scan", "dast", "default"}}, map[string]int{"scan": 3, "default": 10}},
+		"unset":               {Options{}, map[string]int{"scan": 3, "default": 10}},
+		"dast on":             {Options{DASTSlots: 2, Queues: []string{"scan", "dast", "default"}}, map[string]int{"scan": 3, "dast": 2, "default": 10}},
+		"a worker for dast":   {Options{DASTSlots: 1, Queues: []string{"dast"}}, map[string]int{"dast": 1}},
+		"a worker without it": {Options{DASTSlots: 1, Queues: []string{"scan", "default"}}, map[string]int{"scan": 3, "default": 10}},
+	} {
+		c.opts.ScanSlots, c.opts.ScanTimeout, c.opts.DASTMaxMinutes = 3, 30*time.Minute, 240
+		cfg, err := Config(c.opts)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		got := map[string]int{}
+		for q, qc := range cfg.Queues {
+			got[q] = qc.MaxWorkers
+		}
+		if !maps.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	if _, err := Config(Options{ScanSlots: 3, Queues: []string{"dast"}}); err == nil {
+		t.Error("a worker without any queue started")
+	}
+	w := &DASTWorker{MaxRuntime: DASTTimeout(240)}
+	if got := w.Timeout(nil); got <= 4*time.Hour+dastFinish {
+		t.Errorf("run_dast times out after %s", got)
 	}
 }
 
