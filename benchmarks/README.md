@@ -398,19 +398,20 @@ Not measured yet.
 The labelled projects above are the ones whose wrong findings the rules were changed for, so their
 precision says little about the next project. 16 others (apollo, Sentinel, thunderbird-android, Radarr,
 duplicati, koel, firefly-iii, gogs, caddy, uptime-kuma, umami, hedgedoc, netbox, wagtail, forem, redmine)
-were chosen before any result and scanned with the rules before and after that change. Findings of High or
-above in application code (no tests, no vendored files):
+were chosen before any result and scanned with the rules before and after that change, and again with the wider Java and
+Python rules. Findings of High or above in application code (no tests, no vendored files):
 
-| | Before | After |
-|---|--:|--:|
-| Findings | 426 | 49 |
-| Right | 6 | 5 |
-| Unsure | 5 | 5 |
-| Wrong | 131 | 39 |
-| `check-unscoped-find`, of which only a sample of 30 was read: none clearly right | 284 | 0 |
+| | Before | After | With the wider Java and Python rules |
+|---|--:|--:|--:|
+| Findings | 426 | 49 | 51 |
+| Right | 6 | 5 | 5 |
+| Unsure | 5 | 5 | 5 |
+| Wrong | 131 | 39 | 41 |
+| `check-unscoped-find`, of which only a sample of 30 was read: none clearly right | 284 | 0 | 0 |
 
 No flaw was lost: the sixth right finding was a second rule at the same line. So about one High finding in
-nine is right on such projects, at about three per project. An AI agent read the findings, without a second
+ten is right on such projects, at about three per project. The wider rules found nothing right here: they gave five new
+findings in application code, two High and three Medium, all wrong. What they bring shows only in the CVEs above. An AI agent read the findings, without a second
 reader, before it saw which of them the new rules keep. The rules must not be tuned on these projects; once
 they are, a new set is needed.
 

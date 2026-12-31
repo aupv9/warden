@@ -107,7 +107,7 @@ is recognised by its name (`isAllowedHost`, not `isValidUrl`) and isn't read: on
 wrong hides a finding. Not followed: data that crosses files, and in Python a value given by position to a method
 of the same class. Upstream rules that were mostly wrong on mature projects run with low
 confidence; `backend/internal/rulepack/precision_*.go` has the evidence. Expect to
-triage: on 16 mature open-source projects that the rules weren't tuned on, 5 of the 49 High findings in
+triage: on 16 mature open-source projects that the rules weren't tuned on, 5 of the 51 High findings in
 application code were right.
 
 Detection is also measured on real CVEs. The numbers to go by are those of CVEs that nobody has used to improve
