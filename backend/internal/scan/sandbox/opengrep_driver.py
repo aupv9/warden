@@ -80,20 +80,9 @@ def with_options(cmd, values):
 
 def dense(path):
     """Whether most of the file is in very long lines, whatever it is called."""
-    total = long = line = 0
     with open(path, "rb") as f:
-        while chunk := f.read(1 << 16):
-            total += len(chunk)
-            parts = chunk.split(b"\n")
-            for part in parts[:-1]:
-                line += len(part)
-                if line > LONG_LINE:
-                    long += line
-                line = 0
-            line += len(parts[-1])
-    if line > LONG_LINE:
-        long += line
-    return long * 2 > total
+        data = f.read()  # at most BIG
+    return 2 * sum(n for n in map(len, data.split(b"\n")) if n > LONG_LINE) > len(data)
 
 
 def is_code(path):
