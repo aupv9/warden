@@ -135,6 +135,9 @@ func (b *builder) upstream(dir string) error {
 						b.pack.Dropped[why]++
 						continue
 					}
+					if doubtedRules[id] != "" {
+						bad[i] = r.doubt()
+					}
 				}
 				if err := cmp.Or(bad[i], b.add(file, id, upstreamScore(id, r), r)); err != nil {
 					why := unusableRule
@@ -156,7 +159,7 @@ func (b *builder) upstream(dir string) error {
 			renamed = append(renamed, fullID(file, id))
 		}
 	}
-	for _, id := range slices.Concat(renamed, sortedKeys(checkovRules), sortedKeys(noisyRules), secretRules, mislabeledInjections) {
+	for _, id := range slices.Concat(renamed, sortedKeys(checkovRules), sortedKeys(noisyRules), sortedKeys(doubtedRules), secretRules, mislabeledInjections) {
 		if !b.used[id] {
 			b.note("policy entry %s matches no rule: remove it", id)
 		}
