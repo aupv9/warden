@@ -88,7 +88,7 @@ func TestInSandbox(t *testing.T) {
 		if code := docker("wait", name); code != "0" {
 			t.Fatalf("exit %s: %s", code, docker("logs", name))
 		}
-		o, err := Tool{}.Parse(out+"/scenario.json", in)
+		o, err := Tool{}.Parse(t.Context(), out+"/scenario.json", in)
 		if err != nil {
 			t.Fatal(err)
 		}

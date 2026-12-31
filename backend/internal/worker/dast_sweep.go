@@ -16,6 +16,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/dast/launch"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/metrics"
+	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	"github.com/aupv9/warden/backend/internal/scan/zipcheck"
 )
 
@@ -46,8 +47,8 @@ func (w SweepDASTWorker) Work(ctx context.Context, _ *river.Job[SweepDASTArgs]) 
 }
 
 const (
-	dastStale     = "2 minutes" // several heartbeats (dastBeat)
-	dastAbandoned = "1 day"     // queued with no worker taking it
+	dastStale     = launch.HeartbeatStale
+	dastAbandoned = "1 day" // queued with no worker taking it
 	// scheduleGrace: a run this late (no worker was up) is left out. Night
 	// scans must not start when people come to work.
 	scheduleGrace = time.Hour
@@ -75,6 +76,7 @@ func (e *Env) failStaleDAST(ctx context.Context, org uuid.UUID) error {
 	err := e.Tx(ctx, org, func(db DB) error {
 		rows, err := db.Query(ctx, `SELECT id, tools FROM scan WHERE kind = 'dast' AND (
 			status = 'running' AND coalesce(heartbeat_at, started_at, created_at) < now() - $1::interval OR
+			status = 'cancelled' AND heartbeat_at < now() - $1::interval OR
 			status = 'queued' AND created_at < now() - $2::interval)
 			ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED`, dastStale, dastAbandoned, sweepBatch)
 		if err != nil {
@@ -88,7 +90,11 @@ func (e *Env) failStaleDAST(ctx context.Context, org uuid.UUID) error {
 			if err := failDASTScan(ctx, db, org, s.ID, s.Tools, dast.ErrInterrupted, nil, e.DAST.toolImages()); err != nil {
 				return err
 			}
-			e.Log.Warn("dynamic scan failed: its worker is gone", "scan_id", s.ID, "org_id", org)
+			// A cancelled one stays cancelled; it is settled now.
+			if _, err := db.Exec(ctx, `UPDATE scan SET heartbeat_at = NULL WHERE id = $1 AND status = 'cancelled'`, s.ID); err != nil {
+				return err
+			}
+			e.Log.Warn("dynamic scan settled: its worker is gone", "scan_id", s.ID, "org_id", org)
 		}
 		swept = scans
 		return nil
@@ -98,14 +104,16 @@ func (e *Env) failStaleDAST(ctx context.Context, org uuid.UUID) error {
 	}
 	metrics.DASTStale(len(swept))
 	// The dead worker may have run on this host (or in this cluster). Without
-	// its worker's pings the proxy has stopped, so what is left of a scanner
-	// only wastes memory; killing what isn't there does nothing.
+	// its worker's pings the proxy should have stopped, so what is left of a
+	// scanner only wastes memory. That is no reason to leave the one container
+	// with a way out running. Killing what isn't there does nothing.
 	for _, s := range swept {
 		for _, t := range s.Tools {
 			if t != dast.ToolTLS {
 				e.Sandbox.Kill(s.ID.String(), t)
 			}
 		}
+		e.Sandbox.Kill(s.ID.String(), sandbox.EgressTool)
 		if err := zipcheck.RemoveAll(filepath.Join(e.ScratchDir, s.ID.String())); err != nil {
 			e.Log.Warn("scratch directory of a dead dynamic scan not removed", "scan_id", s.ID, "err", err)
 		}

@@ -2,9 +2,11 @@ package zap
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/dast/apispec"
@@ -284,7 +287,7 @@ func TestContext(t *testing.T) {
 
 func parseFile(t testing.TB, name string, in engine.Input) engine.Output {
 	t.Helper()
-	out, err := Tool{}.Parse(filepath.Join("testdata", name), in)
+	out, err := Tool{}.Parse(t.Context(), filepath.Join("testdata", name), in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +406,7 @@ func TestProven(t *testing.T) {
 		{"plan error", func(_, top map[string]any) { top["afPlanErrors"] = []any{"x"} }, nil, []string{"40012", "90022"}},
 		{"another warning", func(_, top map[string]any) { top["afPlanWarns"] = []any{"Job spider error accessing URL"} }, []string{"40012", "90022"}, nil},
 	} {
-		out, err := parse(strings.NewReader(doc(xss(u), c.edit)), in)
+		out, err := parse(t.Context(), strings.NewReader(doc(xss(u), c.edit)), in)
 		if err != nil || len(out.Findings) != 1 {
 			t.Fatal(c.name, err)
 		}
@@ -421,24 +424,104 @@ func TestProven(t *testing.T) {
 	// ZAP kept only a sample of a rule's alerts.
 	a := xss(u)
 	a["systemic"] = true
-	if out, err := parse(strings.NewReader(doc(a, nil)), in); err != nil || out.Rules["40012"] {
+	if out, err := parse(t.Context(), strings.NewReader(doc(a, nil)), in); err != nil || out.Rules["40012"] {
 		t.Error("a sampled rule is proven", err)
 	}
 	// The proxy refused the scanner: everything ran and nothing was seen.
-	if _, err := parse(strings.NewReader(doc(xss(u), func(_, top map[string]any) {
+	if _, err := parse(t.Context(), strings.NewReader(doc(xss(u), func(_, top map[string]any) {
 		top["afPlanWarns"] = []any{"Job spider error accessing URL http://shop.test/ status code returned : 407 expected 200"}
 	})), in); err == nil {
 		t.Error("a refused scan reads as clean")
 	}
 
 	in.Retest = &engine.Retest{RuleID: "40012", Method: "GET", Path: "/other"}
-	out, err := parse(strings.NewReader(doc(xss(u), nil)), in)
+	out, err := parse(t.Context(), strings.NewReader(doc(xss(u), nil)), in)
 	if err != nil || len(out.Findings) != 0 || len(out.Rules) != 1 || !out.Rules["40012"] {
 		t.Errorf("retest: %v %v %v", lines(out), out.Rules, err)
 	}
 	in.Retest.Path = "/search"
-	if out, _ := parse(strings.NewReader(doc(xss(u), nil)), in); len(out.Findings) != 1 {
+	if out, _ := parse(t.Context(), strings.NewReader(doc(xss(u), nil)), in); len(out.Findings) != 1 {
 		t.Error("retest: lost its finding")
+	}
+}
+
+// A scan that didn't get to the end, or to all it found, says so in a field:
+// the worker can't tell from an exit code or a warning.
+func TestParseCutAndIncomplete(t *testing.T) {
+	in := input(t, "http://shop.test", dast.Full)
+	u := "http://shop.test/search?q=1"
+	many := func(n int, edit func(n int, i map[string]any)) map[string]any {
+		a := xss(u)
+		one := a["instances"].([]any)[0].(map[string]any)
+		var is []any
+		for n := range n {
+			i := maps.Clone(one)
+			edit(n, i)
+			is = append(is, i)
+		}
+		a["instances"] = is
+		return a
+	}
+	for _, c := range []struct {
+		name            string
+		alert           map[string]any
+		edit            func(stats, top map[string]any)
+		cut, incomplete bool
+	}{
+		{"whole", xss(u), nil, false, false},
+		{"out of time", xss(u), func(_, top map[string]any) { top["afPlanWarns"] = []any{timeUp + " 5 mins"} }, true, false},
+		{"stopped", xss(u), func(s, _ map[string]any) { s["stats.ascan.stopped"] = 1 }, true, false},
+		{"plan error", xss(u), func(_, top map[string]any) { top["afPlanErrors"] = []any{"x"} }, false, true},
+		{"too many findings", many(report.MaxFindings+1, func(n int, i map[string]any) { i["param"] = fmt.Sprint("p", n) }), nil, false, true},
+		{"too many instances", many(maxHeld+1, func(int, map[string]any) {}), nil, false, true},
+		{"too many kinds", many(maxKinds+1, func(n int, i map[string]any) { i["alertRef"] = fmt.Sprint("40012-", n) }), nil, false, true},
+	} {
+		out, err := parse(t.Context(), strings.NewReader(doc(c.alert, c.edit)), in)
+		if err != nil || out.Cut != c.cut || out.Incomplete != c.incomplete {
+			t.Errorf("%s: cut %v, incomplete %v, %v", c.name, out.Cut, out.Incomplete, err)
+		}
+		if (c.cut || c.incomplete) && out.Rules["40012"] {
+			t.Errorf("%s: 40012 is proven", c.name)
+		}
+	}
+}
+
+// Instances with an alertRef each must not have the group's long texts cleaned
+// for each of them; and what does take long ends with the scan.
+func TestParseIsBounded(t *testing.T) {
+	in := input(t, "http://shop.test", dast.Full)
+	a := xss("http://shop.test/search?q=1")
+	html := strings.Repeat("<a", 20_000) + strings.Repeat(">", 20_000)
+	a["desc"], a["solution"], a["name"] = html, html, html
+	one := a["instances"].([]any)[0].(map[string]any)
+	var is []any
+	for n := range 5000 {
+		i := maps.Clone(one)
+		i["alertRef"] = fmt.Sprint("40012-", n)
+		is = append(is, i)
+	}
+	a["instances"] = is
+	body := doc(a, nil)
+	start := time.Now()
+	if _, err := parse(t.Context(), strings.NewReader(body), in); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("%v for %d bytes", d, len(body))
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if out, err := parse(ctx, strings.NewReader(body), in); !errors.Is(err, context.Canceled) || len(out.Findings) > 0 {
+		t.Error("read on after the scan was stopped", err)
+	}
+	// Also when the whole report is in memory already.
+	ctx, cancel = context.WithCancel(t.Context())
+	defer cancel()
+	p := &parser{ctx: ctx, dec: json.NewDecoder(strings.NewReader("[1,2,3]"))}
+	n := 0
+	if err := p.array(func() error { n++; cancel(); return p.skip() }); !errors.Is(err, context.Canceled) || n != 1 {
+		t.Errorf("%d items, %v", n, err)
 	}
 }
 
@@ -450,7 +533,7 @@ func TestParseHostile(t *testing.T) {
 		t.Helper()
 		a := xss("http://shop.test/search?q=1")
 		edit(a, a["instances"].([]any)[0].(map[string]any))
-		out, err := parse(strings.NewReader(doc(a, nil)), in)
+		out, err := parse(t.Context(), strings.NewReader(doc(a, nil)), in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -517,7 +600,7 @@ func TestParseHostile(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"", "[]", "{}", `{"site":{}}`, `{"site":[]}`, `{"site":[],"statistics":[]}`, `{"site":[{"alerts":[{"instances":[` + `"` + password + `"`, "<html>" + password} {
-		if _, err := parse(strings.NewReader(s), in); err == nil || strings.Contains(err.Error(), password) {
+		if _, err := parse(t.Context(), strings.NewReader(s), in); err == nil || strings.Contains(err.Error(), password) {
 			t.Errorf("%q: %v", s, err)
 		}
 	}
@@ -570,7 +653,7 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(doc(xss("http://shop.test/a?b#c"), nil)))
 	in := input(f, "http://shop.test", dast.Full)
 	f.Fuzz(func(t *testing.T, b []byte) {
-		out, err := parse(bytes.NewReader(b), in)
+		out, err := parse(t.Context(), bytes.NewReader(b), in)
 		if err != nil {
 			if len(out.Findings) != 0 || len(out.Rules) != 0 {
 				t.Error("results next to an error")
@@ -579,6 +662,9 @@ func FuzzParse(f *testing.F) {
 		}
 		check(t, out, "http://shop.test/")
 		for id := range out.Rules {
+			if _, r := rules.split(id); r != nil && r.active && out.Cut {
+				t.Errorf("%q proven by a scan that was cut", id)
+			}
 			if p, _ := rules.split(id); p == "" {
 				t.Errorf("rule %q proven", id)
 			}

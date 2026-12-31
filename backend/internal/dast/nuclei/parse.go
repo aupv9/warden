@@ -3,6 +3,7 @@ package nuclei
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,7 +83,7 @@ const (
 	maxResults = 50_000 // results read; more prove nothing
 )
 
-func (Tool) Parse(p string, in engine.Input) (engine.Output, error) {
+func (Tool) Parse(ctx context.Context, p string, in engine.Input) (engine.Output, error) {
 	f, err := os.Open(p)
 	if err != nil {
 		return engine.Output{}, err
@@ -100,16 +101,16 @@ func (Tool) Parse(p string, in engine.Input) (engine.Output, error) {
 		defer t.Close()
 		trace = t
 	}
-	return parse(f, trace, in)
+	return parse(ctx, f, trace, in)
 }
 
-func parse(r, trace io.Reader, in engine.Input) (engine.Output, error) {
+func parse(ctx context.Context, r, trace io.Reader, in engine.Input) (engine.Output, error) {
 	set := report.NewSet(in.Origin, in.Spec.Templates())
-	lr := &io.LimitedReader{R: r, N: engine.MaxReport + 1}
+	lr := &io.LimitedReader{R: report.Reader(ctx, r), N: engine.MaxReport + 1}
 	lines, good, bad := 0, 0, 0
 	sc := bufio.NewScanner(lr)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
-	for sc.Scan() {
+	for ctx.Err() == nil && sc.Scan() {
 		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
 			continue
 		}
@@ -126,19 +127,28 @@ func parse(r, trace io.Reader, in engine.Input) (engine.Output, error) {
 			add(set, x, in)
 		}
 	}
+	if ctx.Err() != nil {
+		return engine.Output{}, fmt.Errorf("nuclei: reading its report: %w", ctx.Err())
+	}
 	if lr.N <= 0 {
 		return engine.Output{}, fmt.Errorf("nuclei: the report is larger than %d MB", engine.MaxReport>>20)
 	}
 	if bad > 0 && good == 0 {
 		return engine.Output{}, errors.New("nuclei: not a Nuclei report")
 	}
-	out := engine.Output{Findings: set.Findings(), Warnings: set.Warnings(dast.ToolNuclei)}
-	ran, done := readTrace(trace)
+	out := engine.Output{Findings: set.Findings(), Warnings: set.Warnings(dast.ToolNuclei), Incomplete: set.Dropped > 0}
+	ran, done := readTrace(report.Reader(ctx, trace))
+	if ctx.Err() != nil {
+		return engine.Output{}, fmt.Errorf("nuclei: reading its trace: %w", ctx.Err())
+	}
+	out.Cut = !done
+	unread := bad > 0 || sc.Err() != nil || lines > maxResults
+	out.Incomplete = out.Incomplete || unread
 	switch {
 	case !done:
 		out.Warnings = append(out.Warnings, "nuclei: stopped before it was done")
 		ran = nil
-	case bad > 0 || sc.Err() != nil || lines > maxResults:
+	case unread:
 		out.Warnings = append(out.Warnings, "nuclei: part of its report couldn't be read")
 		ran = nil
 	}

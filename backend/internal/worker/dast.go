@@ -53,6 +53,9 @@ const (
 	toolGrace = 2 * time.Minute
 	// sessionStop bounds the proxy's last report.
 	sessionStop = 30 * time.Second
+	// parseTime bounds reading one tool's report, which takes seconds. The
+	// target shaped it, and the worker has other scans to run.
+	parseTime = 5 * time.Minute
 )
 
 // Tests shorten it.
@@ -103,6 +106,8 @@ type dastRow struct {
 	Scenarios           []dastScenarioRow
 	Retest              *engine.Retest
 	RetestTool          string
+	RetestPrint         string // the issue's fingerprint
+	RetestSiteWide      bool
 	OrgRules            scanOrgRules
 }
 
@@ -272,9 +277,9 @@ func (r *dastRun) claim(ctx context.Context) (status string, err error) {
 		}
 		if w.RetestIssue != nil {
 			w.Retest = &engine.Retest{}
-			if err := db.QueryRow(ctx, `SELECT tool, rule_id, http_method, http_path, coalesce(http_param, '') FROM issue
+			if err := db.QueryRow(ctx, `SELECT tool, rule_id, http_method, http_path, coalesce(http_param, ''), fingerprint, http_url_count IS NOT NULL FROM issue
 				WHERE id = $1 AND project_id = $2 AND target = $3 AND http_method IS NOT NULL`, *w.RetestIssue, w.ProjectID, w.Target).
-				Scan(&w.RetestTool, &w.Retest.RuleID, &w.Retest.Method, &w.Retest.Path, &w.Retest.Param); err != nil {
+				Scan(&w.RetestTool, &w.Retest.RuleID, &w.Retest.Method, &w.Retest.Path, &w.Retest.Param, &w.RetestPrint, &w.RetestSiteWide); err != nil {
 				return fmt.Errorf("retested issue: %w", err)
 			}
 		}
@@ -400,7 +405,7 @@ func (r *dastRun) judge(out *dastTraffic, policy dast.EgressPolicy) error {
 		}
 		return failDAST(h, errors.New("the egress proxy stopped the scan"))
 	}
-	if out.cut == "" && r.guard.softCut() {
+	if (out.cut == "" || out.cut == dast.CutTime) && r.guard.softCut() {
 		out.cut = dast.CutWindow
 	}
 	// The proxy only knows its deadline, not whose it was.
@@ -410,13 +415,10 @@ func (r *dastRun) judge(out *dastTraffic, policy dast.EgressPolicy) error {
 	if out.cut != "" {
 		metrics.DASTHalted(out.cut)
 	}
-	ran := false
+	// The retest of a TLS issue runs no tool: the proxy's handshake is the test.
+	ran := len(r.tools()) == 0 && r.wantsTLS() && out.report.TLS != nil
 	for _, run := range out.runs {
-		if run.Tool == dast.ToolTLS {
-			ran = ran || len(out.runs) == 1 && run.Status == sandbox.Succeeded
-		} else {
-			ran = ran || run.Status == sandbox.Succeeded
-		}
+		ran = ran || run.Status == sandbox.Succeeded
 	}
 	if !ran {
 		switch out.cut {
@@ -761,8 +763,9 @@ func (r *dastRun) runTools(sess DASTSession, ref sandbox.EgressRef, p dast.Egres
 		if run.Status == sandbox.Succeeded {
 			out.outputs[name] = output
 		}
-		// A tool that used up its share was stopped, not done.
-		if time.Duration(run.DurationMS)*time.Millisecond >= share {
+		// A tool that used up its share was stopped, not done. ZAP and Nuclei
+		// stop themselves a little earlier, and their exit code hides it.
+		if output.Cut || time.Duration(run.DurationMS)*time.Millisecond >= share {
 			out.cut = dast.CutTime
 		}
 	}
@@ -879,7 +882,7 @@ func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool
 	}
 	var output engine.Output
 	if run.Status == sandbox.Succeeded {
-		if output, err = parseDAST(t, run.Sarif, in); err != nil {
+		if output, err = parseDAST(r.guard.ctx, t, run.Sarif, in); err != nil {
 			r.log.Warn("dynamic scan report rejected", "tool", name, "err", truncate(fmt.Sprintf("%q", err.Error()), 300))
 			run.Status, run.Error = sandbox.Failed, "report rejected"
 			output = engine.Output{}
@@ -893,8 +896,8 @@ func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool
 }
 
 // parseDAST reads a tool's report, which the target shaped: a parser's panic
-// must cost this tool, not the worker.
-func parseDAST(t engine.Tool, path string, in engine.Input) (out engine.Output, err error) {
+// must cost this tool, not the worker, and the kill switch works here too.
+func parseDAST(ctx context.Context, t engine.Tool, path string, in engine.Input) (out engine.Output, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			out, err = engine.Output{}, errors.New("the parser panicked")
@@ -907,7 +910,9 @@ func parseDAST(t engine.Tool, path string, in engine.Input) (out engine.Output, 
 	if !st.Mode().IsRegular() || st.Size() > engine.MaxReport {
 		return out, errors.New("not a regular file, or too large")
 	}
-	return t.Parse(path, in)
+	ctx, cancel := context.WithTimeout(ctx, parseTime)
+	defer cancel()
+	return t.Parse(ctx, path, in)
 }
 
 func (r *dastRun) scratch() string { return filepath.Join(r.e.ScratchDir, r.scan.String()) }
@@ -995,7 +1000,8 @@ func failDASTScan(ctx context.Context, db DB, org, scan uuid.UUID, tools []strin
 	return skipUnfinishedTools(ctx, db, org, scan, tools, images)
 }
 
-// finishCancelled: the scan was marked when somebody cancelled it.
+// finishCancelled: the scan was marked when somebody cancelled it. Without a
+// heartbeat its target is free for the next scan (launch.Create).
 func (r *dastRun) finishCancelled(ctx context.Context, sum *dast.Summary) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
 	defer cancel()
@@ -1007,7 +1013,7 @@ func (r *dastRun) finishCancelled(ctx context.Context, sum *dast.Summary) error 
 		}
 	}
 	if err := r.tx(ctx, func(db DB) error {
-		if _, err := db.Exec(ctx, `UPDATE scan SET finished_at = coalesce(finished_at, now()), dast_summary = $2 WHERE id = $1 AND status = 'cancelled'`, r.scan, raw); err != nil {
+		if _, err := db.Exec(ctx, `UPDATE scan SET finished_at = coalesce(finished_at, now()), dast_summary = $2, heartbeat_at = NULL WHERE id = $1 AND status = 'cancelled'`, r.scan, raw); err != nil {
 			return err
 		}
 		return skipUnfinishedTools(ctx, db, r.org, r.scan, r.row.Tools, r.e.DAST.toolImages())

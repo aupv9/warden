@@ -19,6 +19,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 	"github.com/aupv9/warden/backend/internal/ids"
 	"github.com/aupv9/warden/backend/internal/notify"
+	"github.com/aupv9/warden/backend/internal/scan/importer"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
 )
@@ -46,6 +47,30 @@ func NormalEndpoints(eps []dast.Endpoint) map[dast.EndpointKey]bool {
 			if e.Method == "GET" {
 				out[dast.EndpointKey{Tool: e.Client, Method: "GET", Path: SiteWidePath}] = true
 			}
+		}
+	}
+	return out
+}
+
+// SentParams is Proof.Params: what each tool sent to the endpoints that
+// answered it normally. A name an issue couldn't have as its param, being too
+// long or unprintable, is left out: another one could be cut to the same text.
+func SentParams(eps []dast.Endpoint) map[dast.EndpointKey]map[string]bool {
+	out := map[dast.EndpointKey]map[string]bool{}
+	for _, e := range eps {
+		e, ok := cleanEndpoint(e)
+		if !ok || !e.Normal || !dast.IsTool(e.Client) {
+			continue
+		}
+		k := dast.EndpointKey{Tool: e.Client, Method: e.Method, Path: e.Path}
+		for _, p := range e.Params {
+			if p == "" || importer.CleanLine(p, maxDASTParam) != p {
+				continue
+			}
+			if out[k] == nil {
+				out[k] = map[string]bool{}
+			}
+			out[k][p] = true
 		}
 	}
 	return out
@@ -236,8 +261,20 @@ func ProcessDAST(ctx context.Context, db DB, in DASTInput) (DASTPlan, error) {
 	if !strings.HasPrefix(in.Target, dast.TargetPrefix) {
 		return DASTPlan{}, errors.New("not a dynamic scan's target")
 	}
+	// Target, project, scan: the order in which a new scan and whatever stops one
+	// lock them (launch.Create, a revoked approval). The inventory's foreign key
+	// would take the first of them last, and a deadlock costs the whole scan.
+	var one int
+	err := db.QueryRow(ctx, `SELECT 1 FROM dast_target WHERE id = $1 FOR KEY SHARE`, in.TargetID).Scan(&one)
+	if err != nil {
+		return DASTPlan{}, fmt.Errorf("lock target: %w", err)
+	}
+	var seq int
+	if err := db.QueryRow(ctx, `SELECT issue_seq FROM project WHERE id = $1 FOR UPDATE`, in.ProjectID).Scan(&seq); err != nil {
+		return DASTPlan{}, fmt.Errorf("lock project: %w", err)
+	}
 	var status string
-	err := db.QueryRow(ctx, `SELECT status FROM scan WHERE id = $1 AND project_id = $2 AND kind = 'dast' FOR UPDATE`,
+	err = db.QueryRow(ctx, `SELECT status FROM scan WHERE id = $1 AND project_id = $2 AND kind = 'dast' FOR UPDATE`,
 		in.ScanID, in.ProjectID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DASTPlan{}, fmt.Errorf("scan %s: %w", in.ScanID, ErrScanNotRunning)
@@ -247,10 +284,6 @@ func ProcessDAST(ctx context.Context, db DB, in DASTInput) (DASTPlan, error) {
 	}
 	if status != "running" {
 		return DASTPlan{}, fmt.Errorf("scan %s is %s: %w", in.ScanID, status, ErrScanNotRunning)
-	}
-	var seq int
-	if err := db.QueryRow(ctx, `SELECT issue_seq FROM project WHERE id = $1 FOR UPDATE`, in.ProjectID).Scan(&seq); err != nil {
-		return DASTPlan{}, fmt.Errorf("lock project: %w", err)
 	}
 	var rawSLA []byte
 	var sla SLA

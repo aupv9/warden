@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/aupv9/warden/backend/internal/config"
 	"github.com/aupv9/warden/backend/internal/dast"
@@ -24,6 +26,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 	"github.com/aupv9/warden/backend/internal/notify"
 	"github.com/aupv9/warden/backend/internal/scan/importer"
+	"github.com/aupv9/warden/backend/internal/scan/orchestrator"
 	"github.com/aupv9/warden/backend/internal/scan/results"
 	"github.com/aupv9/warden/backend/internal/scan/sandbox"
 	st "github.com/aupv9/warden/backend/internal/scan/scantest"
@@ -56,7 +59,7 @@ func goodTraffic() *dastTraffic {
 		outputs: map[string]engine.Output{"zap": {Findings: []dast.Finding{zapFinding("40012", "/search", "q")},
 			Rules: map[string]bool{"40012": true, "40018": true}}},
 		report: dast.EgressReport{Requests: 9, Auth: map[string]dast.AuthState{"user": dast.AuthOK}, TLS: &dast.TLSInfo{},
-			Endpoints: []dast.Endpoint{{Client: "zap", Method: "GET", Path: "/items", Normal: true, Last: 200}}}}
+			Endpoints: []dast.Endpoint{{Client: "zap", Method: "GET", Path: "/items", Normal: true, Last: 200, Params: []string{"id"}}}}}
 }
 
 // Everything that weakens a scan takes away its proof.
@@ -77,6 +80,12 @@ func TestDASTProof(t *testing.T) {
 		"another tool's finding": func(_ *dastRun, tr *dastTraffic) {
 			out := tr.outputs["zap"]
 			out.Findings = append(out.Findings, dast.Finding{Tool: "scenario", RuleID: "biz.x", Method: "GET", Path: "/", Severity: severity.Low})
+			tr.outputs["zap"] = out
+		},
+		"parameter not sent": func(_ *dastRun, tr *dastTraffic) { tr.report.Endpoints[0].Params = []string{"page"} },
+		"incomplete report": func(_ *dastRun, tr *dastTraffic) {
+			out := tr.outputs["zap"]
+			out.Incomplete = true
 			tr.outputs["zap"] = out
 		},
 		"tool failed": func(_ *dastRun, tr *dastTraffic) { delete(tr.outputs, "zap") },
@@ -371,26 +380,63 @@ func TestWriteDASTFiles(t *testing.T) {
 
 type panicTool struct{ engine.Tool }
 
-func (panicTool) Parse(string, engine.Input) (engine.Output, error) { panic("boom") }
+func (panicTool) Parse(context.Context, string, engine.Input) (engine.Output, error) { panic("boom") }
+
+// The database's trouble costs a scan a second try, not hours of results.
+func TestDASTRecordRetries(t *testing.T) {
+	old := recordRetries
+	defer func() { recordRetries = old }()
+	recordRetries = []time.Duration{0, 0, 0}
+	deadlock, lost, bad := &pgconn.PgError{Code: "40P01"}, io.ErrUnexpectedEOF, &pgconn.PgError{Code: "23514"}
+	for name, c := range map[string]struct {
+		errs  []error // of each try; the last one repeats
+		same  bool    // the scan has this result already
+		tries int
+		ok    bool
+	}{
+		"deadlock":              {[]error{deadlock, nil}, false, 2, true},
+		"server went away":      {[]error{lost, &pgconn.PgError{Code: "57P01"}, nil}, false, 3, true},
+		"never comes back":      {[]error{lost}, false, 4, false},
+		"the data's fault":      {[]error{bad}, false, 1, false},
+		"cancelled":             {[]error{results.ErrScanNotRunning}, false, 1, false},
+		"answer to commit lost": {[]error{lost, results.ErrScanNotRunning}, true, 2, true},
+		"cancelled meanwhile":   {[]error{deadlock, results.ErrScanNotRunning}, false, 2, false},
+	} {
+		r := unitRun(t)
+		tries := 0
+		db := dbtest.Loose(t, dbtest.Step{Prefix: "SELECT status = $2", Rows: [][]any{{c.same}}})
+		r.e.Tx = func(_ context.Context, _ uuid.UUID, fn func(DB) error) error {
+			if tries > 0 && errors.Is(c.errs[min(tries, len(c.errs))-1], results.ErrScanNotRunning) {
+				return fn(db) // recorded
+			}
+			tries++
+			return c.errs[min(tries, len(c.errs))-1]
+		}
+		err := r.record(t.Context(), &dastTraffic{}, collected{}, dast.Summary{}, orchestrator.Completed, "")
+		if tries != c.tries || (err == nil) != c.ok || err != nil && !errors.Is(err, errDASTStored) {
+			t.Errorf("%s: %d tries, %v", name, tries, err)
+		}
+	}
+}
 
 func TestParseDASTHostileReport(t *testing.T) {
 	dir := t.TempDir()
 	report := filepath.Join(dir, "r.json")
 	_ = os.WriteFile(report, []byte("{}"), 0o600)
-	if _, err := parseDAST(panicTool{}, report, engine.Input{}); err == nil {
+	if _, err := parseDAST(t.Context(), panicTool{}, report, engine.Input{}); err == nil {
 		t.Error("a panic isn't an error")
 	}
 	link := filepath.Join(dir, "link.json")
 	_ = os.Symlink(report, link)
 	for _, p := range []string{link, dir, filepath.Join(dir, "none")} {
-		if _, err := parseDAST(panicTool{}, p, engine.Input{}); err == nil || strings.Contains(err.Error(), "panicked") {
+		if _, err := parseDAST(t.Context(), panicTool{}, p, engine.Input{}); err == nil || strings.Contains(err.Error(), "panicked") {
 			t.Errorf("%s was parsed: %v", p, err)
 		}
 	}
 	big := filepath.Join(dir, "big.json")
 	_ = os.WriteFile(big, nil, 0o600)
 	_ = os.Truncate(big, engine.MaxReport+1)
-	if _, err := parseDAST(panicTool{}, big, engine.Input{}); err == nil || strings.Contains(err.Error(), "panicked") {
+	if _, err := parseDAST(t.Context(), panicTool{}, big, engine.Input{}); err == nil || strings.Contains(err.Error(), "panicked") {
 		t.Error("an oversized report was parsed")
 	}
 }

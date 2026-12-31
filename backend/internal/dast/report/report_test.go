@@ -2,8 +2,10 @@ package report
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/aupv9/warden/backend/internal/dast"
@@ -127,7 +129,34 @@ func TestSetIsBounded(t *testing.T) {
 	}
 }
 
+// tag is what a reader's browser could take for a tag or a comment.
+var tag = regexp.MustCompile(`(?s)<!--.*?-->|</?[a-zA-Z!?][^<>]*>`)
+
+// A target shapes this text: none may take more than one pass.
+func TestPlainIsLinear(t *testing.T) {
+	const n = 8 * MaxText
+	for _, s := range []string{
+		strings.Repeat("<a", n/3) + strings.Repeat(">", n/3), strings.Repeat("<", n/2) + strings.Repeat("a>", n/4),
+		strings.Repeat("<!--<b>", n/7), strings.Repeat("<!--", n/4), strings.Repeat("<a ", n/3), strings.Repeat("<scr<b>ipt>", n/11),
+		strings.Repeat("<!--<a", n/12) + strings.Repeat(">-->", n/8), strings.Repeat("-->", n/3), strings.Repeat("<!-<b>-", n/8) + "-->",
+		strings.Repeat("\n ", n/2), strings.Repeat("</p ", n/4), strings.Repeat("&lt;a", n/5),
+	} {
+		start := time.Now()
+		for range 3 {
+			if p := Plain(s); tag.MatchString(p) {
+				t.Fatalf("a tag is left of %.20q", s)
+			}
+		}
+		// Milliseconds each; one that starts over after each tag takes many seconds.
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("%.20q: %v for 3 texts", s, d)
+		}
+	}
+}
+
 func FuzzPlain(f *testing.F) {
+	f.Add("<a<a<a>>>x<!-<b>- <c> --> d")
+	f.Add("a <!--> b <!--- > <i --> c < d > e")
 	f.Add("<p>a</p>&lt;b&gt;")
 	f.Add("<scr<b>ipt>\x00\u202e")
 	f.Fuzz(func(t *testing.T, s string) {

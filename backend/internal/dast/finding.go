@@ -91,6 +91,9 @@ type Proof struct {
 	Rules map[string]map[string]bool
 	// Normal are the endpoints the egress proxy saw answer normally.
 	Normal map[EndpointKey]bool
+	// Params are the parameters it saw in the requests those answered: a page
+	// fetched without the parameter says nothing about the parameter.
+	Params map[EndpointKey]map[string]bool
 	// Passed are the scenario assertions that held: rule id and assertion.
 	Passed map[[2]string]bool
 }
@@ -101,8 +104,29 @@ func (p Proof) Fixed(tool, rule, method, path, param string) bool {
 		// Each scenario proves itself; another one's lost login doesn't matter.
 		return p.Passed[[2]string{rule, param}]
 	}
-	return p.Complete && p.Rules[tool][rule] && p.Normal[EndpointKey{tool, method, path}]
+	k := EndpointKey{tool, method, path}
+	return p.Complete && p.Rules[tool][rule] && p.Normal[k] && (param == "" || p.sent(k, rule, param))
 }
+
+// sent reports whether the tool sent the parameter to the endpoint. Every
+// param is a request parameter's: the parsers leave out what passive rules put
+// there (a header, a cookie). An active rule may have attacked a header or a
+// part of the path too; nothing shows that, so such an issue stays open.
+func (p Proof) sent(k EndpointKey, rule, param string) bool {
+	if k.Tool == ToolZAP && rule == persistentXSS {
+		// Found on the page that shows the text, usually the form's own, with
+		// the parameter of the request that stored it.
+		for at, params := range p.Params {
+			if at.Tool == k.Tool && at.Path == k.Path && params[param] {
+				return true
+			}
+		}
+		return false
+	}
+	return p.Params[k][param]
+}
+
+const persistentXSS = "40014" // ZAP's
 
 type ScenarioResult string
 
@@ -117,7 +141,9 @@ type Summary struct {
 	Requests  int64            `json:"requests"`
 	Blocked   map[string]int64 `json:"blocked"`
 	Endpoints int              `json:"endpoints"` // answered normally, methods counted apart
-	// MinEndpoints is the target's threshold when the scan ran.
+	// MinEndpoints is the target's threshold when the scan ran. A retest is
+	// about one endpoint: MinEndpoints is 1, and Endpoints is 0 unless the
+	// issue's rule was tested there again, with its parameter.
 	MinEndpoints int               `json:"min_endpoints"`
 	Auth         AuthState         `json:"auth"` // the worst of the actors used
 	Truncated    *string           `json:"truncated"`

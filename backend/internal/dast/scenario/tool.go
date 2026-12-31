@@ -2,6 +2,7 @@ package scenario
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,7 +92,7 @@ func (Tool) Spec(in engine.Input) sandbox.ToolSpec {
 // Parse reads the runner's report. What was asked, where and why comes from
 // the scenarios; the report only says how each step and assertion went, and
 // one that doesn't fit its scenario proves nothing.
-func (Tool) Parse(path string, in engine.Input) (engine.Output, error) {
+func (Tool) Parse(ctx context.Context, path string, in engine.Input) (engine.Output, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return engine.Output{}, errors.New("scenario: can't open the report")
@@ -101,10 +102,10 @@ func (Tool) Parse(path string, in engine.Input) (engine.Output, error) {
 	if err != nil || len(b) > maxReport {
 		return engine.Output{}, errors.New("scenario: the report can't be read or is too large")
 	}
-	return parseReport(b, in)
+	return parseReport(ctx, b, in)
 }
 
-func parseReport(b []byte, in engine.Input) (engine.Output, error) {
+func parseReport(ctx context.Context, b []byte, in engine.Input) (engine.Output, error) {
 	var rep report
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -126,6 +127,9 @@ func parseReport(b []byte, in engine.Input) (engine.Output, error) {
 	out := engine.Output{Rules: map[string]bool{}, Passed: map[[2]string]bool{}, Outcomes: []dast.ScenarioOutcome{}}
 	leftover := 0
 	for _, s := range list {
+		if ctx.Err() != nil {
+			return engine.Output{}, fmt.Errorf("scenario: reading its report: %w", ctx.Err())
+		}
 		d, probs := parse(s.Body)
 		if len(probs) > 0 || d.Key != s.Key {
 			return engine.Output{}, fmt.Errorf("scenario: %q isn't valid", s.Key)

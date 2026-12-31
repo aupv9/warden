@@ -1,6 +1,7 @@
 package zap
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,18 +69,23 @@ const refusedWarning = " status code returned : 407 expected 200"
 // maxHeld bounds the instances kept until their alert's other fields are read.
 const maxHeld = 20_000
 
+// maxKinds bounds the alerts one group can hold (see alert); a rule has far
+// fewer variants.
+const maxKinds = 64
+
 var errReport = errors.New("not a ZAP report")
 
-func (Tool) Parse(path string, in engine.Input) (engine.Output, error) {
+func (Tool) Parse(ctx context.Context, path string, in engine.Input) (engine.Output, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return engine.Output{}, err
 	}
 	defer f.Close()
-	return parse(f, in)
+	return parse(ctx, f, in)
 }
 
 type parser struct {
+	ctx context.Context
 	dec *json.Decoder
 	in  engine.Input
 	set *report.Set
@@ -88,18 +94,22 @@ type parser struct {
 	sampled      map[string]bool // rules ZAP reported only some alerts of
 	errs, warned int
 	cut          bool
+	lost         bool // alerts were left out
 	refused      bool // the proxy didn't take ZAP's token
 	sawSite      bool
 	sawStats     bool
 }
 
-func parse(r io.Reader, in engine.Input) (engine.Output, error) {
-	lr := &io.LimitedReader{R: r, N: engine.MaxReport + 1}
+func parse(ctx context.Context, r io.Reader, in engine.Input) (engine.Output, error) {
+	lr := &io.LimitedReader{R: report.Reader(ctx, r), N: engine.MaxReport + 1}
 	p := &parser{
-		dec: json.NewDecoder(lr), in: in, set: report.NewSet(in.Origin, in.Spec.Templates()),
+		ctx: ctx, dec: json.NewDecoder(lr), in: in, set: report.NewSet(in.Origin, in.Spec.Templates()),
 		stats: map[string]float64{}, sampled: map[string]bool{},
 	}
 	err := p.object(p.top)
+	if ctx.Err() != nil {
+		return engine.Output{}, fmt.Errorf("zap: reading its report: %w", ctx.Err())
+	}
 	if lr.N <= 0 {
 		return engine.Output{}, fmt.Errorf("zap: the report is larger than %d MB", engine.MaxReport>>20)
 	}
@@ -113,8 +123,13 @@ func parse(r io.Reader, in engine.Input) (engine.Output, error) {
 	if p.refused {
 		return engine.Output{}, errors.New("zap: the egress proxy refused it")
 	}
-	out := engine.Output{Findings: p.set.Findings(), Rules: p.proven(), Warnings: p.set.Warnings(dast.ToolZAP)}
-	if p.cut {
+	// A stopped active scan is a cut too: rules, or the job itself, had limits.
+	_, stopped := p.stats["stats.ascan.stopped"]
+	out := engine.Output{
+		Findings: p.set.Findings(), Rules: p.proven(), Warnings: p.set.Warnings(dast.ToolZAP),
+		Cut: p.cut || stopped, Incomplete: p.lost || p.errs > 0 || p.set.Dropped > 0,
+	}
+	if out.Cut {
 		out.Warnings = append(out.Warnings, "zap: ran out of time before it was done")
 	}
 	if p.errs > 0 {
@@ -153,6 +168,10 @@ func (p *parser) open(d json.Delim, item func() error) error {
 		return errReport
 	}
 	for p.dec.More() {
+		// The decoder reads ahead, so its reader alone doesn't end this.
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		if err := item(); err != nil {
 			return err
 		}
@@ -277,37 +296,45 @@ func (p *parser) alert() error {
 			k.confidence = a.confidence
 		}
 		if of[k] == nil {
+			if len(kinds) == maxKinds {
+				over = true
+				continue
+			}
 			kinds = append(kinds, k)
 		}
 		of[k] = append(of[k], i)
 	}
+	p.lost = p.lost || over
+	// The group's texts are cleaned once, not for each kind: they can be long.
+	// Any of its instances may be the one they are about.
+	f := dast.Finding{
+		Tool: dast.ToolZAP, RuleID: string(a.plugin), Title: report.Line(report.Plain(string(a.name)), report.MaxTitle),
+		Description: unquote(report.Plain(string(a.desc)), held), Remediation: report.Plain(string(a.solution)), CWE: report.CWE(string(a.cwe)),
+	}
 	for _, k := range kinds {
 		a.ref, a.confidence = k.ref, k.confidence
-		p.add(a, of[k], over)
+		if err := p.add(f, a, of[k], over); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (p *parser) add(a alert, held []instance, over bool) {
+func (p *parser) add(f dast.Finding, a alert, held []instance, over bool) error {
 	plugin := string(a.plugin)
 	if !ruleNumber.MatchString(plugin) {
 		p.set.Invalid += len(held)
-		return
+		return nil
 	}
-	var conf dast.Confidence
 	switch a.confidence {
 	case "0": // marked as a false positive
-		return
+		return nil
 	case "2":
-		conf = dast.Medium
+		f.Confidence = dast.Medium
 	case "3", "4": // 4: confirmed by a user, or by the rule
-		conf = dast.High
+		f.Confidence = dast.High
 	default:
-		conf = dast.Low
-	}
-	f := dast.Finding{
-		Tool: dast.ToolZAP, RuleID: plugin, Title: report.Line(report.Plain(string(a.name)), report.MaxTitle), Confidence: conf,
-		Description: report.Plain(string(a.desc)), Remediation: report.Plain(string(a.solution)), CWE: report.CWE(string(a.cwe)),
+		f.Confidence = dast.Low
 	}
 	private, named := false, true
 	if r := rules.get(plugin); r != nil {
@@ -331,8 +358,10 @@ func (p *parser) add(a alert, held []instance, over bool) {
 	if over || a.systemic == "true" && !f.SiteWide {
 		p.sampled[plugin] = true
 	}
-	f.Description = unquote(f.Description, held)
 	for _, i := range held {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		if t := p.in.Retest; t != nil && (f.RuleID != t.RuleID || !f.SiteWide && !p.set.SameEndpoint(string(i.URI), t.Path)) {
 			continue
 		}
@@ -348,13 +377,14 @@ func (p *parser) add(a alert, held []instance, over bool) {
 		}
 		p.set.Add(f, h)
 	}
+	return nil
 }
 
 // unquote takes what the target sent out of a description: some rules write
 // their evidence into it. Evidence is the one field that is screened for
 // secrets later.
 func unquote(desc string, held []instance) string {
-	for _, i := range held[:min(len(held), 200)] {
+	for _, i := range held[:min(len(held), 1000)] {
 		for _, q := range []scalar{i.Evidence, i.Attack} {
 			// Shorter ones are operators and quotes, not secrets.
 			if t := report.Text(string(q), report.MaxText); len(t) >= 4 {
