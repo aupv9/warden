@@ -110,9 +110,10 @@ SQL
 }
 curl_tls() { curl -sS --cacert "$WORK/root.crt" --resolve "$DOMAIN:$HTTPS_PORT:127.0.0.1" "$@"; }
 ready() {
-  compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$WORK/root.crt"
   local code=""
   for _ in $(seq 60); do
+    # Caddy makes its CA a moment after it starts: read it until it is there.
+    compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$WORK/root.crt" 2>/dev/null || true
     code="$(curl_tls -o "$WORK/readyz" -w '%{http_code}' "https://$DOMAIN:$HTTPS_PORT/readyz" || true)"
     [ "$code" = 200 ] && return 0
     sleep 2
@@ -133,7 +134,9 @@ if [ -n "$FROM_REF" ]; then
   git -C "$ROOT" rev-parse -q --verify "$FROM_REF^{commit}" >/dev/null ||
     fail "$FROM_REF is not in this clone (git fetch --tags, or a full clone in CI)"
   mkdir "$WORK/old"
-  git -C "$ROOT" archive "$FROM_REF" deploy/compose deploy/postgres scripts/gen-secrets.sh backend | tar -x -C "$WORK/old"
+  # -p: with this script's umask, postgres (another user) couldn't read
+  # init-roles.sh, and would start without the warden_app role.
+  git -C "$ROOT" archive "$FROM_REF" deploy/compose deploy/postgres scripts/gen-secrets.sh backend | tar -xp -C "$WORK/old"
   SRC="$WORK/old"
 fi
 mkdir -p "$WORK/bin"

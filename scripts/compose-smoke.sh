@@ -81,7 +81,11 @@ echo "==> compose up (${profiles[*]})"
 compose up -d --wait --wait-timeout 300
 
 curl_tls() { curl -sS --cacert "$SMOKE_DIR/root.crt" --resolve "$1:$HTTPS_PORT:127.0.0.1" "${@:2}"; }
-compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$SMOKE_DIR/root.crt"
+# Caddy makes its CA a moment after it starts.
+for _ in $(seq 30); do
+  compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$SMOKE_DIR/root.crt" 2>/dev/null && break
+  sleep 1
+done
 
 echo "==> https://$DOMAIN/readyz"
 ok=""

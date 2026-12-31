@@ -129,6 +129,9 @@ docker compose -f docker-compose.prod.yml --profile mirror run --rm mirror      
 docker compose -f docker-compose.prod.yml --profile core --profile s3 --profile scanner up -d
 ```
 
+Clone the repository with umask `022`: the containers read `deploy/` and `scripts/` as other users.
+With `077`, Postgres can't read `init-roles.sh` and starts without the `warden_app` role.
+
 | Profile | Services |
 |---|---|
 | `core` | Postgres, `migrate` (one-shot; the others wait for it), `api` (web UI and API), Caddy (TLS with automatic certificates, HSTS) |
