@@ -1,0 +1,19 @@
+from lxml import etree
+
+BOOKS = etree.parse("books.xml")
+
+
+def parse(document):
+    return etree.fromstring(document)  # flow: xxe
+
+
+def parse_safely(document):
+    return etree.fromstring(document, etree.XMLParser(resolve_entities=False, no_network=True))
+
+
+def titles(author):
+    return BOOKS.xpath("//book[author='%s']/title/text()" % author)  # flow: xpath-injection
+
+
+def titles_by_variable(author):
+    return BOOKS.xpath("//book[author=$author]/title/text()", author=author)

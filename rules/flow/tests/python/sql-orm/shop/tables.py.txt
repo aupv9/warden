@@ -1,0 +1,12 @@
+from sqlalchemy import Column, String
+from sqlalchemy.orm import Session, declarative_base
+
+Base = declarative_base()
+
+
+class User(Base):
+    __tablename__ = "users"
+    name = Column(String, primary_key=True)
+
+
+session = Session()

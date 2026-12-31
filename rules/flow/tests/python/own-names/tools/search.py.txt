@@ -1,0 +1,6 @@
+def open(name):
+    return {"tab": len(name)}
+
+
+def eval(rule):
+    return rule.count("a")

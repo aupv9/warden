@@ -1,0 +1,35 @@
+from ..storage.db import Orders, run
+
+SORT_COLUMNS = {"date": "created_at", "total": "total"}
+
+
+def count_orders(status):
+    return run(f"SELECT count(*) FROM orders WHERE status = '{status}'")
+
+
+def count_by_number(number):
+    return run("SELECT count(*) FROM orders WHERE number = %d" % int(number))
+
+
+class OrderService:
+    def __init__(self, orders: Orders):
+        self.orders = orders
+
+    def find(self, name):
+        return self.orders.by_name(name)
+
+    def find_bound(self, name):
+        return self.orders.by_name_bound(name)
+
+    def sorted(self, column):
+        if column not in SORT_COLUMNS:
+            raise ValueError("unknown column")
+        return self.orders.ordered(column)
+
+    def sorted_by_table(self, column):
+        return self.orders.ordered_by(SORT_COLUMNS.get(column, "id"))
+
+    def sorted_unchecked(self, column):
+        if column in ("", None):
+            column = "id"
+        return self.orders.ordered_freely(column)

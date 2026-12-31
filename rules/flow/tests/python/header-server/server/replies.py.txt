@@ -1,0 +1,7 @@
+def set_language(handler, language):
+    handler.send_header("Content-Language", language)  # flow: header-injection
+
+
+def set_language_clean(handler, language):
+    handler.send_header("Content-Language", language.replace("\r", "").replace("\n", ""))
+    handler.send_header("Cache-Control", "no-store")

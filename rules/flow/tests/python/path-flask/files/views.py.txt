@@ -1,0 +1,40 @@
+from flask import Blueprint, request
+
+from .store import Store, read_named, remove, thumbnail
+
+bp = Blueprint("files", __name__)
+store = Store()
+
+
+@bp.route("/file")
+def file():
+    return store.read(request.args["name"])
+
+
+@bp.route("/file/checked")
+def checked():
+    return store.read_checked(request.args["name"])
+
+
+@bp.route("/file/half")
+def half():
+    return store.read_half_checked(request.args["name"])
+
+
+@bp.route("/named/<path:name>")
+def named(name):
+    return read_named(name)
+
+
+@bp.route("/thumb/<int:number>")
+def thumb(number):
+    return thumbnail(number)
+
+
+@bp.route("/upload", methods=["POST"])
+def upload():
+    upload = request.files["file"]
+    store.save(upload)
+    store.save_clean(upload)
+    remove(request.form["old"])
+    return "ok"

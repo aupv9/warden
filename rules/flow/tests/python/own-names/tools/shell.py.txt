@@ -1,0 +1,5 @@
+import os
+
+
+def execute(value):
+    return os.system(value)  # flow: command-injection

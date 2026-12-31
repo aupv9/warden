@@ -1,0 +1,20 @@
+import ast
+import importlib
+
+FORMULAS = {"half": "x / 2", "double": "x * 2"}
+
+
+def evaluate(formula):
+    return eval(formula, {"x": 1})  # flow: code-injection
+
+
+def evaluate_literal(formula):
+    return ast.literal_eval(formula)
+
+
+def evaluate_known(formula):
+    return eval(FORMULAS[formula], {"x": 1})
+
+
+def load_plugin(name):
+    return importlib.import_module("plugins." + name)  # flow: code-injection

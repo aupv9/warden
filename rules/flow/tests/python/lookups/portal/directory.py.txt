@@ -1,0 +1,22 @@
+import ldap
+from ldap.filter import escape_filter_chars
+from pymongo import MongoClient
+
+connection = ldap.initialize("ldap://directory.example.com")
+db = MongoClient().portal
+
+
+def find_person(name):
+    return connection.search_s("dc=example", ldap.SCOPE_SUBTREE, f"(cn={name})")  # flow: ldap-injection
+
+
+def find_person_escaped(name):
+    return connection.search_s("dc=example", ldap.SCOPE_SUBTREE, f"(cn={escape_filter_chars(name)})")
+
+
+def login(user, password):
+    return db.users.find_one({"user": user, "password": password})  # flow: nosql-injection
+
+
+def login_as_text(user, code):
+    return db.users.find_one({"user": str(user), "code": code})

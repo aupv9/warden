@@ -1,0 +1,27 @@
+from django.http import HttpResponseRedirect
+from django.shortcuts import redirect
+from django.utils.html import escape
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.safestring import mark_safe
+
+
+def back(target):
+    return HttpResponseRedirect(target)  # flow: open-redirect
+
+
+def back_checked(target):
+    if not url_has_allowed_host_and_scheme(target, allowed_hosts=None):
+        target = "/"
+    return HttpResponseRedirect(target)
+
+
+def back_here(path):
+    return redirect("/pages/" + path)
+
+
+def heading(text):
+    return mark_safe("<h1>" + text + "</h1>")  # flow: reflected-xss
+
+
+def heading_escaped(text):
+    return mark_safe("<h1>" + escape(text) + "</h1>")

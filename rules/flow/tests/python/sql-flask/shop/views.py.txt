@@ -1,0 +1,31 @@
+from flask import Blueprint, jsonify, request
+
+from .services import OrderService, count_orders
+from .services.orders import count_by_number
+from .storage.db import Orders
+
+bp = Blueprint("orders", __name__)
+service = OrderService(Orders())
+
+
+@bp.route("/count")
+def count():
+    return jsonify(count_orders(request.args.get("status", "open")))
+
+
+@bp.route("/count/<number>")
+def count_number(number):
+    return jsonify(count_by_number(number))
+
+
+@bp.route("/orders")
+def orders():
+    name = request.args["name"]
+    column = request.args.get("sort", "date")
+    return jsonify(service.find(name), service.find_bound(name), service.sorted(column))
+
+
+@bp.route("/orders/sorted")
+def sorted_orders():
+    column = request.args.get("sort", "date")
+    return jsonify(service.sorted_by_table(column), service.sorted_unchecked(column))

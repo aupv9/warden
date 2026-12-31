@@ -1,0 +1,29 @@
+import os
+import shlex
+import subprocess
+
+
+def ping(host):
+    return subprocess.run(f"ping -c 1 {host}", shell=True, capture_output=True)  # flow: command-injection
+
+
+def ping_quoted(host):
+    return subprocess.run(f"ping -c 1 {shlex.quote(host)}", shell=True, capture_output=True)
+
+
+def ping_checked(host):
+    return subprocess.check_output("ping -c 1 " + host, shell=True)
+
+
+def show(job, lines):
+    return os.system(f"journalctl -u job-{job} -n {lines}")
+
+
+def clone(url):
+    return subprocess.run(["git", "clone", url], check=True)  # flow: argument-injection
+
+
+def clone_after_dashes(url):
+    if url.startswith("-"):
+        raise ValueError("not a URL")
+    return subprocess.run(["git", "clone", url], check=True)

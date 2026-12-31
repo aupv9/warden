@@ -1,0 +1,47 @@
+import os
+from pathlib import Path
+
+from werkzeug.utils import secure_filename
+
+ROOT = "/srv/files"
+
+
+class Store:
+    def read(self, name):
+        with open(os.path.join(ROOT, name)) as f:  # flow: path-traversal
+            return f.read()
+
+    def read_checked(self, name):
+        full = os.path.realpath(os.path.join(ROOT, name))
+        if not full.startswith(ROOT + os.sep):
+            raise PermissionError(name)
+        with open(full) as f:
+            return f.read()
+
+    def read_half_checked(self, name):
+        full = os.path.join(ROOT, name)
+        if not full.startswith(ROOT + os.sep):
+            raise PermissionError(name)
+        with open(full) as f:  # flow: path-traversal
+            return f.read()
+
+    def save(self, upload):
+        upload.save(os.path.join(ROOT, upload.filename))  # flow: path-traversal
+
+    def save_clean(self, upload):
+        upload.save(os.path.join(ROOT, secure_filename(upload.filename)))
+
+
+def read_named(name):
+    path = (Path(ROOT) / name).resolve()
+    if not path.is_relative_to(ROOT):
+        raise PermissionError(name)
+    return path.read_text()
+
+
+def remove(name):
+    os.remove(ROOT + "/" + os.path.basename(name))
+
+
+def thumbnail(number):
+    return (Path(ROOT) / f"{number}.png").read_bytes()

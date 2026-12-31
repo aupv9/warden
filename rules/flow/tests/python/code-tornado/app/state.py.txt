@@ -1,0 +1,21 @@
+import base64
+import json
+import pickle
+
+import yaml
+
+
+def restore(state):
+    return pickle.loads(base64.b64decode(state))  # flow: unsafe-deserialization
+
+
+def restore_json(state):
+    return json.loads(base64.b64decode(state))
+
+
+def restore_yaml(document):
+    return yaml.load(document, Loader=yaml.Loader)  # flow: unsafe-deserialization
+
+
+def restore_yaml_safe(document):
+    return yaml.load(document, Loader=yaml.SafeLoader), yaml.safe_load(document)

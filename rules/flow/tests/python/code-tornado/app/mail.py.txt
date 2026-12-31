@@ -1,0 +1,11 @@
+from jinja2 import Environment
+
+environment = Environment()
+
+
+def greeting(text):
+    return environment.from_string("Hello " + text).render()  # flow: template-injection
+
+
+def greeting_constant(name):
+    return environment.from_string("Hello {{ name }}").render(name=name)
