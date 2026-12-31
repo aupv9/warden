@@ -78,7 +78,7 @@ func TestScope(t *testing.T) {
 func TestOverrideName(t *testing.T) {
 	for _, n := range []string{
 		"_method", "_METHOD", ".method", " _method", "[_method]", "%5fmethod", "%u005fmethod", "_method%00x", "+_method", `_me\thod`, `"_method"`,
-		"X-HTTP-Method-Override", "x_http_method_override", "X-HTTP-Method", "X-Method-Override", "X-MethodOverride", "X-HttpMethod-Override", "X-Original-Method", "X-Forwarded-Method",
+		"G-Http-Method-Override", "http_method_override", "X-HTTP-Method-Override", "x_http_method_override", "X-HTTP-Method", "X-Method-Override", "X-MethodOverride", "X-HttpMethod-Override", "X-Original-Method", "X-Forwarded-Method",
 		"X-Original-URL", "X-Rewrite-Url", "x.original.uri", "X_Rewrite_Uri", "X-Override-URL", "X-Forwarded-Uri", "X-Forwarded-Path", "X-Proxy-Url", "X-HTTP-DestinationURL",
 	} {
 		if !OverrideName(n) {

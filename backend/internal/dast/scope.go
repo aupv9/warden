@@ -307,10 +307,11 @@ func (s Scope) Template(p string) bool {
 
 // overriding are the names, as OverrideName spells them, by which frameworks
 // and proxies take another method or URL than the request line's: _method, and
-// X- headers such as X-HTTP-Method-Override, X-Original-URL or X-Forwarded-Uri.
+// X- headers such as X-HTTP-Method-Override, X-Original-URL or X-Forwarded-Uri;
+// a "method override" is one under any name.
 var overriding = func() *regexp.Regexp {
 	const what = `(?:method|url|uri|path|destination_?url)`
-	return regexp.MustCompile(`^(?:_method|x_(?:.*_)?(?:(?:http_?)?` + what + `_?overrid.*|(?:http|original|rewrite|override|forwarded|proxy)_?` + what + `))$`)
+	return regexp.MustCompile(`^(?:_method|.*method_?overrid.*|x_(?:.*_)?(?:(?:http_?)?` + what + `_?overrid.*|(?:http|original|rewrite|override|forwarded|proxy)_?` + what + `))$`)
 }()
 
 // OverrideName reports whether a header or parameter with this name, encoded
