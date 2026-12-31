@@ -27,6 +27,16 @@ class Tls {
     builder.hostnameVerifier((host, session) -> host.equals("db.internal.example"));
     // ruleid: tls-hostname-verification-disabled
     HttpClients.custom().setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);
+    if (settings.isInsecureTls()) {
+      // ok: tls-hostname-verification-disabled
+      HttpClients.custom().setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);
+      // ok: tls-trust-all-certificates
+      SslContextBuilder.forClient().trustManager(InsecureTrustManagerFactory.INSTANCE);
+    }
+    if (settings.isStaging()) {
+      // ruleid: tls-trust-all-certificates
+      SslContextBuilder.forClient().trustManager(InsecureTrustManagerFactory.INSTANCE);
+    }
   }
 }
 

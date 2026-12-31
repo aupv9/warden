@@ -1,0 +1,68 @@
+<?php
+
+class PaymentController extends Controller
+{
+    public function show(Request $request, string $id): RedirectResponse
+    {
+        $payment = $request->user()->account->payments()->where('number', $id)->firstOrFail();
+
+        // ok: open-redirect
+        return redirect()->away($payment->invoice_url);
+    }
+
+    public function back(Request $request)
+    {
+        $target = $request->input('return_to') ?? '/';
+        $wanted = parse_url($target);
+        $own = parse_url(url('/'));
+        $sameSite = ($wanted['host'] ?? '') === $own['host'] && ($wanted['scheme'] ?? '') === $own['scheme'];
+        if (!$sameSite) {
+            return redirect('/');
+        }
+
+        // ok: open-redirect
+        return redirect($target);
+    }
+
+    public function leave(Request $request)
+    {
+        // ok: open-redirect
+        return $this->urlRedirector->redirect($request->query('url'));
+    }
+
+    public function away(Request $request, string $url)
+    {
+        if ($request->user()->isBlocked()) {
+            abort(403);
+        }
+
+        // ruleid: open-redirect
+        return $this->redirect($url);
+    }
+}
+
+class ReturnController extends Controller
+{
+    public function back(Request $request)
+    {
+        $target = $request->input('return_to');
+        if ($target && $this->belongsToTheClient($request, $target)) {
+            // ok: open-redirect
+            return redirect()->away($target);
+        }
+        if (!UrlRules::isAllowedDomain($target)) {
+            return null;
+        }
+        // ok: open-redirect
+        return redirect($target);
+    }
+
+    public function forward(Request $request)
+    {
+        $target = $request->input('return_to');
+        if ($this->isPremium($target)) {
+            // ruleid: open-redirect
+            return redirect($target);
+        }
+    }
+}

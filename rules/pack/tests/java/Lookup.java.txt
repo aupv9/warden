@@ -1,0 +1,41 @@
+package example;
+
+class LookupController {
+  private static final Map<String, String> ORDERS = Map.of("name", "u.name", "age", "u.age");
+  private static final String[] TABLES = {"users", "guests"};
+
+  @GetMapping("/users")
+  List<User> list(@RequestParam String sort, @RequestParam Map<String, String> params) {
+    // ok: sql-injection
+    jdbcTemplate.query("SELECT * FROM users u ORDER BY " + ORDERS.get(sort), mapper);
+    String order = ORDERS.getOrDefault(sort, "u.name");
+    // ok: sql-injection
+    jdbcTemplate.query("SELECT * FROM users u ORDER BY " + order, mapper);
+    // ruleid: sql-injection
+    return jdbcTemplate.query("SELECT * FROM users u ORDER BY " + params.get("sort"), mapper);
+  }
+
+  private JdbcTemplate jdbcTemplate;
+
+  @GetMapping("/go")
+  String go(@RequestParam String next, @RequestParam String other) {
+    if (next == null || !isAllowedRedirect(next)) {
+      return "error";
+    }
+    if (other.isEmpty()) {
+      // ruleid: open-redirect
+      return "redirect:" + other;
+    }
+    // ok: open-redirect
+    return "redirect:" + next;
+  }
+
+  @GetMapping("/fetch")
+  String fetch(@RequestParam String url, @RequestParam String other) throws IOException {
+    urlPolicy.validateHost(url);
+    // ruleid: ssrf
+    new URL(other).openStream();
+    // ok: ssrf
+    return new String(new URL(url).openStream().readAllBytes());
+  }
+}

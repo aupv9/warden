@@ -22,7 +22,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -91,7 +91,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -305,7 +305,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -357,7 +357,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -504,7 +504,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Code_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -567,7 +567,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -745,7 +745,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/11.1-Testing_for_Local_File_Inclusion"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -797,7 +797,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -924,7 +924,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/Path_Traversal"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -976,7 +976,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -1224,7 +1224,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -1276,7 +1276,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -1378,6 +1378,60 @@ rules:
               - pattern-inside: |
                   if (<... parse_url(...) ...>) { ... }
           - focus-metavariable: $X
+      # isAllowedHost(url), validateRedirect(url): the program's own check, by its name
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK(..., $X, ...)
+              - pattern: $M->$CHECK(..., $X, ...)
+              - pattern: $M::$CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN;
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) $THEN;
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) $THEN;
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) { ... } else { ... }
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1422,7 +1476,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -1474,7 +1528,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -1594,9 +1648,70 @@ rules:
                   $H = $ANY;
                   ...
                   if (<... $H ...>) { ... }
+              # The test may have a name: $same = $host === ...; if (!$same) ...
+              - pattern-inside: |
+                  $H = $ANY;
+                  ...
+                  $TEST = <... $H ...>;
+                  ...
+                  if (<... $TEST ...>) { ... }
               - pattern-inside: |
                   if (<... parse_url(...) ...>) { ... }
           - focus-metavariable: $X
+      # isAllowedHost(url), validateRedirect(url): the program's own check, by its name
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK(..., $X, ...)
+              - pattern: $M->$CHECK(..., $X, ...)
+              - pattern: $M::$CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN;
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) $THEN;
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $M->$CHECK(..., $X, ...) ...>) { ... } else { ... }
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) { ... }
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) { ... }
+                  ...
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) $THEN;
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) $THEN;
+                  ...
+              - pattern-inside: |
+                  if (<... $M::$CHECK(..., $X, ...) ...>) { ... } else { ... }
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+          - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern: header($URL, ...)
@@ -1614,6 +1729,9 @@ rules:
               - pattern: new RedirectResponse($URL, ...)
               - pattern: $THIS->redirect($URL, ...)
               - pattern: wp_redirect($URL, ...)
+          # An application's own class, which may well check the address
+          - pattern-not: $O->redirector->redirect(...)
+          - pattern-not: $O->urlRedirector->redirect(...)
           - focus-metavariable: $URL
 
   - id: reflected-xss
@@ -1634,7 +1752,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -1686,7 +1804,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -1838,7 +1956,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -1890,7 +2008,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -1937,7 +2055,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-project-web-security-testing-guide/v42/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -2000,7 +2118,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -2167,7 +2285,7 @@ rules:
       license: MIT
       references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -2219,7 +2337,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)
@@ -2308,7 +2426,7 @@ rules:
       license: MIT
       references: ["https://owasp.org/www-community/attacks/XPATH_Injection"]
     mode: taint
-    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
+    options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true, taint_assume_safe_indexes: true}
     pattern-sources:
       - patterns:
           - pattern: $GLOBAL
@@ -2371,7 +2489,7 @@ rules:
               - pattern: $O::$M(...)
           - metavariable-regex:
               metavariable: $O
-              regex: (?i)^(?!\$(this->)?(request|req|input)\b|request\(|Request$|Input$|\$this$|self$|static$)
+              regex: (?i)^(?!\$(this->)?(request|req|input)\b(?!->(user|session)\(\)->)|request\(|Request$|Input$|\$this$|self$|static$)
           - metavariable-regex:
               metavariable: $M
               regex: ^(?!(query|exec|prepare|multi_query|real_query|createQuery|createNativeQuery|executeQuery|executeStatement|fetchAllAssociative|fetchAssociative|fetchOne|get_results|get_var|get_row|get_col|\w+Raw|raw|select|selectOne|insert|update|delete|statement|unprepared|affectingStatement|scalar|request|get|post|put|patch|head|xpath|evaluate|createTemplate|render|compileString|fetch|display|move|moveTo|storeAs|redirect|to|away|run|fromShellCommandline|append|copy|deleteDirectory|files|allFiles|download|file)$)

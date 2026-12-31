@@ -1,0 +1,37 @@
+namespace Example.Web;
+
+public class LookupController : ControllerBase
+{
+    private static readonly Dictionary<string, string> Orders = new() { ["name"] = "u.Name", ["age"] = "u.Age" };
+
+    [HttpGet]
+    public IActionResult List(string sort)
+    {
+        var cmd = _conn.CreateCommand();
+        // ok: sql-injection
+        cmd.CommandText = "SELECT * FROM Users u ORDER BY " + Orders[sort];
+        // ruleid: sql-injection
+        cmd.CommandText = "SELECT * FROM Users u ORDER BY " + Request.Query["sort"][0];
+        return Ok();
+    }
+
+    [HttpGet("go")]
+    public IActionResult Go(string next, string other)
+    {
+        if (next == null || !_policy.IsTrustedUrl(next)) return BadRequest();
+        if (other.Length == 0) return Ok();
+        // ruleid: open-redirect
+        if (other.Length == 1) return Redirect(other);
+        // ok: open-redirect
+        return Redirect(next);
+    }
+
+    [HttpGet("callback")]
+    public IActionResult Callback(string code, string home)
+    {
+        // ruleid: open-redirect
+        if (code == null) return Redirect(Links.BuildReturnUrl(home, code));
+        // ok: open-redirect
+        return Redirect(Links.BuildReturnUrl(_globalSettings, "oauth", code));
+    }
+}
