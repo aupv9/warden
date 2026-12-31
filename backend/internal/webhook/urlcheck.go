@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Policy is the operator's say over where webhooks may go.
@@ -33,7 +34,16 @@ func ValidAllowHost(h string) bool {
 	if _, err := netip.ParseAddr(h); err == nil {
 		return !strings.Contains(h, "%")
 	}
+	if !ascii(h) {
+		return false
+	}
 	return len(h) <= 253 && hostName.MatchString(strings.ToLower(h))
+}
+
+// ascii: strings.ToLower maps some other letters to ASCII ones (İ to i, the
+// Kelvin sign to k), so a name that isn't ASCII could pass for one that is.
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // Messages for the url field (the web UI shows them as they are).
@@ -92,6 +102,9 @@ func (p Policy) Parse(kind, raw string) (Target, error) {
 		if err == nil && u.Scheme != "" && u.Scheme != "https" && u.Scheme != "http" {
 			return Target{}, refuse(MsgHTTPS)
 		}
+		return Target{}, refuse(MsgInvalid)
+	}
+	if !ascii(u.Host) { // percent-encoded in raw
 		return Target{}, refuse(MsgInvalid)
 	}
 	if u.User != nil || strings.Contains(u.Host, "@") {

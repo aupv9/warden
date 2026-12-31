@@ -117,6 +117,8 @@ func FuzzParseURL(f *testing.F) {
 		f.Add(s, true, "receiver.local")
 	}
 	f.Add("http://Receiver.Local./x", false, "receiver.local")
+	f.Add("http://%C4%B0.local/x", false, "i.local")
+	f.Add("https://hoo%E2%84%AAs.slack.com/services/T0/B0/xyz", true, "")
 	f.Fuzz(func(t *testing.T, raw string, slack bool, allow string) {
 		kind := KindGeneric
 		if slack {
@@ -145,6 +147,9 @@ func FuzzParseURL(f *testing.F) {
 		_, rest, _ := strings.Cut(raw, "://")
 		authority, _, _ := strings.Cut(rest, "/")
 		authority, _, _ = strings.Cut(authority, "?")
+		if strings.ContainsFunc(u.Host, func(r rune) bool { return r > 0x7e }) {
+			t.Fatalf("accepted %q, whose host %q isn't ASCII", raw, u.Host)
+		}
 		if tg.Host != host || u.User != nil || u.Fragment != "" || strings.ContainsAny(raw, "# \t\r\n") || strings.Contains(authority, `\`) {
 			t.Fatalf("accepted %q (host %q)", raw, tg.Host)
 		}
@@ -175,7 +180,7 @@ func FuzzParseURL(f *testing.F) {
 
 // FuzzValidAllowHost: an accepted entry is a bare host or IP literal.
 func FuzzValidAllowHost(f *testing.F) {
-	for _, s := range []string{"127.0.0.1", "Receiver.Local", "::1", "fe80::1%eth0", "*.example.com", "http://x", "x:80", "a/b", "a..b", "_x_.y."} {
+	for _, s := range []string{"127.0.0.1", "Receiver.Local", "::1", "fe80::1%eth0", "*.example.com", "http://x", "x:80", "a/b", "a..b", "_x_.y.", "\u0130.example", "hoo\u212as.example"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, h string) {
@@ -188,7 +193,8 @@ func FuzzValidAllowHost(f *testing.F) {
 			}
 			return
 		}
-		if h == "" || len(h) > 253 || strings.ContainsAny(h, ":/@*?#[]% \\") || strings.Contains(h, "..") {
+		if h == "" || len(h) > 253 || strings.ContainsAny(h, ":/@*?#[]% \\") || strings.Contains(h, "..") ||
+			strings.ContainsFunc(h, func(r rune) bool { return r > 0x7e }) {
 			t.Fatalf("accepted %q", h)
 		}
 	})

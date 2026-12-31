@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/publicsuffix"
 
@@ -390,6 +391,11 @@ func paramValue(s string) (string, string, bool) {
 // at a collector) gets nothing. IP literals and single-label names must match
 // exactly.
 func sameSite(realmHost, registryHost string) bool {
+	// Lower-casing maps some other letters to ASCII ones (İ to i): such a name
+	// is another domain, written to look like the registry's.
+	if strings.ContainsFunc(realmHost, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return false
+	}
 	a, b := strings.ToLower(strings.TrimSuffix(realmHost, ".")), strings.ToLower(strings.TrimSuffix(registryHost, "."))
 	if a == b {
 		return true
