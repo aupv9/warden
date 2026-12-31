@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/domain/registry"
 	"github.com/aupv9/warden/backend/internal/ids"
@@ -333,7 +334,15 @@ func (s *Service) CreatePullScan(ctx context.Context, a *Actor, projectID uuid.U
 }
 
 // scanAccess loads a scan the caller can see and returns their project role.
+// An API token sees dynamic scans with dast:run and any other with scan:write,
+// whichever of the two let it call the route.
 func scanAccess(ctx context.Context, r Repo, a *Actor, scanID uuid.UUID, forUpdate bool) (Scan, rbac.Role, error) {
+	return scanAccessScoped(ctx, r, a, scanID, forUpdate, ScopeScanWrite)
+}
+
+// scanAccessScoped is scanAccess for a route that takes other scopes for the
+// scans that aren't dynamic.
+func scanAccessScoped(ctx context.Context, r Repo, a *Actor, scanID uuid.UUID, forUpdate bool, scopes ...string) (Scan, rbac.Role, error) {
 	sc, err := r.Scan(ctx, scanID, forUpdate)
 	if err != nil {
 		return Scan{}, "", notFound(err)
@@ -341,6 +350,12 @@ func scanAccess(ctx context.Context, r Repo, a *Actor, scanID uuid.UUID, forUpda
 	role, err := projectAccess(ctx, r, a, sc.ProjectID)
 	if err != nil {
 		return Scan{}, "", err
+	}
+	if sc.Kind == dast.Kind {
+		scopes = []string{ScopeDASTRun}
+	}
+	if a.Token != nil && !slices.ContainsFunc(scopes, a.Token.Has) {
+		return Scan{}, "", errTokenScope()
 	}
 	return sc, role, nil
 }

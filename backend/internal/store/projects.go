@@ -141,7 +141,7 @@ func (r *Repo) ScansSince(ctx context.Context, userID uuid.UUID, since time.Time
 		n      int
 		oldest *time.Time
 	)
-	err := r.tx.QueryRow(ctx, `SELECT count(*), min(created_at) FROM scan WHERE created_by = $1 AND created_at > $2`,
+	err := r.tx.QueryRow(ctx, `SELECT count(*), min(created_at) FROM scan WHERE created_by = $1 AND created_at > $2 AND kind <> 'dast'`,
 		userID, since).Scan(&n, &oldest)
 	if oldest == nil {
 		return n, time.Time{}, mapErr(err)

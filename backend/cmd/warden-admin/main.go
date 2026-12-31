@@ -7,6 +7,8 @@
 //	warden-admin user relink --email them@example.com --next-sign-in [--within 24h]
 //	warden-admin audit verify --org <org id>
 //	warden-admin secrets rotate
+//	warden-admin dast pause --all | --org <org id>
+//	warden-admin dast resume --all | --org <org id>
 //
 // org set-role and org add-member are the break-glass paths when nobody who can
 // manage members can sign in (for example, an admin lost their second factor,
@@ -17,10 +19,15 @@
 // subject the operator knows (the refused sign-in logs it), or the next sign-in
 // with the same verified email within a window (default 24h, at most 7 days).
 //
-// secrets rotate re-encrypts every webhook URL and signing secret, and every
-// registry password, under the active secrets.key, so a key moved to
-// secrets.old_keys can then be removed.
+// secrets rotate re-encrypts every webhook URL and signing secret, every
+// registry password and every dynamic scan credential, under the active
+// secrets.key, so a key moved to secrets.old_keys can then be removed.
 // Run it with the new key active and the old one in old_keys.
+//
+// dast pause is the operator's kill switch for dynamic scans, the same one an
+// org has: queued ones are cancelled, running ones stop within seconds, none
+// starts until dast resume or until someone in the org resumes them. To keep
+// them off, set dast.enabled to false.
 //
 // It connects with the runtime DSN (WARDEN_DATABASE__DSN, role warden_app), not
 // the schema owner's: organization, org_member and app_user have no RLS and the
@@ -53,7 +60,9 @@ const usage = `usage:
   warden-admin user relink --email EMAIL --sub NEW_SUBJECT
   warden-admin user relink --email EMAIL --next-sign-in [--within 24h]
   warden-admin audit verify --org ORG_ID
-  warden-admin secrets rotate`
+  warden-admin secrets rotate
+  warden-admin dast pause --all | --org ORG_ID
+  warden-admin dast resume --all | --org ORG_ID`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -246,7 +255,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "re-encrypted %d registry credentials under key %q (audited)\n", rn, keys.ActiveID())
+		dn, dastUnreadable, err := store.ReencryptDASTCredentials(ctx, d, keys)
+		if err != nil {
+			fmt.Fprintf(stderr, "re-encrypt dynamic scan credentials: %v (%d done)\n", err, dn)
+			return 1
+		}
+		fmt.Fprintf(stdout, "re-encrypted %d dynamic scan credentials under key %q (audited)\n", dn, keys.ActiveID())
 		status := 0
+		if len(dastUnreadable) > 0 {
+			fmt.Fprintf(stderr, "%d dynamic scan credentials are sealed under a key that isn't configured; they stay unreadable until given a new secret: %v\n",
+				len(dastUnreadable), dastUnreadable)
+			status = 1
+		}
 		if len(unreadable) > 0 {
 			fmt.Fprintf(stderr, "%d webhooks are sealed under a key that isn't configured; they stay unreadable until edited or recreated: %v\n",
 				len(unreadable), unreadable)
@@ -258,9 +278,50 @@ func run(args []string, stdout, stderr io.Writer) int {
 			status = 1
 		}
 		return status
+	case "dast pause", "dast resume":
+		return dastPause(ctx, args[1] == "pause", args[2:], stdout, stderr)
 	}
 	fmt.Fprintln(stderr, usage)
 	return 2
+}
+
+func dastPause(ctx context.Context, pause bool, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("dast", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	all := fs.Bool("all", false, "every organization")
+	org := fs.String("org", "", "organization id")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	id := uuid.Nil // every org
+	if *org != "" {
+		var err error
+		if id, err = uuid.Parse(*org); err != nil || id == uuid.Nil {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+	}
+	if *all == (*org != "") || fs.NArg() > 0 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	d, closeDB, err := open(ctx)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer closeDB()
+	changed, cancelled, err := store.SetDASTPaused(ctx, d, id, pause)
+	if pause {
+		fmt.Fprintf(stdout, "paused dynamic scans of %d organizations and cancelled %d queued ones; running ones stop within seconds (audited)\n", changed, cancelled)
+	} else {
+		fmt.Fprintf(stdout, "resumed dynamic scans of %d organizations (audited)\n", changed)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "not every organization was changed: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func validRole(r string) bool {

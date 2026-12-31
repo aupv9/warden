@@ -27,6 +27,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/app"
 	"github.com/aupv9/warden/backend/internal/auth"
 	"github.com/aupv9/warden/backend/internal/config"
+	"github.com/aupv9/warden/backend/internal/dast/verify"
 	"github.com/aupv9/warden/backend/internal/db"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
 	"github.com/aupv9/warden/backend/internal/registry"
@@ -154,7 +155,13 @@ func webOptions(c *config.Config, objects *storage.Client, endpoints func() auth
 // ServiceConfig maps the configuration to the service's settings.
 func ServiceConfig(c *config.Config) service.Config {
 	keys, _ := c.Keyring() // validated by config.Load
+	dynamic := service.DASTConfig{Enabled: c.DAST.Enabled, Caps: c.DASTCaps(), RateLimitPerHour: c.DAST.RateLimitPerHour, Keys: keys}
+	// Also validated by config.Load; without its deny list nothing is dialled.
+	if addresses, err := c.DASTAddresses(); err == nil {
+		dynamic.Verifier = &verify.Checker{Address: addresses, Resolvers: c.DAST.Resolvers}
+	}
 	return service.Config{
+		DAST: dynamic,
 		Webhooks: service.WebhookConfig{Keys: keys,
 			Checker: &webhook.Checker{Policy: webhook.Policy{AllowHosts: c.Webhook.AllowHosts}}},
 		// Checker is the guarded client pulls go through (registry.allow_hosts).
