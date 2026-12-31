@@ -42,6 +42,8 @@ Compose and Helm mirror images must be rebuilt from this release.
   Off by default.
 - Issues have `also_rules` and `duplicate_of`, scans have `stats.merged`, and the history has the event
   `merged`.
+- `warden-bench` measures real vulnerabilities (`-mode cve`: CWE-Bench-Java and PySASTBench) and the
+  precision of High findings in mature projects (`-mode realworld`). Both run nightly.
 - CI and `selfscan` fail when an Opengrep rule doesn't load. `scripts/sync-mirror.sh rules` syncs only
   the Opengrep rules and the Gitleaks config.
 
