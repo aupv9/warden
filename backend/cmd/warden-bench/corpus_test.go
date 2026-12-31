@@ -242,12 +242,16 @@ func TestCountRuleFiles(t *testing.T) {
 }
 
 func TestUpdateReadme(t *testing.T) {
+	const (
+		resultsBegin = "<!-- results:begin (written by warden-bench -update) -->"
+		resultsEnd   = "<!-- results:end -->"
+	)
 	p := filepath.Join(t.TempDir(), "README.md")
 	write(t, filepath.Dir(p), map[string]string{"README.md": "a\n" + resultsBegin + "\nold\n" + resultsEnd + "\nb\n"})
 	r := report{Date: "2026-01-02", Opengrep: "1", Command: []string{"opengrep"}}
 	r.addGroups(score(sampleCases(), nil))
 	for range 2 {
-		if err := updateReadme(p, r.markdown()); err != nil {
+		if err := updateReadme(p, "results", r.markdown()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -258,7 +262,7 @@ func TestUpdateReadme(t *testing.T) {
 		t.Errorf("%s", s)
 	}
 	write(t, filepath.Dir(p), map[string]string{"README.md": "no section"})
-	if updateReadme(p, "x") == nil {
+	if updateReadme(p, "results", "x") == nil {
 		t.Error("a README without the section must be an error")
 	}
 }

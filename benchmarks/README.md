@@ -20,6 +20,16 @@ It needs `git`, `jq`, `curl` and Docker. `reports/bench/` gets `results.md`, `re
 also lists every missed case and false alarm) and the SARIF files; `-rescore` scores those again
 without a scan. Exit status: 0 passed, 1 a threshold was missed, 2 the run failed.
 
+Two more modes measure the same rules and command on real code ([below](#real-cves)). They run
+nightly, not on pull requests:
+
+```sh
+scripts/bench.sh cve                                        # both CVE data sets, about 10 minutes
+scripts/bench.sh cve -corpus cve-java -cve CVE-2018-17297   # some CVEs; no thresholds
+scripts/bench.sh cve -corpus cve-java -whole-projects       # also every file of each project: hours
+scripts/bench.sh realworld                                  # the projects with labelled findings
+```
+
 After a rule change that moves the results, run `-update` and commit the diff of `thresholds.json`:
 it shows reviewers what the change costs and gains.
 
@@ -142,6 +152,91 @@ Opengrep reported no timeouts or errors.
 | owasp-python | xss | 0 | 31 | 16 | 42 | 0% | 28% | 0% | -28% |
 | owasp-python | xxe | 8 | 0 | 20 | 0 | 100% | 100% | 29% | 0% |
 <!-- results:end -->
+
+## Real CVEs
+
+`scripts/bench.sh cve` scans code that had a published vulnerability and asks whether a finding of the
+right class is at the function that the fix changed. The data sets are other people's:
+
+| Set | Data set | CVEs | Used by | Licence |
+|---|---|--:|---|---|
+| `cve-java` | [CWE-Bench-Java](https://github.com/iris-sast/cwe-bench-java) | 120 | [IRIS](https://arxiv.org/html/2405.17238v3) | MIT |
+| `cve-python` | [PySASTBench](https://github.com/Victor725/PySASTBench) | 108 | [PyFlow](https://arxiv.org/html/2608.07026) | none in the repository; its archive on Zenodo is CC BY 4.0 |
+
+Nothing of them is in this repository. `scripts/bench.sh` fetches them at the commits in
+[`cve.json`](cve.json), and the tool then takes the labelled files of each project out of git, at the
+vulnerable and the fixed commit. All of it is untrusted: there is no checkout, links and submodules
+stay behind, sizes and paths are checked, and nothing is built or run.
+
+What counts:
+
+- Java, as in the IRIS paper: a finding of the class whose line, or any step of whose data flow, is in
+  a labelled method. Test files don't count.
+- Python, as in PySASTBench's own script: a finding of the class whose line is in the labelled
+  function. A label without a function is the whole file.
+- The fixed version counts the other way: the same finding there is a false positive.
+- "Right function, any CWE" is the lenient number. The CWEs that a class accepts are the ones of the
+  cases above (`score.go`).
+
+What differs from the papers, so read a comparison as a rough one:
+
+- Only the labelled files are scanned; the papers scan whole projects. Opengrep's analysis ends at the file, so the rest of the project
+  adds no finding in them; `-whole-projects` checks that and gives the number of alerts.
+- IRIS scores only the vulnerable versions. Its false discovery rate counts every alert outside the
+  labelled methods as false, which is an upper bound.
+- PySASTBench names versions in words or not at all. The commits in
+  [`cve-python-pins.json`](cve-python-pins.json) were chosen here, from each project's tags and history,
+  by looking for the fix in the labelled function. In 8 CVEs there is no fixed version in the pins (the
+  paper has 10), and in 7 the fix is outside the labelled function, so a finding stays there and counts
+  as a false positive.
+- 6 Python labels name no function as written (a method without its class). They are matched by the last
+  part of the name, which the script of the data set doesn't do.
+- A CVE is left out, and counted as left out, when nothing is labelled or nothing can be fetched.
+
+Published numbers for the same CVEs, copied from the papers' tables:
+
+| Java, 120 CVEs (IRIS, Table 1) | Found | Average false discovery rate |
+|---|--:|--:|
+| CodeQL 2.15.3 | 27 (22.5%) | 90.0% |
+| IRIS with GPT-4 | 55 (45.8%) | 84.8% |
+
+| Python, 108 CVEs (PyFlow, Table 4) | Precision | Recall | F1 |
+|---|--:|--:|--:|
+| Bandit | 60.0% | 27.8% | 38.0% |
+| CodeQL 2.20.0 | 72.3% | 31.8% | 44.2% |
+| Semgrep 1.101.0 | 65.7% | 40.7% | 50.3% |
+| PyFlow | 71.2% | 48.1% | 57.5% |
+
+Most Python CVEs are found by rules that report every `eval`, `pickle.load` or shell call, which are at
+most Medium. The column "High or above" is what a gate on High would have stopped.
+
+[`cve-misses.json`](cve-misses.json) says why each missed CVE is missed. One person read the labelled
+functions and the fix, and followed a flow into other files only as far as needed to choose the
+reason, so take single entries with care.
+
+<!-- cve-results:begin (written by warden-bench -update) -->
+<!-- cve-results:end -->
+
+## Findings in mature projects
+
+`scripts/bench.sh realworld` scans whole open-source projects, at the commits named in
+`realworld/labels-<group>.json`. Each label is a finding that somebody read:
+
+```json
+{"repo": "owner/name", "commit": "<40 hex digits>", "rule": "…", "path": "…", "line": 95,
+ "severity": "high", "verdict": "right", "why": "one sentence"}
+```
+
+`right` means a careful reviewer would want it fixed there; `wrong` means the code is safe because of a
+check, a constant or its context; `unsure` counts for nothing. The report gives the precision of the High
+and Critical findings, how many of them nobody has read, and how many there are per 10,000 lines of code.
+The thresholds are per labels file: "recall" is the share of the right findings that are still High or
+above, and "FPR" the share of the wrong ones. A finding is a rule at a line, so new code at another
+commit needs new labels.
+
+<!-- realworld-results:begin (written by warden-bench -update) -->
+Not measured yet.
+<!-- realworld-results:end -->
 
 ## Baselines, 2026-12-30
 

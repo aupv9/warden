@@ -30,6 +30,12 @@ import (
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
 )
 
+const (
+	modeCases     = "cases"
+	modeCVE       = "cve"
+	modeRealworld = "realworld"
+)
+
 func main() {
 	ok, err := run()
 	if err != nil {
@@ -43,23 +49,30 @@ func main() {
 
 func run() (bool, error) {
 	var root, mirror, image, runtime, local, extra, only, reportDir, rulesLabel string
-	var update, rescore bool
+	var mode, cves string
+	var update, rescore, whole bool
 	var parallel int
+	flag.StringVar(&mode, "mode", modeCases, "what to measure: cases (benchmark code), cve (real vulnerabilities) or realworld (read findings in mature projects)")
 	flag.StringVar(&root, "root", "", "repository root (default: git toplevel of the working directory)")
 	flag.StringVar(&mirror, "mirror", "", "offline mirror whose opengrep/rules are measured (default ROOT/.cache/mirror)")
 	flag.StringVar(&image, "image", "", "local Opengrep scanner image (default: build scanners/opengrep/Dockerfile)")
 	flag.StringVar(&runtime, "runtime", "runc", "container runtime; runsc gives the same findings, slower")
 	flag.StringVar(&local, "local", "", "run this opengrep binary instead of the image, without a sandbox")
 	flag.StringVar(&extra, "extra-args", "", "more opengrep arguments, space-separated, to measure a flag Warden doesn't pass yet")
-	flag.StringVar(&only, "corpus", "", "comma-separated corpora to run (default: all)")
+	flag.StringVar(&only, "corpus", "", "comma-separated corpora to run, or with -mode realworld owner/name projects (default: all)")
 	flag.StringVar(&reportDir, "report", "", "where results.json, results.md and the SARIF files go (default ROOT/reports/bench)")
 	flag.StringVar(&rulesLabel, "rules-label", "", "how the report names the rules (default: the mirror manifest's version)")
 	flag.BoolVar(&update, "update", false, "accept the results: rewrite benchmarks/thresholds.json and the README's table")
 	flag.BoolVar(&rescore, "rescore", false, "don't scan: score the SARIF an earlier run left in the report directory")
+	flag.StringVar(&cves, "cve", "", "-mode cve: comma-separated CVE ids to measure (default: all, the only run that is compared with the thresholds)")
+	flag.BoolVar(&whole, "whole-projects", false, "-mode cve: also scan each vulnerable project whole, for the number of alerts (hours)")
 	flag.IntVar(&parallel, "parallel", 1, "corpora scanned at a time; each uses two CPUs")
 	flag.Parse()
 	if update && rescore {
 		return false, errors.New("-update needs a fresh scan, not -rescore")
+	}
+	if !slices.Contains([]string{modeCases, modeCVE, modeRealworld}, mode) {
+		return false, fmt.Errorf("unknown -mode %q", mode)
 	}
 
 	var err error
@@ -95,41 +108,11 @@ func run() (bool, error) {
 		}
 	}
 
-	externals, err := loadExternals(filepath.Join(root, "benchmarks/corpora.json"))
-	if err != nil {
-		return false, err
-	}
-	names := append(slices.Sorted(maps.Keys(externals)), wardenCorpus)
-	if only != "" {
-		for _, n := range strings.Split(only, ",") {
-			if !slices.Contains(names, n) {
-				return false, fmt.Errorf("unknown corpus %q (have %s)", n, strings.Join(names, ", "))
-			}
-		}
-		names = strings.Split(only, ",")
-	}
 	ruleFiles, err := countRuleFiles(filepath.Join(mirror, "opengrep/rules"))
 	if err != nil {
 		return false, err
 	}
 	rep := &report{Date: today(), Rules: rulesLabel, RuleFiles: ruleFiles, Notices: []notice{}, Corpora: map[string]string{}, Seconds: map[string]float64{}}
-	var corpora []*corpus
-	var cases []testCase
-	for _, n := range names {
-		var c *corpus
-		if n == wardenCorpus {
-			c, err = loadWarden(filepath.Join(root, "benchmarks/corpus"))
-		} else {
-			e := externals[n]
-			rep.Corpora[n] = e.Commit
-			c, err = loadOWASP(n, e, filepath.Join(root, ".cache/bench/corpora", n+"-"+e.Commit))
-		}
-		if err != nil {
-			return false, err
-		}
-		corpora, cases = append(corpora, c), append(cases, c.Cases...)
-	}
-
 	s := &scanner{mirror: mirror, runtime: runtime, reports: reportDir, rescore: rescore}
 	if s.spec, err = productionSpec(strings.Fields(extra)); err != nil {
 		return false, err
@@ -159,6 +142,40 @@ func run() (bool, error) {
 	defer os.RemoveAll(s.work)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if mode != modeCases {
+		return runReal(ctx, s, rep, realOptions{mode: mode, root: root, only: only, cves: cves, reportDir: reportDir, update: update, whole: whole})
+	}
+
+	externals, err := loadExternals(filepath.Join(root, "benchmarks/corpora.json"))
+	if err != nil {
+		return false, err
+	}
+	names := append(slices.Sorted(maps.Keys(externals)), wardenCorpus)
+	if only != "" {
+		for _, n := range strings.Split(only, ",") {
+			if !slices.Contains(names, n) {
+				return false, fmt.Errorf("unknown corpus %q (have %s)", n, strings.Join(names, ", "))
+			}
+		}
+		names = strings.Split(only, ",")
+	}
+	var corpora []*corpus
+	var cases []testCase
+	for _, n := range names {
+		var c *corpus
+		if n == wardenCorpus {
+			c, err = loadWarden(filepath.Join(root, "benchmarks/corpus"))
+		} else {
+			e := externals[n]
+			rep.Corpora[n] = e.Commit
+			c, err = loadOWASP(n, e, filepath.Join(root, ".cache/bench/corpora", n+"-"+e.Commit))
+		}
+		if err != nil {
+			return false, err
+		}
+		corpora, cases = append(corpora, c), append(cases, c.Cases...)
+	}
 
 	results, errs := make([]*scanResult, len(corpora)), make([]error, len(corpora))
 	slots := make(chan struct{}, max(1, parallel))
@@ -213,7 +230,7 @@ func run() (bool, error) {
 			return false, err
 		}
 		if only == "" {
-			if err := updateReadme(filepath.Join(root, "benchmarks/README.md"), rep.markdown()); err != nil {
+			if err := updateReadme(filepath.Join(root, "benchmarks/README.md"), "results", rep.markdown()); err != nil {
 				return false, err
 			}
 		}

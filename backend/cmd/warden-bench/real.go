@@ -1,0 +1,133 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+type realOptions struct {
+	mode, root, only, cves, reportDir string
+	update, whole                     bool
+}
+
+// runReal is -mode cve and -mode realworld: real code instead of benchmark
+// cases, with the same rules, command, thresholds file and exit status. The
+// report goes to <mode>.json and <mode>.md, next to the cases' results.
+func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool, error) {
+	var names, cves []string
+	if o.cves != "" {
+		cves = strings.Split(o.cves, ",")
+	}
+	if o.only != "" {
+		names = strings.Split(o.only, ",")
+	}
+	var board *scoreboard
+	var scans []*scanResult
+	var detail any
+	var table string
+	switch o.mode {
+	case modeCVE:
+		sets, err := loadCVESets(o.root)
+		if err != nil {
+			return false, err
+		}
+		for _, n := range names {
+			if _, ok := sets[n]; !ok {
+				return false, fmt.Errorf("unknown data set %q (have %s)", n, strings.Join(slices.Sorted(maps.Keys(sets)), ", "))
+			}
+		}
+		if names == nil {
+			names = slices.Sorted(maps.Keys(sets))
+		}
+		var scores []*cveScore
+		if scores, board, scans, err = runCVE(ctx, s, o.root, names, sets, cves, o.whole); err != nil {
+			return false, err
+		}
+		for _, n := range names {
+			rep.Corpora[n] = sets[n].Commit
+		}
+		misses, err := loadMisses(o.root)
+		if err != nil {
+			return false, err
+		}
+		detail, table = scores, markdownCVE(scores)+markdownMisses(scores, misses)
+	default:
+		score, b, sc, err := runRealworld(ctx, s, o.root, names)
+		if err != nil {
+			return false, err
+		}
+		for _, p := range score.Projects {
+			rep.Corpora[p.Repo] = p.Commit
+		}
+		board, scans, detail, table = b, sc, score, markdownRealworld(score, b)
+	}
+	for _, r := range scans {
+		rep.Opengrep, rep.Findings = r.Version, rep.Findings+len(r.Findings)
+		rep.Seconds[r.Corpus] = r.Duration.Round(100_000_000).Seconds()
+		rep.Notices = append(rep.Notices, r.Notices...)
+	}
+	rep.addGroups(board)
+	table = rep.headline() + "\n\n" + rep.noticeSummary() + "\n\n" + table
+
+	limitsPath := filepath.Join(o.root, "benchmarks/thresholds.json")
+	limits, err := loadThresholds(limitsPath)
+	if err != nil {
+		return false, err
+	}
+	// A part of a data set, or some of the labelled projects, has other rates than
+	// the whole: it is neither compared nor accepted.
+	gate := o.mode == modeCVE && cves == nil || o.mode == modeRealworld && o.only == ""
+	// Unlike the cases' -update this accepts a run with timeouts: real code has
+	// files that no rule gets through in time, and they stand in the report.
+	if o.update {
+		if !gate {
+			return false, errors.New("-update needs a whole run, without -cve and without some projects only")
+		}
+		limits.update(board)
+		if err := writeJSON(limitsPath, limits); err != nil {
+			return false, err
+		}
+		if o.only == "" {
+			if err := updateReadme(filepath.Join(o.root, "benchmarks/README.md"), o.mode+"-results", table); err != nil {
+				return false, err
+			}
+		}
+	}
+	if gate {
+		if o.mode == modeRealworld {
+			names = []string{modeRealworld}
+		}
+		rep.Failures = limits.check(board, names)
+	}
+	for i, f := range rep.Failures {
+		if i == 0 {
+			table += "\n"
+		}
+		table += "- REGRESSION: " + f + "\n"
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return false, err
+	}
+	rep.Detail = raw
+	if err := writeJSON(filepath.Join(o.reportDir, o.mode+".json"), rep); err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(filepath.Join(o.reportDir, o.mode+".md"), []byte(table), 0o644); err != nil {
+		return false, err
+	}
+	fmt.Print(table)
+	if len(rep.Failures) > 0 {
+		fmt.Printf("\nFAIL: %d thresholds missed. If the trade is worth it, run with -update and explain it in the pull request.\n", len(rep.Failures))
+		return false, nil
+	}
+	fmt.Println("\nPASS")
+	return true, nil
+}

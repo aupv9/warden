@@ -33,9 +33,11 @@ type scanner struct {
 
 // scanResult is what one corpus's scan gave.
 type scanResult struct {
+	Corpus   string
 	Findings []sarif.Finding
 	Version  string // Opengrep's
 	Notices  []notice
+	Notes    sarif.Notifications // the same, by file
 	Duration time.Duration
 }
 
@@ -91,6 +93,7 @@ func productionSpec(args []string) (sandbox.ToolSpec, error) {
 func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	dir := filepath.Join(s.work, c.Name)
 	src := filepath.Join(dir, "src")
+	defer os.RemoveAll(dir) // -mode cve scans many projects, one after the other
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		return nil, err
 	}
@@ -132,7 +135,7 @@ func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
-	res := &scanResult{Duration: took}
+	res := &scanResult{Corpus: c.Name, Duration: took}
 	if res.Findings, err = sarif.Parse(doc, "opengrep", sarif.Options{SourceRoot: src}); err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
@@ -142,6 +145,7 @@ func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	for i := range res.Notices {
 		res.Notices[i].Corpus = c.Name
 	}
+	res.Notes = sarif.ParseNotifications(doc, func(rel string) bool { return c.Files[rel] != "" })
 	return res, nil
 }
 

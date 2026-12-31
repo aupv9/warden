@@ -1,0 +1,19 @@
+{
+  "cve-java": {
+    "language": "java",
+    "repo": "https://github.com/iris-sast/cwe-bench-java",
+    "commit": "afe0ebd0adc237abb46255f9cd479b1d71819136",
+    "format": "cwe-bench-java",
+    "paper": "https://arxiv.org/html/2405.17238v3",
+    "license": "MIT"
+  },
+  "cve-python": {
+    "language": "python",
+    "repo": "https://github.com/Victor725/PySASTBench",
+    "commit": "3ad04b72c516d0533a5dc9c8042c9808e69e0f40",
+    "format": "pysastbench",
+    "paper": "https://arxiv.org/html/2608.07026",
+    "license": "none in the repository (the archive of its projects on Zenodo is CC BY 4.0); fetched to measure, never redistributed",
+    "pins": "cve-python-pins.json"
+  }
+}
