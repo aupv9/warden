@@ -33,6 +33,14 @@ export const MESSAGES: Record<string, string> = {
   // v0.6: the rule's problems are shown at their lines in the editor (ruleProblems below); this
   // sentence goes above them.
   RULE_INVALID: "Warden can't use this rule. Fix the problems shown at their lines, then try again.",
+  // v0.9: why nothing may be sent to a dynamic target (the same words as a disabled profile's).
+  DAST_DISABLED: "Dynamic scanning is turned off on this server. Ask your operator.",
+  DAST_PAUSED: "Dynamic scans are paused for this org. A security lead or an org admin can resume them.",
+  DAST_NOT_VERIFIED: "Warden couldn't confirm that your org controls this host. Verify the target first.",
+  DAST_NOT_APPROVED: "The target's current version isn't approved for this. Request an approval, or run a passive scan.",
+  DAST_OUTSIDE_WINDOW: "The approval allows this only in its window. Try again when it is open.",
+  DAST_SCAN_RUNNING: "A scan of this target is running already. Wait for it to end, or cancel it.",
+  SCENARIO_INVALID: "Warden can't use this scenario. Fix the problems shown at their lines, then try again.",
   [NETWORK_ERROR]: "Warden didn't answer. Check your connection and try again.",
   // Client-side codes from the upload (lib/upload.ts).
   UPLOAD_FAILED: "The connection dropped. Your file is fine; try again.",
@@ -119,11 +127,11 @@ export function isToastedActionError(err: unknown): boolean {
   return isForbidden(err) || isNotFound(err) || err.code === "RATE_LIMITED" || isServerError(err);
 }
 
-/** v0.6: the problems of a RULE_INVALID error (`metadata.problems`), checked field by field: the
+/** v0.6: the problems of a RULE_INVALID (v0.9: or SCENARIO_INVALID) error (`metadata.problems`), checked field by field: the
  *  server's words are shown as text at their line, and anything malformed is dropped. At most
  *  100, like the editor shows. */
 export function ruleProblems(err: unknown): { line: number | null; column: number | null; message: string }[] {
-  if (!(err instanceof ApiError) || err.code !== "RULE_INVALID") return [];
+  if (!(err instanceof ApiError) || (err.code !== "RULE_INVALID" && err.code !== "SCENARIO_INVALID")) return [];
   return parseRuleProblems(err.body.metadata?.problems);
 }
 

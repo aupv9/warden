@@ -5,6 +5,7 @@ import { BAD_DOWNLOAD_URL, IN_PROGRESS, SBOM_GONE, useCancelScan, useScan, useSc
 import { useScanRules } from "../api/hooks/scanRules";
 import { flattenPages } from "../api/paging";
 import type { Limits, SbomFormat, SbomFormatParam, Scan, UploadKind } from "../api/types";
+import { DastLine, DastScanDetails } from "../components/DastScan";
 import { DotMark, Pill, ScanStatusMark, ToolStatusMark } from "../components/Badges";
 import { Button, ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
@@ -21,6 +22,8 @@ import {
   TOOL_LABELS,
   userName,
 } from "../lib/format";
+import { dastTargetHref } from "../lib/dast";
+import { isDastKey } from "../lib/issueFilters";
 import { commitsText, HISTORY_TARGET } from "../lib/history";
 import { IMPORT_FORMAT_LABELS, importCountsText, importSourceText, isImportTool, scanToolLabel } from "../lib/imports";
 import { isImageTarget } from "../lib/intel";
@@ -183,6 +186,7 @@ function historyStatus(s: Scan, limits: Limits): { pill: React.ReactNode; note?:
   if (s.status === "failed")
     return { pill: <DotMark tone="danger">Failed</DotMark>, note: s.error_code ? scanErrorMessages(s.error_code, limits).short : undefined };
   if (s.status === "queued") return { pill: <ScanStatusMark status="queued">Queued · waiting for a worker</ScanStatusMark> };
+  if (s.status === "partial" && s.dast?.summary?.truncated) return { pill: <ScanStatusMark status="partial">Partial · cut short</ScanStatusMark> };
   if (s.status === "partial") return { pill: <ScanStatusMark status="partial">Partial · a scanner failed</ScanStatusMark> };
   return { pill: <ScanStatusMark status={s.status} /> };
 }
@@ -282,6 +286,7 @@ function HistoryRow({ scan: s, selected, onSelect }: { scan: Scan; selected: boo
         {s.kind === "image" && <ImageLine scan={s} />}
         {s.kind === "history" && <HistoryLine scan={s} />}
         {s.kind === "import" && <ImportLine scan={s} />}
+        {s.dast && <DastLine dast={s.dast} />}
       </td>
       <td data-label="By">
         <span className="nowrap">{userName(s.created_by)}</span>
@@ -331,7 +336,7 @@ function ScanPanel({
   onPullAgain?: (ref: string) => void;
   onClear: () => void;
 }) {
-  const { orgId } = useOrgCtx();
+  const { orgId, org } = useOrgCtx();
   const project = useProjectCtx();
   const limits = useLimits();
   const scan = useScan(orgId, scanId);
@@ -378,10 +383,14 @@ function ScanPanel({
         : s.kind === "import"
           ? // v0.8: the imported tool's issues (all its categories; the tag on each says which tool).
             `?${new URLSearchParams(s.import && isImportTool(s.import.tool) ? { source: "import", external_tool: s.import.tool } : { source: "import" })}`
-          : ""
+          : s.dast && isDastKey(s.dast.target_key)
+            ? `?${new URLSearchParams({ dast_target: s.dast.target_key })}`
+            : ""
   }`;
   const history = s.kind === "history";
   const imported = s.kind === "import";
+
+  const dynamic = s.kind === "dast";
 
   const pullFailed = isPullFailure(s);
   const title = pullFailed
@@ -412,6 +421,8 @@ function ScanPanel({
     <ScanStatusMark status="running">{`Running · ${done} of ${total} done`}</ScanStatusMark>
   ) : s.status === "queued" ? (
     <ScanStatusMark status="queued">Queued · waiting for a worker</ScanStatusMark>
+  ) : s.status === "partial" && s.dast?.summary?.truncated ? (
+    <ScanStatusMark status="partial">Partial · cut short</ScanStatusMark>
   ) : s.status === "partial" && failedTool ? (
     <ScanStatusMark status="partial">
       {`Partial · ${scanToolLabel(s, failedTool.tool)} ${failedTool.status === "timeout" ? "timed out" : "failed"}`}
@@ -433,6 +444,8 @@ function ScanPanel({
               {pulledFromText(s)}
               {s.file_size > 0 && <> · {formatBytes(s.file_size)}</>}
             </>
+          ) : dynamic ? (
+            "Dynamic scan"
           ) : (
             <>
               <span className="mono">{s.file_name}</span> · {formatBytes(s.file_size)}
@@ -459,6 +472,7 @@ function ScanPanel({
           </div>
         )}
         {imported && s.import && <ImportDetails imp={s.import} />}
+        {s.dast && <DastScanDetails scan={s} dast={s.dast} />}
         {s.kind === "image" && (
           <p className="scan-image-line small">
             <ImageLine scan={s} pulledFrom={false} />
@@ -546,10 +560,13 @@ function ScanPanel({
               Close
             </button>
           )}
-          {inProgress && canRun && (
+          {inProgress && (dynamic ? can("run_dast", org.role, project.my_role) : canRun) && (
             <Button onClick={() => cancel.mutate(s.id)} busy={cancel.isPending}>
               Cancel scan
             </Button>
+          )}
+          {s.dast && !inProgress && (
+            <ButtonLink to={dastTargetHref(orgId, project.id, s.dast.target_id)}>Open target</ButtonLink>
           )}
           {(s.status === "completed" || s.status === "partial") && (
             <ButtonLink variant="primary" to={issuesLink}>
@@ -561,7 +578,7 @@ function ScanPanel({
               Pull again
             </Button>
           )}
-          {(rejected || s.status === "cancelled" || s.status === "failed") && onUploadNew && s.kind !== "history" && !imported && !s.pulled && (
+          {(rejected || s.status === "cancelled" || s.status === "failed") && onUploadNew && s.kind !== "history" && !imported && !dynamic && !s.pulled && (
             <Button variant="primary" onClick={() => onUploadNew(s.kind as UploadKind)}>
               {s.kind === "image" ? "Upload a new .tar" : "Upload a new .zip"}
             </Button>

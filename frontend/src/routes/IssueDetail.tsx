@@ -8,9 +8,11 @@ import { useOrg } from "../api/hooks/orgs";
 import { useProject } from "../api/hooks/projects";
 import type { ExceptionType, Issue, IssueEvent, IssueStatus, ProjectRole } from "../api/types";
 import { Avatar } from "../components/Avatar";
+import { DastTag, HttpFindingCards, RetestAction } from "../components/HttpFinding";
 import { ImportTag, OrgRuleTag, SeverityMark, StatusMark } from "../components/Badges";
 import { Button, ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
+import { TargetText } from "../components/Dast";
 import { Dialog } from "../components/Dialog";
 import { focusFirstInvalid, TextArea, TextField } from "../components/Field";
 import { BackIcon, CheckIcon, ChevronIcon, CloseIcon, CommitIcon, LayersIcon, LockIcon, RefreshIcon } from "../components/Icons";
@@ -40,10 +42,12 @@ import { HISTORY_ROTATE, historyWhere, isHistoryIssue, moreCommitsText, shortSha
 import { IMAGE_LAYER_ROTATE, layerTitle, moreLayersText, shortLayerDigest } from "../lib/imageLayers";
 import { importToolLabel, importToolOf, isImportIssue, parseImportTarget } from "../lib/imports";
 import { issueListHref, parseIssueFilters } from "../lib/issueFilters";
+import { dastTargetKey, isDastIssue } from "../lib/dast";
 import { canComment } from "../lib/permissions";
 import { orgRuleLink } from "../lib/scanRules";
 import { showToast } from "../lib/toast";
 import { usePageTitle } from "../lib/usePageTitle";
+import { visibleText } from "../lib/visibleText";
 import { AssignForm, isConflict } from "./AssignForm";
 
 /** Below 1200 px: the issue as its own page, with a back link to the list it came from (the
@@ -102,7 +106,7 @@ export function IssueDetail({
 }) {
   const { orgId } = useOrgCtx();
   const issue = useIssue(orgId, issueId);
-  usePageTitle(issue.data ? `${issue.data.key} ${issue.data.title}` : "Issue");
+  usePageTitle(issue.data ? `${issue.data.key} ${visibleText(issue.data.title)}` : "Issue");
 
   let body;
   if (issue.isError && isNotFound(issue.error)) {
@@ -234,13 +238,14 @@ function IssueView({
             {" · "}first seen {formatDate(issue.first_seen_scan.created_at)}
           </p>
           <Heading id={titleId} className="detail-title" ref={headingRef} tabIndex={-1}>
-            {issue.title}
+            {isDastIssue(issue) ? <TargetText>{issue.title}</TargetText> : issue.title}
           </Heading>
           <div className="detail-sub">
             <SeverityMark severity={issue.severity} />
             <StatusMark status={issue.status} />
             {issue.org_rule && <OrgRuleTag />}
             {isImportIssue(issue) && <ImportTag tool={importToolOf(issue)} />}
+            {isDastIssue(issue) && <DastTag />}
             {issue.due_at && (
               <span className={due.overdue || issue.past_sla ? "danger-text" : "muted"}>
                 SLA: {due.text} <span className="faint-in">(due {formatDate(issue.due_at)})</span>
@@ -249,6 +254,7 @@ function IssueView({
           </div>
         </div>
         <IssueActions issue={issue} disabled={!!conflict} onConflict={onConflict} assignSignal={assignSignal} />
+        <RetestAction issue={issue} />
       </header>
 
       <Stepper issue={issue} />
@@ -261,15 +267,15 @@ function IssueView({
           <OrgRuleCard issue={issue} />
           <ImportCard issue={issue} />
           <ExploitCard issue={issue} />
-          <WhereCard issue={issue} />
+          {isDastIssue(issue) ? <HttpFindingCards issue={issue} /> : <WhereCard issue={issue} />}
           {issue.description && (
             <Card title="What was found" titleId={`${titleId}-desc`}>
-              <p className="prose">{issue.description}</p>
+              <p className="prose">{isDastIssue(issue) ? visibleText(issue.description, { multiline: true, max: 20_000 }) : issue.description}</p>
             </Card>
           )}
           <Card title="How to fix" titleId={`${titleId}-fix`}>
             {issue.remediation ? (
-              <p className="prose">{issue.remediation}</p>
+              <p className="prose">{isDastIssue(issue) ? visibleText(issue.remediation, { multiline: true, max: 20_000 }) : issue.remediation}</p>
             ) : maliciousAdvisory(issue) ? (
               <p className="prose">{MALICIOUS_REMEDIATION}</p>
             ) : isHistoryIssue(issue) ? (
@@ -845,8 +851,8 @@ function DetailsCard({ issue }: { issue: Issue }) {
           issue.target &&
           !importTool && (
             <>
-              <dt>Image</dt>
-              <dd className="mono">{issue.target}</dd>
+              <dt>{isDastIssue(issue) ? "Dynamic target" : "Image"}</dt>
+              <dd className="mono">{isDastIssue(issue) ? dastTargetKey(issue.target) : issue.target}</dd>
             </>
           )
         )}
@@ -1242,7 +1248,7 @@ function ExceptionForm({ issue, onDone }: { issue: Issue; onDone: () => void }) 
     <form className="form-grid" onSubmit={submit} noValidate>
       <p className="dialog-issue">
         <span className="mono faint">{issue.key}</span>
-        <strong>{issue.title}</strong>
+        <strong>{visibleText(issue.title)}</strong>
         <SeverityMark severity={issue.severity} />
       </p>
       <ActionError

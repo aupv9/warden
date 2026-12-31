@@ -26,7 +26,7 @@ export function useLimits(): Limits {
   return withDefaults(useOrgCtx().me.limits);
 }
 
-export const KIND_LABELS: Record<ScanKind, string> = { source: "Source code", image: "Container image", history: "Git history", import: "Imported" };
+export const KIND_LABELS: Record<ScanKind, string> = { source: "Source code", image: "Container image", history: "Git history", import: "Imported", dast: "Dynamic" };
 
 /** v0.7 wave 2: what the New scan card makes: an upload (source .zip, image .tar) or a scan of an
  *  image the worker pulls from its registry by digest. */

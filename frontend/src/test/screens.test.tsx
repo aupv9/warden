@@ -75,8 +75,9 @@ describe("every screen renders with mock data", () => {
     expect(t).toContain("Web storefront");
     expect(t).toContain("No scan yet");
     // WEB: two code issues, (v0.3) Log4Shell from the image scan and (v0.4 wave 2) the AWS key
-    // found in git history. (This used to match "23 Critical", the org total before it.)
-    expect(t).toMatch(/Web storefront WEB Owner 4 Critical/);
+    // found in git history, and (v0.9) the violated scenario. (This used to match "23 Critical",
+    // the org total before it.)
+    expect(t).toMatch(/Web storefront WEB Owner 5 Critical/);
     expect(t).toContain("Exceptions to review");
   });
 
@@ -737,6 +738,9 @@ describe("v0.4 screens: component inventory, malicious packages, SPDX", () => {
     const targets = await call("GET", `/orgs/${db.ORG_ID}/projects/${web().id}/targets`);
     expect(targets.json.data.items).toEqual([
       expect.objectContaining({ target: "", kind: "source" }),
+      // v0.9: the dynamic targets a scan was started against.
+      expect.objectContaining({ target: "(dast) search-staging", kind: "dast" }),
+      expect.objectContaining({ target: "(dast) shop-staging", kind: "dast" }),
       // v0.4 wave 2: the history scans' target.
       expect.objectContaining({ target: "(history)", kind: "history" }),
       // v0.8: one per imported tool and category.
@@ -1231,7 +1235,7 @@ describe("v0.5 wave 2: export, verify, filters", () => {
     // The mock follows the contract: issue-list visibility, archived projects left out, ?kind=.
     const all = await json(await call("GET", `/orgs/${db.ORG_ID}/targets`));
     const items = all.data!.items! as { project_id: string; project_key: string; target: string; kind: string }[];
-    expect(new Set(items.map((t) => t.kind))).toEqual(new Set(["source", "image", "history", "import"]));
+    expect(new Set(items.map((t) => t.kind))).toEqual(new Set(["source", "image", "history", "import", "dast"]));
     expect(items.map((t) => t.project_key)).toEqual([...items.map((t) => t.project_key)].sort());
     const archived = db.projects.filter((p) => p.archived_at).map((p) => p.id);
     expect(items.some((t) => archived.includes(t.project_id))).toBe(false);

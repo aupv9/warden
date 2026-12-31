@@ -21,6 +21,10 @@ import { showToast } from "../../lib/toast";
 export const SCOPE_TEXT: Record<TokenScope, { title: string; desc: string }> = {
   "scan:write": { title: "Run scans", desc: "Upload code, start and cancel scans, read their results and the gate." },
   "issues:read": { title: "Read issues", desc: "List and read this project's issues." },
+  "dast:run": {
+    title: "Run dynamic scans",
+    desc: "List this project's dynamic targets, scan them, read and cancel those scans and their gate. Can't change a target, its scope or its credentials.",
+  },
 };
 
 export const EXPIRY_OPTIONS = [7, 30, 90, 180, 365] as const;
