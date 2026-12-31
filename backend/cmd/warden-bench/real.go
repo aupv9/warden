@@ -17,6 +17,8 @@ type realOptions struct {
 	mode, root, only, cves, reportDir string
 	update, whole                     bool
 	parallel                          int
+	flow                              *flowScanner
+	flowOptions                       flowOptions
 }
 
 // runReal is -mode cve and -mode realworld: real code instead of benchmark
@@ -33,7 +35,8 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 	var board *scoreboard
 	var scans []*scanResult
 	var detail any
-	var table string
+	var table, flowTable string
+	var flowScores []*flowScore
 	switch o.mode {
 	case modeCVE:
 		sets, err := loadCVESets(o.root)
@@ -48,10 +51,12 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 		if names == nil {
 			names = slices.Sorted(maps.Keys(sets))
 		}
-		var scores []*cveScore
-		if scores, board, scans, err = runCVE(ctx, s, o.root, names, sets, cves, o.whole); err != nil {
+		runs, err := runCVE(ctx, s, o.root, names, sets, cves, o.whole)
+		if err != nil {
 			return false, err
 		}
+		scores := runs.scores
+		board, scans = runs.board, runs.scans
 		for _, n := range names {
 			rep.Corpora[n] = cmp.Or(sets[n].Commit, sets[n].File)
 		}
@@ -60,6 +65,14 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 			return false, err
 		}
 		detail, table = scores, markdownCVE(scores)+markdownMisses(scores, misses)
+		if o.flow != nil {
+			if flowScores, err = runFlowCVE(ctx, o.flow, runs.sets, o.flowOptions); err != nil {
+				return false, err
+			}
+			rep.Flow = o.flow.report()
+			rep.Flow.CVE = flowScores
+			flowTable = rep.Flow.headline(rep.Date) + "\n\n" + markdownFlowCVE(flowScores, misses)
+		}
 	default:
 		score, b, sc, err := runRealworld(ctx, s, o.root, names, o.parallel)
 		if err != nil {
@@ -88,11 +101,24 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 	gate := o.mode == modeCVE && cves == nil || o.mode == modeRealworld && o.only == ""
 	// Unlike the cases' -update this accepts a run with timeouts: real code has
 	// files that no rule gets through in time, and they stand in the report.
+	// Joern's part has thresholds when it is there for (nearly) every version.
+	flowBoard, flowNames, part := &scoreboard{}, []string{}, []string{}
+	for _, f := range flowScores {
+		if !f.whole() {
+			part = append(part, f.Name)
+			continue
+		}
+		flowBoard.Groups, flowNames = append(flowBoard.Groups, f.Boards[rowBoth]), append(flowNames, f.Name+flowSuffix)
+	}
 	if o.update {
 		if !gate {
 			return false, errors.New("-update needs a whole run, without -cve and without some projects only")
 		}
+		if len(part) > 0 {
+			return false, fmt.Errorf("-update: Joern hasn't scanned all of %s", strings.Join(part, ", "))
+		}
 		limits.update(board)
+		limits.update(flowBoard)
 		if err := writeJSON(limitsPath, limits); err != nil {
 			return false, err
 		}
@@ -100,13 +126,24 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 			if err := updateReadme(filepath.Join(o.root, "benchmarks/README.md"), o.mode+"-results", table); err != nil {
 				return false, err
 			}
+			if flowTable != "" {
+				if err := updateReadme(filepath.Join(o.root, "benchmarks/README.md"), o.mode+"-joern-results", flowTable); err != nil {
+					return false, err
+				}
+			}
 		}
 	}
 	if gate {
 		if o.mode == modeRealworld {
 			names = []string{modeRealworld}
 		}
-		rep.Failures = limits.check(board, names)
+		rep.Failures = append(limits.check(board, names), limits.check(flowBoard, flowNames)...)
+	}
+	if flowTable != "" {
+		table += "\n" + flowTable
+		if len(part) > 0 {
+			table += "\nNot compared with the thresholds, Joern has only a part of: " + strings.Join(part, ", ") + ".\n"
+		}
 	}
 	for i, f := range rep.Failures {
 		if i == 0 {
@@ -136,4 +173,45 @@ func runReal(ctx context.Context, s *scanner, rep *report, o realOptions) (bool,
 	}
 	fmt.Println("\nPASS")
 	return true, nil
+}
+
+// scanOnly is -tools joern: it makes scans and keeps them, for a later run that
+// scores them with Opengrep's results, and says how they went.
+func scanOnly(ctx context.Context, s *flowScanner, root, only, ids, reportDir string, o flowOptions) error {
+	sets, err := loadCVESets(root)
+	if err != nil {
+		return err
+	}
+	names := slices.Sorted(maps.Keys(sets))
+	if only != "" {
+		names = strings.Split(only, ",")
+	}
+	var runs []*cveRun
+	for _, n := range names {
+		e, ok := sets[n]
+		if !ok {
+			return fmt.Errorf("unknown data set %q", n)
+		}
+		cves, err := e.load(root, n)
+		if err != nil {
+			return err
+		}
+		if ids != "" {
+			cves = slices.DeleteFunc(cves, func(c *cve) bool { return !slices.Contains(strings.Split(ids, ","), c.CVE) })
+		}
+		runs = append(runs, &cveRun{name: n, language: e.Language, cves: cves})
+	}
+	scores, err := runFlowCVE(ctx, s, runs, o)
+	if err != nil {
+		return err
+	}
+	var fs []feasibility
+	for _, x := range scores {
+		fs = append(fs, x.Feasible)
+	}
+	if err := writeJSON(filepath.Join(reportDir, "joern-scans.json"), fs); err != nil {
+		return err
+	}
+	fmt.Print(s.report().headline(today()) + "\n\n" + markdownFeasibility(fs))
+	return nil
 }

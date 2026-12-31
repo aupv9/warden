@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,8 +66,23 @@ type report struct {
 	Notices   []notice           `json:"scanner_notices"`
 	Groups    []groupReport      `json:"groups"`
 	Failures  []string           `json:"regressions"`
+	// Flow is Joern's part (-tools opengrep,joern).
+	Flow *flowReport `json:"joern,omitempty"`
 	// Detail is the per-CVE or per-project part of the other modes.
 	Detail json.RawMessage `json:"detail,omitempty"`
+}
+
+// flowReport is what the report says of Joern.
+type flowReport struct {
+	Version string       `json:"version"`
+	Image   string       `json:"image"`
+	Command []string     `json:"command"`
+	Cases   *flowCases   `json:"cases,omitempty"`
+	CVE     []*flowScore `json:"cve,omitempty"`
+}
+
+func (f *flowReport) headline(date string) string {
+	return fmt.Sprintf("%s, Joern %s, image %.19s, `%s`", date, cmp.Or(f.Version, "without a result"), f.Image, strings.Join(f.Command, " "))
 }
 
 func (r *report) addGroups(b *scoreboard) {
@@ -117,6 +133,10 @@ func (r *report) markdown() string {
 		}
 	}
 	return b.String()
+}
+
+func (r *report) flowMarkdown() string {
+	return r.Flow.headline(r.Date) + "\n\n" + r.Flow.Cases.markdown()
 }
 
 // shownCommand is the command for the report: a program among its arguments

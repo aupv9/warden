@@ -260,14 +260,5 @@ func (c *corpus) stage(src string) error {
 			return err
 		}
 	}
-	// The sandbox user must be able to read it whatever the umask.
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.Chmod(p, 0o755)
-		}
-		return os.Chmod(p, 0o644)
-	})
+	return readable(src)
 }

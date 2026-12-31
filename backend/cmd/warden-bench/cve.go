@@ -446,8 +446,9 @@ func (e cveSet) load(root, name string) ([]*cve, error) {
 
 // at reports whether a finding is at one of the labelled functions. In Java any
 // step of its flow counts (the IRIS paper's "a path passing through"), in
-// Python only the line it is reported on (the PySASTBench script's rule).
-func (c *cve) at(f sarif.Finding, file string, spans map[string]scopes, prefix string) bool {
+// Python only the line it is reported on (the PySASTBench script's rule), unless
+// anyStep asks for the wider rule there too.
+func (c *cve) at(f sarif.Finding, file string, spans map[string]scopes, prefix string, anyStep bool) bool {
 	hit := func(file string, line int) bool {
 		rel, ok := strings.CutPrefix(file, prefix)
 		if !ok {
@@ -471,7 +472,7 @@ func (c *cve) at(f sarif.Finding, file string, spans map[string]scopes, prefix s
 	if hit(file, f.Line()) {
 		return true
 	}
-	if strings.HasSuffix(file, ".java") {
+	if anyStep || strings.HasSuffix(file, ".java") {
 		for _, step := range f.DataFlow {
 			if hit(step.FilePath, step.Line) {
 				return true
@@ -543,7 +544,7 @@ func (c *cve) judge(findings []sarif.Finding, spans map[string]scopes, prefix st
 		if !ok {
 			continue
 		}
-		class, place := anyCWE(f.CWE, accepted[c.Class]), c.at(f, f.FilePath, spans, prefix)
+		class, place := anyCWE(f.CWE, accepted[c.Class]), c.at(f, f.FilePath, spans, prefix, false)
 		switch {
 		case class && place:
 			v.Found, v.Place = true, true
@@ -737,38 +738,35 @@ func readSpans(files map[string]string, want func(rel string) bool) (map[string]
 	return out, nil
 }
 
-// runCVE measures the data sets and returns their scores for the report and
-// the board that the thresholds are checked against.
-func runCVE(ctx context.Context, s *scanner, root string, names []string, sets map[string]cveSet, only []string, whole bool) ([]*cveScore, *scoreboard, []*scanResult, error) {
+// runCVE measures Opengrep on the data sets.
+func runCVE(ctx context.Context, s *scanner, root string, names []string, sets map[string]cveSet, only []string, whole bool) (*cveRuns, error) {
 	cache := filepath.Join(root, ".cache/bench/cve")
-	board := &scoreboard{}
-	var scores []*cveScore
-	var scans []*scanResult
+	out := &cveRuns{board: &scoreboard{}}
 	for _, name := range names {
 		e := sets[name]
 		cves, err := e.load(root, name)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		if len(only) > 0 {
 			cves = slices.DeleteFunc(cves, func(c *cve) bool { return !slices.Contains(only, c.CVE) })
 		}
 		c, err := cveCorpus(ctx, name, cves, cache)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		if len(c.Files) == 0 {
-			return nil, nil, nil, fmt.Errorf("%s: nothing could be fetched", name)
+			return nil, fmt.Errorf("%s: nothing could be fetched", name)
 		}
 		spans, err := readSpans(c.Files, func(string) bool { return true })
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		res, err := s.scan(ctx, c)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
-		scans = append(scans, res)
+		out.scans = append(out.scans, res)
 		g := &groupScore{Name: name, Language: e.Language, Gated: true, Classes: map[string]*tally{}, Missed: []string{}, FalseAlarms: []string{}}
 		sc := &cveScore{Name: name, Source: e.source(), CWEs: map[int]*cweSum{}}
 		for _, v := range cves {
@@ -788,7 +786,7 @@ func runCVE(ctx context.Context, s *scanner, root string, names []string, sets m
 				}
 				if whole {
 					if r.Full, err = v.wholeProject(ctx, s, name, e.Language, filepath.Join(root, ".cache/bench/cve-whole")); err != nil {
-						return nil, nil, nil, err
+						return nil, err
 					}
 					if r.Full.Error == "" && r.Full.Found != r.Vulnerable.Found {
 						fmt.Fprintf(os.Stderr, "    %s: found in the labelled files: %t, in the whole project: %t\n", v.ID, r.Vulnerable.Found, r.Full.Found)
@@ -797,9 +795,18 @@ func runCVE(ctx context.Context, s *scanner, root string, names []string, sets m
 			}
 			sc.add(r, g, v.Class)
 		}
-		board.Groups, scores = append(board.Groups, g), append(scores, sc)
+		out.board.Groups, out.scores = append(out.board.Groups, g), append(out.scores, sc)
+		out.sets = append(out.sets, &cveRun{name: name, language: e.Language, cves: cves, spans: spans, findings: res.Findings})
 	}
-	return scores, board, scans, nil
+	return out, nil
+}
+
+// cveRuns is what Opengrep's part of -mode cve gives.
+type cveRuns struct {
+	scores []*cveScore
+	board  *scoreboard // what the thresholds are checked against
+	scans  []*scanResult
+	sets   []*cveRun // for Joern's part
 }
 
 // wholeProject scans every file of the data set's language in the vulnerable
@@ -845,7 +852,7 @@ func (c *cve) wholeProject(ctx context.Context, s *scanner, set, language, cache
 		}
 		if anyCWE(f.CWE, accepted[c.Class]) {
 			v.Alerts++
-			if c.at(f, f.FilePath, spans, "") {
+			if c.at(f, f.FilePath, spans, "", false) {
 				v.Hits++
 			}
 		}
