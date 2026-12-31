@@ -671,7 +671,14 @@ func (b *builder) schema(n *node, name string, hint *node, depth int) *Schema {
 		return s
 	case "array":
 		s.Items = &Schema{Type: "string"}
-		if depth < b.depth && v.items != nil {
+		if depth >= b.depth {
+			var iv view
+			if b.fold(&iv, v.items, map[*node]bool{}); iv.typ == "object" {
+				s.Items.Type = "object"
+			}
+			return s
+		}
+		if v.items != nil {
 			var h *node
 			if hint != nil && len(hint.list) > 0 {
 				h = hint.list[0]
