@@ -9,6 +9,8 @@
 #                                             benchmarks/realworld/labels-*.json
 #   scripts/bench.sh fresh                    pick benchmarks/cve-fresh.json again from
 #                                             OSV's dumps (OSV=DIR: dumps you have)
+#   scripts/bench.sh [cve] -tools opengrep,joern …   Joern too (README "Joern")
+#   scripts/bench.sh cve -tools joern …       only make Joern's scans, to be scored later
 #   scripts/bench.sh fetch                    only fill .cache/bench/corpora
 #
 # MIRROR=DIR measures the rules of that mirror instead of syncing them into
@@ -68,6 +70,11 @@ if [ "$MODE" = cve-select ]; then
     done
   fi
   exec go -C "$ROOT/backend" run ./cmd/warden-bench -mode "$MODE" -root "$ROOT" -osv "$(cd "$OSV" && pwd)" "$@"
+fi
+
+# Joern's rules are in its image: its scans alone need no mirror.
+if [[ " $* " =~ \ -tools[\ =]joern\  ]]; then
+  exec go -C "$ROOT/backend" run ./cmd/warden-bench -mode "$MODE" -root "$ROOT" "$@"
 fi
 
 if [ -z "${MIRROR:-}" ]; then

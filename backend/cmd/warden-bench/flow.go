@@ -286,13 +286,17 @@ func (s *flowScanner) scanAll(ctx context.Context, jobs []flowJob) ([]*flowResul
 	}
 	fmt.Fprintf(os.Stderr, "==> joern: %d versions, %d to scan now, %d left for later\n", len(first), len(todo), left)
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	type staged struct {
 		i   int
 		dir string
 		err error
 	}
 	ready := make(chan staged)
+	defer func() {
+		cancel()
+		for range ready { // a fetch still at work would leave files behind
+		}
+	}()
 	go func() {
 		defer close(ready)
 		for _, i := range todo {

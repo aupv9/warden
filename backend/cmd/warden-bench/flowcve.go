@@ -82,11 +82,14 @@ func runFlowCVE(ctx context.Context, s *flowScanner, runs []*cveRun, o flowOptio
 	}
 	var sides []side
 	for _, r := range runs {
-		cves := slices.DeleteFunc(slices.Clone(r.cves), func(c *cve) bool { return c.Skip != "" })
+		cves := slices.Clone(r.cves)
 		slices.SortFunc(cves, func(a, b *cve) int { return byHash(a.ID, b.ID) })
 		if o.limit > 0 {
 			cves = cves[:min(o.limit, len(cves))]
 		}
+		// After the limit: which ones are left out is known only once their labelled
+		// files were fetched, and the sample mustn't depend on that.
+		cves = slices.DeleteFunc(cves, func(c *cve) bool { return c.Skip != "" })
 		if flowExt[r.language] == "" {
 			return nil, fmt.Errorf("%s: joern has no rules for %q", r.name, r.language)
 		}
@@ -280,7 +283,9 @@ func markdownFlowCVE(scores []*flowScore, misses map[string]map[string]string) s
 					parts = append(parts, fmt.Sprintf("`%s` %d of %d", m.key, n[0], n[1]))
 				}
 			}
-			b.WriteString(" By why Opengrep misses them: " + strings.Join(parts, ", ") + ".")
+			if len(parts) > 0 {
+				b.WriteString(" By why Opengrep misses them: " + strings.Join(parts, ", ") + ".")
+			}
 		}
 		if noReport > 0 {
 			fmt.Fprintf(&b, " %d vulnerable versions have no report from Joern and count as missed by it.", noReport)
