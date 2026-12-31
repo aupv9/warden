@@ -1,0 +1,88 @@
+import importlib
+import pickle
+import runpy
+
+import joblib
+import numpy as np
+import pandas as pd
+import torch
+import yaml
+from bottle import template
+from django.template import Engine, Template as DjangoTemplate
+from flask import render_template, request
+from jinja2 import BaseLoader, Environment, Template
+from jinja2.sandbox import SandboxedEnvironment
+from mako.template import Template as MakoTemplate
+from sympy import sympify
+from yaml import Loader, SafeLoader
+
+
+def code():
+    expression = request.args["expression"]
+    # ruleid: code-injection
+    exec(compile(expression, "x", "exec"))
+    # ruleid: code-injection
+    runpy.run_path("/srv/" + expression)
+    # ruleid: code-injection
+    pd.eval(expression)
+    df = pd.read_csv("/srv/data.csv")
+    # ruleid: code-injection
+    df.query("a > " + expression)
+    # ruleid: code-injection
+    sympify(expression)
+    # ruleid: code-injection
+    importlib.import_module("plugins." + expression)
+    # ok: code-injection
+    session.query(expression)
+    # ok: code-injection
+    re.compile(expression)
+
+
+def templates():
+    source = request.form["template"]
+    # ruleid: template-injection
+    Template(source).render()
+    # ruleid: template-injection
+    Environment(loader=BaseLoader()).from_string("Hello " + source)
+    env = Environment()
+    # ruleid: template-injection
+    env.from_string(source)
+    # ruleid: template-injection
+    MakoTemplate(source)
+    # ruleid: template-injection
+    DjangoTemplate("Hello " + source)
+    # ruleid: template-injection
+    template(source)
+    sandbox = SandboxedEnvironment()
+    # ok: template-injection
+    sandbox.from_string(source)
+    # ok: template-injection
+    env.from_string("Hello {{ name }}").render(name=source)
+    # ok: template-injection
+    render_template("hello.html", name=source)
+
+
+def objects():
+    upload = request.files["file"]
+    # ruleid: unsafe-deserialization
+    pickle.load(upload)
+    # ruleid: unsafe-deserialization
+    pickle.Unpickler(upload).load()
+    # ruleid: unsafe-deserialization
+    joblib.load(upload)
+    # ruleid: unsafe-deserialization
+    np.load(upload, allow_pickle=True)
+    # ok: unsafe-deserialization
+    np.load(upload)
+    # ruleid: unsafe-deserialization
+    torch.load(upload, map_location="cpu")
+    # ok: unsafe-deserialization
+    torch.load(upload, map_location="cpu", weights_only=True)
+    # ruleid: unsafe-deserialization
+    yaml.load(upload.read(), Loader=Loader)
+    # ruleid: unsafe-deserialization
+    yaml.load_all(upload, yaml.UnsafeLoader)
+    # ok: unsafe-deserialization
+    yaml.load(upload, Loader=SafeLoader)
+    # ok: unsafe-deserialization
+    yaml.load(upload, Loader=yaml.CSafeLoader)

@@ -1,0 +1,107 @@
+import http.client
+import socket
+from urllib.request import Request, urlopen
+
+import aiohttp
+import feedparser
+import httpx
+import pycurl
+import requests
+import urllib3
+from aiohttp import web
+from flask import Response, redirect, request
+from lxml import etree
+
+
+def fetches():
+    url = request.args["url"]
+    # ruleid: ssrf
+    requests.post(url=url, timeout=5)
+    # ruleid: ssrf
+    requests.request("GET", url)
+    # ruleid: ssrf
+    urlopen(Request(url))
+    # ruleid: ssrf
+    http.client.HTTPSConnection(url)
+    # ruleid: ssrf
+    feedparser.parse(url)
+    # ruleid: ssrf
+    socket.create_connection((url, 443))
+    # ruleid: ssrf
+    curl.setopt(pycurl.URL, url)
+    session = requests.Session()
+    # ruleid: ssrf
+    session.get(url)
+    with requests.Session() as other:
+        # ruleid: ssrf
+        other.request("GET", url)
+    pool = urllib3.PoolManager()
+    # ruleid: ssrf
+    pool.request("GET", url)
+    # ruleid: ssrf
+    self.http_client.get(url)
+    # ruleid: ssrf
+    httpx.Client().get(url)
+    # A dictionary of something
+    # ok: ssrf
+    cache.get(url)
+    # ok: ssrf
+    requests.get("https://api.example.com/", params={"url": url})
+
+
+async def fetches_async(request):
+    url = request.query["url"]
+    async with aiohttp.ClientSession() as session:
+        # ruleid: ssrf
+        async with session.get(url) as response:
+            await response.text()
+        # ruleid: ssrf
+        await session.request("GET", url)
+
+
+def redirects():
+    target = request.args["next"]
+    # ruleid: open-redirect
+    redirect(location=target)
+    response = Response(status=302)
+    # ruleid: open-redirect
+    response.headers["Location"] = target
+    # ok: open-redirect
+    response.headers["X-Next"] = target
+    # The browser was there already.
+    # ok: open-redirect
+    redirect(request.referrer)
+
+
+async def redirects_async(request):
+    # ruleid: open-redirect
+    raise web.HTTPFound(location=request.query["next"])
+
+
+def documents():
+    # ruleid: xxe
+    etree.fromstring(request.data)
+    # ruleid: xxe
+    etree.parse(request.files["file"], etree.XMLParser(load_dtd=True))
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    # ok: xxe
+    etree.fromstring(request.data, parser)
+    # ok: xxe
+    defusedxml.ElementTree.fromstring(request.data)
+    name = request.args["name"]
+    # ruleid: xpath-injection
+    etree.XPath("//user[@name='" + name + "']")
+    # ruleid: xpath-injection
+    tree.findall(f".//user[@name='{name}']")
+    # ok: xpath-injection
+    text.find(name)
+
+
+def directory(conn):
+    name = request.args["name"]
+    # ruleid: ldap-injection
+    conn.search("ou=people", search_filter="(uid=%s)" % name)
+    # ruleid: ldap-injection
+    conn.search("uid=" + name + ",ou=people", "(objectClass=*)")
+    # ok: ldap-injection
+    conn.search("ou=people", search_filter="(uid=%s)" % ldap3.utils.conv.escape_filter_chars(name))

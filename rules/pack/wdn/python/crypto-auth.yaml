@@ -187,59 +187,161 @@ rules:
     options: {taint_assume_safe_numbers: true, taint_assume_safe_booleans: true}
     pattern-sources:
       - patterns:
-          - pattern-either:
-              - pattern: flask.request.$PROP
-              - pattern: request.$PROP
-              - pattern: self.request.$PROP
+          - pattern: $OBJ.$ATTR
           - metavariable-regex:
-              metavariable: $PROP
-              regex: ^(args|form|values|json|data|files|cookies|headers|query_string|full_path|url|GET|POST|COOKIES|FILES|META|body|query_params|path_params|match_info|query|query_arguments|body_arguments|rel_url|stream)$
+              metavariable: $OBJ
+              regex: ^(((flask|quart|bottle|cherrypy|self)\.)?request|websocket|web\.ctx|update\.(effective_)?message|st|streamlit|(self\.)?\w*[fF]orm\.(?!(fields|errors|instance|cleaned_data)$)\w+)$
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+      - patterns:
+          - pattern: $OBJ.$ATTR
+          - metavariable-regex:
+              metavariable: $ATTR
+              regex: ^(path_args|path_kwargs|cleaned_data|validated_data)$
+      - patterns:
+          - pattern: $CALLEE(...)
+          - metavariable-regex:
+              metavariable: $CALLEE
+              regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+      - patterns:
+          - pattern-inside: |
+              async for $MESSAGE in $SOCKET: ...
+          - pattern: $MESSAGE
+          - metavariable-regex:
+              metavariable: $SOCKET
+              regex: (?i)^(self\.)?\w*(ws|websocket|socket)$
+      - patterns:
+          - pattern-inside: |
+              class $CLASS(..., $BASE, ...): ...
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(\w+\.)*\w*(MethodView|MethodResource|Resource|View|ViewSet|Mixin|Handler|Endpoint)$
+          - pattern-either:
+              - patterns:
+                  - pattern: $SELF.$ATTR
+                  - metavariable-regex:
+                      metavariable: $ATTR
+                      regex: ^(path|headers|rfile)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            class $CLASS(..., $OTHER, ...): ...
+                        - metavariable-regex:
+                            metavariable: $OTHER
+                            regex: ^(?!.*(HTTP|Stream|Datagram)RequestHandler$)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $KWARGS["$KEY"]
+                      - pattern: $KWARGS.$GET("$KEY", ...)
+                  - metavariable-regex:
+                      metavariable: $KWARGS
+                      regex: ^(self\.)?kwargs$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern-either:
+                            - pattern: $KWARGS["$KEY"]
+                            - pattern: $KWARGS.$GET("$KEY", ...)
+                        - metavariable-regex:
+                            metavariable: $KEY
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+              - patterns:
+                  - pattern-inside: |
+                      def $METHOD(..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(get|post|put|patch|delete)$
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $METHOD(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^(self|request|req|resp|response|format|\W.*)$|^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
+                  - focus-metavariable: $P
       - patterns:
           - pattern-either:
-              - pattern: request.$CALL(...)
-              - pattern: self.request.$CALL(...)
+              - pattern: $ENVIRON["$KEY"]
+              - pattern: $ENVIRON.$GET("$KEY", ...)
           - metavariable-regex:
-              metavariable: $CALL
-              regex: ^(get_json|get_data|json|form|body|post|text|read|get_full_path|build_absolute_uri)$
-      - pattern: self.get_argument(...)
-      - pattern: self.get_query_argument(...)
-      - pattern: self.get_body_argument(...)
+              metavariable: $KEY
+              regex: ^(PATH_INFO|RAW_URI|REQUEST_URI|QUERY_STRING|wsgi\.input|HTTP_(X_\w+|REFERER|USER_AGENT|COOKIE|ACCEPT\w*|AUTHORIZATION|ORIGIN))$
       - patterns:
+          - pattern: $PARSER.$PARSE_ARGS(...)
+          - pattern-inside: |
+              $PARSER = $R.RequestParser(...)
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $FUNC(..., $P, ...): ...
           - pattern-either:
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  def $FUNC(..., $P = $DEFAULT, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P, ...): ...
-              - pattern-inside: |
-                  @$APP.$VERB("$ROUTE", ...)
-                  async def $FUNC(..., $P = $DEFAULT, ...): ...
-          - metavariable-regex:
-              metavariable: $VERB
-              regex: ^(get|post|put|delete|patch|route|api_route)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          @$DECORATOR(...)
+                          def $FUNC(...): ...
+                      - pattern-inside: |
+                          @$DECORATOR
+                          def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $DECORATOR
+                      regex: ^(((?!\w*mock)\w+\.)+(get|post|put|delete|route|api_route|websocket|websocket_route|view|patch)|get|post|put|delete|route|api_route|websocket|websocket_route|view|(\w+\.)*(tool|use_args|use_kwargs|use_arguments|arguments|expose|on_message|message_handler|message)|\w*(socketio|sio)\.(on|event))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE($FUNC, ...)
+                      - pattern-inside: |
+                          def $FUNC(...): ...
+                          ...
+                          $CALLEE(..., $KEYWORD=$FUNC, ...)
+                  - metavariable-regex:
+                      metavariable: $CALLEE
+                      regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(...): ...
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+              - patterns:
+                  - pattern-inside: |
+                      def $FUNC(request, ..., $P, ...): ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(...): ...
+                        - metavariable-regex:
+                            metavariable: $FUNC
+                            regex: ^_
+                  - pattern-not-inside: |
+                      import pytest
+                      ...
+                  - pattern-not-inside:
+                      patterns:
+                        - pattern: |
+                            def $FUNC(..., $P, ...): ...
+                        - metavariable-regex:
+                            metavariable: $P
+                            regex: ^((pk|id|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\w*_(id|pk|uuid)))$
           - metavariable-regex:
               metavariable: $P
-              regex: ^(?!(self|cls|request|req|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)
+              regex: ^(?!(self|cls|request|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent)$|\w*(_service|_repo|_repository|_client|_db|_session|_manager)$)[A-Za-z_]\w*$
           - pattern-not-inside:
               patterns:
-                - pattern-either:
-                    - pattern: |
-                        def $FUNC(..., $P: $T, ...): ...
-                    - pattern: |
-                        def $FUNC(..., $P: $T = $DEFAULT, ...): ...
+                - pattern: |
+                    def $FUNC(..., $P: $T, ...): ...
                 - metavariable-regex:
                     metavariable: $T
-                    regex: ^(int|float|bool|Decimal|date|datetime|UUID\d?|uuid\.UUID|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b
-          - pattern-not-inside: |
-              def $FUNC(..., $P: $T = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P = Depends(...), ...): ...
-          - pattern-not-inside: |
-              def $FUNC(..., $P: Annotated[$X, Depends(...)], ...): ...
+                    regex: ^(((typing\.|t\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\[\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\d?|uuid\.UUID|(Non|Positive|Negative)\w*(Int|Float)|con(int|float)|StrictInt|IPv\w+|Literal\[.*|\w*(Type|Enum|Status|Kind|Level|Mode))\b|(\w+\.)*((Async)?Session|HTTPConnection|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\w*|User|\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))$|Annotated\[.*\b(Depends|Security)\()
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., $P = $DEPENDS(...), ...): ...
+                - metavariable-regex:
+                    metavariable: $DEPENDS
+                    regex: ^(\w+\.)*(Depends|Security)$
           - pattern-not-inside: |
               @$APP.$VERB("=~/<int:/", ...)
               def $FUNC(...): ...

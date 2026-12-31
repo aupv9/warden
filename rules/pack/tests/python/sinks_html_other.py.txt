@@ -1,0 +1,52 @@
+from http.server import BaseHTTPRequestHandler
+
+import tornado.web
+from aiohttp import web
+from django.http import HttpResponse, HttpResponseBadRequest
+from django.utils.html import format_html
+from django.utils.safestring import mark_safe
+
+
+def view(request):
+    name = request.GET["name"]
+    # ruleid: reflected-xss
+    HttpResponseBadRequest(f"No such report: {name}")
+    # ruleid: reflected-xss
+    HttpResponse(request.GET.get("name"))
+    # ok: reflected-xss
+    HttpResponse(f"No such report: {name}", content_type="text/plain")
+    # ruleid: reflected-xss
+    format_html("<b>" + name + "</b>")
+    # ok: reflected-xss
+    format_html("<b>{}</b>", name)
+    # ruleid: reflected-xss
+    mark_safe("<b>%s</b>" % name)
+
+
+def export(request):
+    response = HttpResponse(content_type="text/csv")
+    # ok: reflected-xss
+    response.write(f"name\n{request.GET['name']}\n")
+
+
+async def aio(request):
+    name = request.query["name"]
+    # ruleid: reflected-xss
+    web.Response(text="<b>" + name + "</b>", content_type="text/html")
+    # aiohttp's default is text/plain.
+    # ok: reflected-xss
+    web.Response(text="<b>" + name + "</b>")
+
+
+class Page(tornado.web.RequestHandler):
+    def get(self):
+        # ruleid: reflected-xss
+        self.write("Hello " + self.get_argument("name"))
+        # ok: reflected-xss
+        self.write({"name": self.get_argument("name")})
+
+
+class Files(BaseHTTPRequestHandler):
+    def do_GET(self):
+        # ruleid: reflected-xss
+        self.wfile.write(f"<h1>{self.path}</h1>".encode())

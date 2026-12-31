@@ -1,0 +1,233 @@
+import os
+import pickle
+import socketserver
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
+
+import bottle
+import cgi
+import cherrypy
+import falcon
+import gradio as gr
+import streamlit as st
+import tornado.web
+import web
+from aiohttp import web as aioweb
+from azure import functions as func
+from litestar import get
+
+
+async def aio(request):
+    # ruleid: command-injection
+    os.system("run " + request.match_info["name"])
+    # ruleid: command-injection
+    os.system("run " + request.query["name"])
+    form = await request.post()
+    # ruleid: command-injection
+    os.system("run " + form["name"])
+    reader = await request.multipart()
+    field = await reader.next()
+    # ruleid: path-traversal
+    open("/srv/uploads/" + field.filename, "wb")
+
+
+class Page(tornado.web.RequestHandler):
+    def get(self, name):
+        # ruleid: command-injection
+        os.system("run " + name)
+        # ruleid: command-injection
+        os.system("run " + self.get_arguments("name")[0])
+        # ruleid: command-injection
+        os.system("run " + self.request.arguments["name"][0].decode())
+
+
+class Chat(tornado.websocket.WebSocketHandler):
+    def on_message(self, message):
+        # ruleid: command-injection
+        os.system("run " + message)
+
+
+@bottle.route("/run/<name>")
+def bottle_view(name):
+    # ruleid: command-injection
+    os.system("run " + name)
+    # ruleid: command-injection
+    os.system("run " + bottle.request.forms.get("name"))
+
+
+@get("/run/{name:str}")
+async def litestar_view(name: str) -> None:
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+def pyramid_view(request):
+    # ruleid: command-injection
+    os.system("run " + request.matchdict["name"])
+    # ruleid: command-injection
+    os.system("run " + request.params["name"])
+
+
+class Site:
+    @cherrypy.expose
+    def run(self, name):
+        # ruleid: command-injection
+        os.system("run " + name)
+
+    def internal(self, name):
+        # ok: command-injection
+        os.system("run " + name)
+
+
+class Media:
+    def on_get(self, req, resp, name):
+        # ruleid: command-injection
+        os.system("run " + name)
+        # ruleid: command-injection
+        os.system("run " + req.get_param("name"))
+        # ruleid: command-injection
+        os.system("run " + req.media["name"])
+
+
+@app.route(route="run")
+def azure(req: func.HttpRequest) -> func.HttpResponse:
+    # ruleid: command-injection
+    os.system("run " + req.params.get("name"))
+
+
+def outgoing(name):
+    req = build(name)
+    # The request that this program sends
+    # ok: command-injection
+    os.system("run " + req.path)
+
+
+class Index:
+    def GET(self, name):
+        # ruleid: command-injection
+        os.system("run " + name)
+        # ruleid: command-injection
+        os.system("run " + web.input().name)
+
+
+class Files(BaseHTTPRequestHandler):
+    def do_GET(self):
+        # ruleid: path-traversal
+        open("/srv/files" + self.path)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        # ruleid: unsafe-deserialization
+        pickle.loads(body)
+
+
+class Document:
+    def load(self):
+        # Its own attribute
+        # ok: path-traversal
+        open(self.path)
+
+
+class Peer(socketserver.BaseRequestHandler):
+    def handle(self):
+        # ruleid: unsafe-deserialization
+        pickle.loads(self.request.recv(4096))
+
+
+def listen(sock, conn):
+    # ruleid: unsafe-deserialization
+    pickle.loads(sock.recv(4096))
+    # A multiprocessing pipe to this program's own child
+    # ok: unsafe-deserialization
+    pickle.loads(conn.recv())
+
+
+async def serve(websocket):
+    async for message in websocket:
+        # ruleid: command-injection
+        os.system("run " + message)
+
+
+async def stream(reader, writer):
+    line = await reader.readline()
+    # ruleid: command-injection
+    os.system("run " + line.decode())
+
+
+def application(environ, start_response):
+    # ruleid: path-traversal
+    open("/srv/files" + environ["PATH_INFO"])
+    # ok: path-traversal
+    open("/srv/files/" + environ["SERVER_PORT"])
+
+
+def cgi_script():
+    form = cgi.FieldStorage()
+    # ruleid: command-injection
+    os.system("run " + form.getvalue("name"))
+
+
+def lambda_handler(event, context):
+    # ruleid: command-injection
+    os.system("run " + event["queryStringParameters"]["name"])
+
+
+def convert(path):
+    # ruleid: command-injection
+    os.system("convert " + path)
+
+
+def shout(text):
+    # ruleid: command-injection
+    os.system("say " + text)
+
+
+def unused(text):
+    # No event calls it.
+    # ok: command-injection
+    os.system("say " + text)
+
+
+with gr.Blocks() as demo:
+    button = gr.Button()
+    button.click(convert, inputs=[box], outputs=[out])
+
+gr.Interface(fn=shout, inputs="text", outputs="text")
+
+
+def streamlit_page():
+    # ruleid: command-injection
+    os.system("run " + st.text_input("name"))
+    # ok: command-injection
+    os.system("run " + st.secrets["name"])
+
+
+@mcp.tool()
+def mcp_tool(host: str, port: int) -> str:
+    # ruleid: command-injection
+    os.system("ping " + host)
+    # ok: command-injection
+    os.system(f"ping {port}")
+
+
+def rpc(name):
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+server.register_function(rpc, "rpc")
+
+
+def resolve_report(root, info, name):
+    # ruleid: path-traversal
+    open("/srv/reports/" + name)
+
+
+def attachments(mail):
+    for part in mail.walk():
+        # ruleid: path-traversal
+        open("/srv/mail/" + part.get_filename(), "wb")
+
+
+async def on_message(message):
+    # ruleid: command-injection
+    os.system("run " + message.content)
