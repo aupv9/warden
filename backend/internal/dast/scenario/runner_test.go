@@ -646,3 +646,45 @@ func TestSecretName(t *testing.T) {
 		}
 	}
 }
+
+// "Must be refused; if it isn't, remove what it made" has a pass, although a
+// refusal has nothing to capture. A capture anything else needs still counts.
+func TestCaptureForTeardownOnly(t *testing.T) {
+	doc := func(extra string) []byte {
+		return []byte(`key: refused
+title: t
+severity: low
+actors: [customer_a]
+steps:
+  - id: make
+    as: customer_a
+    request: {method: POST, path: /x, json: {n: -1}}
+    capture: {made: /id}
+` + extra + `teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/x/{made}"}
+`)
+	}
+	const refused = "assert:\n  - {id: refused, step: make, status: [422]}\n"
+	for name, c := range map[string]struct {
+		extra  string
+		status int
+		body   string
+		want   dast.ScenarioResult
+		left   int
+		gone   bool
+	}{
+		"refused":           {refused, 422, `{}`, dast.Passed, 0, false},
+		"made":              {refused, 201, `{"id": 7}`, dast.Violated, 0, true},
+		"made without id":   {refused, 201, `{}`, dast.Violated, 1, false},
+		"an assertion's":    {"assert:\n  - {id: refused, step: make, status: [422]}\n  - {id: b, step: make, body_excludes: \"{made}\"}\n", 422, `{}`, dast.Inconclusive, 0, false},
+		"a later request's": {"  - {id: look, as: customer_a, request: {method: GET, path: \"/x/{made}\"}}\n" + refused, 422, `{}`, dast.Inconclusive, 0, false},
+	} {
+		gone := false
+		p := newFakeProxy(t, script{"POST /x": says(c.status, c.body), "DELETE /x/7": func(w http.ResponseWriter, _ *http.Request) { gone = true; w.WriteHeader(204) }})
+		out, _ := scan(t, t.Context(), p.input(doc(c.extra)))
+		if len(out.Outcomes) != 1 || out.Outcomes[0].Result != c.want || len(out.Outcomes[0].Leftover) != c.left || gone != c.gone {
+			t.Errorf("%s: %+v, removed %v", name, out.Outcomes, gone)
+		}
+	}
+}

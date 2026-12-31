@@ -34,6 +34,10 @@
 //	  - as: customer
 //	    request: {method: DELETE, path: "/carts/{cart_id}"}
 //
+// A capture that finds nothing makes the result inconclusive, unless it is one
+// of steps and only the teardown uses it: a request that has to be refused
+// captures what to remove if it isn't.
+//
 // A step may have "repeat: N" (one after another) or "parallel: N" (released
 // together). An assertion is one of:
 //
@@ -251,6 +255,30 @@ type comparison struct {
 	Left  value
 	Op    string
 	Right value
+}
+
+// onlyTeardown: no step and no assertion needs the capture.
+func (d *doc) onlyTeardown(name string) bool {
+	uses := func(refs []string) bool { return slices.Contains(refs, name) }
+	for _, s := range slices.Concat(d.Setup, d.Steps) {
+		if uses(s.Request.refs()) {
+			return false
+		}
+		if s.Require != nil {
+			for _, c := range s.Require.JSON {
+				if uses(c.Want.text.refs()) {
+					return false
+				}
+			}
+		}
+	}
+	for _, a := range d.Asserts {
+		if a.Excludes == name || a.JSON != nil && uses(a.JSON.Want.text.refs()) ||
+			a.Compare != nil && (uses(a.Compare.Left.text.refs()) || uses(a.Compare.Right.text.refs())) {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *doc) all() []step {

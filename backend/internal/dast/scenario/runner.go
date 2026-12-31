@@ -315,6 +315,12 @@ func (r *round) step(ctx context.Context, s *step, setup bool) (stepReport, erro
 	for _, c := range s.Captures {
 		v, err := a.capture(c)
 		if err != nil {
+			if !setup && r.doc.onlyTeardown(c.Name) {
+				// "It must be refused, and if it isn't, remove what it made":
+				// refused means there is nothing to capture. The teardown
+				// reports it if there may be (made).
+				continue
+			}
 			return sr, err
 		}
 		r.env[c.Name], r.from[c.Name] = v, c.From

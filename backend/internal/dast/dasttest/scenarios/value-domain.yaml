@@ -1,0 +1,25 @@
+key: value-domain
+title: An order's quantity can't be negative
+severity: high
+cwe: CWE-20
+actors: [alice]
+setup:
+  - id: honest
+    as: alice
+    request: {method: POST, path: /api/orders, json: {item: mug, quantity: 2}}
+    require: {status: [201], json: {path: /total, greater: 0}}
+    capture: {honest_id: /id}
+steps:
+  - id: negative
+    as: alice
+    request: {method: POST, path: /api/orders, json: {item: mug, quantity: -1}}
+    capture: {negative_id: /id}
+assert:
+  - id: refused
+    step: negative
+    status: [400, 422]
+teardown:
+  - as: alice
+    request: {method: DELETE, path: "/api/orders/{honest_id}"}
+  - as: alice
+    request: {method: DELETE, path: "/api/orders/{negative_id}"}

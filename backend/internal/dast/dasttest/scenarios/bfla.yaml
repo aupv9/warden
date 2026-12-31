@@ -1,0 +1,18 @@
+key: bfla
+title: A customer can't list all users
+severity: critical
+cwe: CWE-862
+actors: [carol, bob]
+setup:
+  - id: as-admin
+    as: carol
+    request: {method: GET, path: /api/admin/users}
+    require: {status: [200]}
+steps:
+  - id: as-customer
+    as: bob
+    request: {method: GET, path: /api/admin/users}
+assert:
+  - id: refused
+    step: as-customer
+    status: [403]

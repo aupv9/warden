@@ -1,0 +1,27 @@
+key: withdraw-race
+title: Simultaneous withdrawals can't overdraw a wallet
+severity: critical
+cwe: CWE-362
+actors: [alice]
+rounds: 3
+setup:
+  - id: fill
+    as: alice
+    request: {method: PUT, path: /api/wallet, json: {balance: 100}}
+    require: {status: [200]}
+steps:
+  - id: withdraw
+    as: alice
+    request: {method: POST, path: /api/wallet/withdraw, json: {amount: 100}}
+    parallel: 4
+  - id: balance
+    as: alice
+    request: {method: GET, path: /api/wallet}
+    require: {status: [200]}
+assert:
+  - id: one-withdrawal
+    step: withdraw
+    count: {status: [200], at_most: 1}
+  - id: not-overdrawn
+    step: balance
+    json: {path: /balance, at_least: 0}

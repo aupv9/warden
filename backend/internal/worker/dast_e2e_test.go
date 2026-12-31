@@ -9,6 +9,7 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -31,6 +32,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/dast/apispec"
 	"github.com/aupv9/warden/backend/internal/dast/dasttest"
+	"github.com/aupv9/warden/backend/internal/dast/scenario"
 	"github.com/aupv9/warden/backend/internal/secretbox"
 )
 
@@ -218,28 +220,30 @@ func (w *e2e) configure(keys *secretbox.Keyring) {
 	}
 	spec, _ := json.Marshal(api)
 	w.version = uuid.New()
-	cred := uuid.New()
-	alice := dasttest.Accounts(e2eSeed)[0]
-	enc, keyID, err := dast.SealCredential(keys, w.org, cred, dast.CredentialSecret{Username: alice.Username, Password: alice.Password})
-	if err != nil {
-		w.t.Fatal(err)
-	}
 	login, _ := json.Marshal(dast.CredentialConfig{Login: &dast.Login{Path: "/login", Format: "form",
 		Fields: map[string]string{"username": "{username}", "password": "{password}"}, CSRFPath: "/login", CSRFField: "csrf_token"}})
-	quote := func(b []byte) string { return "'" + strings.ReplaceAll(string(b), "'", "''") + "'" }
 	lead := uuid.New() // nobody approves their own request
 	owner(w.t, w.org,
 		fmt.Sprintf(`INSERT INTO app_user (id, keycloak_sub, email, display_name) VALUES ('%[1]s', '%[1]s', '%[1]s@x.test', 'lead')`, lead),
 		fmt.Sprintf(`INSERT INTO dast_target (id, org_id, project_id, key, name, base_url, environment, verification_token, verified_method, verified_at, created_by)
 			VALUES ('%s', '%s', '%s', 'shop', 'Shop', 'http://%s:8080', 'staging', '%s', 'dns', now(), '%s')`, w.target, w.org, w.project, e2eShop, w.token, w.user),
 		fmt.Sprintf(`INSERT INTO dast_target_version (id, org_id, target_id, version, config, api_spec, created_by) VALUES ('%s', '%s', '%s', 1, %s, %s, '%s')`,
-			w.version, w.org, w.target, quote(raw), quote(spec), w.user),
+			w.version, w.org, w.target, sqlText(raw), sqlText(spec), w.user),
 		fmt.Sprintf(`UPDATE dast_target SET current_version = 1 WHERE id = '%s'`, w.target),
-		fmt.Sprintf(`INSERT INTO dast_credential (id, org_id, target_id, actor, is_default, kind, config, secret_enc, key_id, created_by)
-			VALUES ('%s', '%s', '%s', 'alice', true, 'login', %s, '\x%x', '%s', '%s')`, cred, w.org, w.target, quote(login), enc, keyID, w.user),
 		fmt.Sprintf(`INSERT INTO dast_approval (id, org_id, target_id, version_id, status, reason, requested_by, decided_by, decided_at, expires_at)
 			VALUES ('%s', '%s', '%s', '%s', 'approved', 'end-to-end test of dynamic scans', '%s', '%s', now(), now() + interval '1 day')`, uuid.New(), w.org, w.target, w.version, w.user, lead))
+	for i, a := range dasttest.Accounts(e2eSeed) {
+		id := uuid.New()
+		enc, keyID, err := dast.SealCredential(keys, w.org, id, dast.CredentialSecret{Username: a.Username, Password: a.Password})
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		owner(w.t, w.org, fmt.Sprintf(`INSERT INTO dast_credential (id, org_id, target_id, actor, is_default, kind, config, secret_enc, key_id, created_by)
+			VALUES ('%s', '%s', '%s', '%s', %t, 'login', %s, '\x%x', '%s', '%s')`, id, w.org, w.target, a.Username, i == 0, sqlText(login), enc, keyID, w.user))
+	}
 }
+
+func sqlText(b []byte) string { return "'" + strings.ReplaceAll(string(b), "'", "''") + "'" }
 
 func (w *e2e) queue(p dast.Profile) uuid.UUID {
 	id := uuid.New()
@@ -418,6 +422,170 @@ func TestDASTEndToEndKillSwitch(t *testing.T) {
 	if s := w.result(id, start); s.status != "failed" || s.code != dast.ErrPaused {
 		t.Error(s.status, s.code)
 	}
+	if left := dockerOut(t, "ps", "-aq", "--filter", "name="+id.String()); left != "" {
+		t.Error("containers left behind:", left)
+	}
+}
+
+// scenarios stores the shop's business scenarios, approved by somebody else
+// than their author, and whom they act as.
+func (w *e2e) scenarios(bodies map[string][]byte) {
+	w.t.Helper()
+	author := uuid.New()
+	stmts := []string{fmt.Sprintf(`INSERT INTO app_user (id, keycloak_sub, email, display_name) VALUES ('%[1]s', '%[1]s', '%[1]s@x.test', 'author')`, author)}
+	for key, body := range bodies {
+		info, problems := scenario.Parse(body)
+		if len(problems) > 0 || info.Key != key {
+			w.t.Fatal(key, problems)
+		}
+		id, sum := uuid.New(), sha256.Sum256(info.Canonical)
+		stmts = append(stmts,
+			fmt.Sprintf(`INSERT INTO dast_scenario (id, org_id, target_id, key, title, severity, created_by) VALUES ('%s', '%s', '%s', '%s', %s, '%s', '%s')`,
+				id, w.org, w.target, key, sqlText([]byte(info.Title)), info.Severity, author),
+			fmt.Sprintf(`INSERT INTO dast_scenario_version (id, org_id, scenario_id, version, body, sha256, created_by, approved_by, approved_at)
+				VALUES ('%s', '%s', '%s', 1, %s, '%x', '%s', '%s', now())`, uuid.New(), w.org, id, sqlText(info.Canonical), sum, author, w.user))
+	}
+	// Off unless a target allows it, and the teardown needs it.
+	stmts = append(stmts, fmt.Sprintf(`UPDATE dast_target_version SET config = jsonb_set(config, '{methods}', config->'methods' || '["DELETE"]') WHERE id = '%s'`, w.version))
+	owner(w.t, w.org, stmts...)
+}
+
+func (w *e2e) outcomes(s e2eScan, mayLeave bool) map[string]dast.ScenarioResult {
+	out := map[string]dast.ScenarioResult{}
+	for _, o := range s.sum.Scenarios {
+		out[o.Key] = o.Result
+		if o.Reason != nil {
+			w.t.Log(o.Key, *o.Reason)
+		}
+		if len(o.Leftover) > 0 && !mayLeave {
+			w.t.Errorf("%s left %v", o.Key, o.Leftover)
+		}
+	}
+	return out
+}
+
+// Business rules, with the real runner on gVisor behind the real proxy: each
+// planted flaw is a violation, its repair a pass that closes the issue, and a
+// shop on which nothing can be prepared proves nothing. Nothing stays behind.
+func TestDASTEndToEndScenarios(t *testing.T) {
+	w := newE2E(t)
+	keys := dasttest.Scenarios()
+	w.scenarios(keys)
+	check := func(mode dasttest.Mode, want func(key string) dast.ScenarioResult) {
+		t.Helper()
+		w.shop(mode)
+		var before, after dasttest.Counts
+		w.report(e2eShop, &before)
+		s := w.scan(dast.Scenario)
+		broken := mode == dasttest.BrokenSetup
+		if want := map[bool]string{false: "completed", true: "partial"}[broken]; s.status != want {
+			t.Fatalf("%s: status %s %s\n%s", mode, s.status, s.code, w.logs)
+		}
+		// A creation that failed may have created something all the same.
+		got := w.outcomes(s, broken)
+		for key := range keys {
+			if got[key] != want(key) {
+				t.Errorf("%s: %s is %q", mode, key, got[key])
+			}
+		}
+		if w.report(e2eShop, &after); after.Orders != before.Orders {
+			t.Errorf("%s: %d orders left behind", mode, after.Orders-before.Orders)
+		}
+		problem := dast.GateProblem(s.status, &s.sum)
+		if (problem != "") != broken {
+			t.Errorf("%s: gate problem %q", mode, problem)
+		}
+		if mode == dasttest.Vulnerable {
+			if _, missed := dasttest.Recall(dast.Scenario, []string{dast.ToolScenario}, s.findings); len(missed) > 0 {
+				t.Errorf("missed: %+v", missed)
+			}
+		} else if len(s.findings) > 0 && !broken {
+			t.Errorf("%s: %+v", mode, s.findings)
+		}
+	}
+	// One issue for each assertion that failed; all of a scenario's go together.
+	states := func() (out string) {
+		w.one(fmt.Sprintf(`SELECT string_agg(DISTINCT rule_id || '=' || status, ' ') FROM issue WHERE project_id = '%s'`, w.project), &out)
+		return out
+	}
+	check(dasttest.Vulnerable, func(string) dast.ScenarioResult { return dast.Violated })
+	if open := states(); strings.Count(open, "=open") != len(keys) {
+		t.Fatal(open)
+	}
+	check(dasttest.BrokenSetup, func(key string) dast.ScenarioResult {
+		if key == "bfla" { // prepares nothing, so it still works
+			return dast.Violated
+		}
+		return dast.Inconclusive
+	})
+	if open := states(); strings.Count(open, "=open") != len(keys) {
+		t.Fatal("an inconclusive scenario closed an issue:", open)
+	}
+	check(dasttest.Fixed, func(string) dast.ScenarioResult { return dast.Passed })
+	// Luck can hide a race, so one good run doesn't close it.
+	if now := states(); strings.Count(now, "=fixed") != len(keys)-1 || !strings.Contains(now, "biz.withdraw-race=open") {
+		t.Error(now)
+	}
+	w.trapped()
+	w.noLeak()
+}
+
+// Cancelling lets the scenario remove what it made; nobody has to clean up.
+func TestDASTEndToEndScenarioCancel(t *testing.T) {
+	w := newE2E(t)
+	w.scenarios(map[string][]byte{"slow": []byte(`key: slow
+title: Takes a while
+severity: low
+actors: [alice]
+rounds: 10
+setup:
+  - id: order
+    as: alice
+    request: {method: POST, path: /api/orders, json: {item: mug, quantity: 1}}
+    require: {status: [201]}
+    capture: {order_id: /id}
+steps:
+  - id: read
+    as: alice
+    request: {method: GET, path: "/api/orders/{order_id}"}
+    parallel: 8
+assert:
+  - id: readable
+    step: read
+    count: {status: [500], at_most: 0}
+teardown:
+  - as: alice
+    request: {method: DELETE, path: "/api/orders/{order_id}"}
+`)})
+	owner(t, w.org, fmt.Sprintf(`UPDATE dast_target_version SET config = jsonb_set(config, '{max_rps}', '4') WHERE id = '%s'`, w.version))
+	orders := func() int {
+		var c dasttest.Counts
+		w.report(e2eShop, &c)
+		return c.Orders
+	}
+	before, id, start := orders(), w.queue(dast.Scenario), time.Now()
+	done := make(chan error, 1)
+	go func() { done <- w.env.RunDAST(context.Background(), RunDASTArgs{OrgID: w.org, ScanID: id}) }()
+	for orders() == before {
+		if time.Since(start) > time.Minute {
+			t.Fatal("no order was made\n", w.logs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	owner(t, w.org, fmt.Sprintf(`UPDATE scan SET status = 'cancelled' WHERE id = '%s'`, id))
+	clicked := time.Now()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("over %v after the click", time.Since(clicked).Round(100*time.Millisecond))
+	s := w.result(id, start)
+	if s.status != "cancelled" || time.Since(clicked) > dastWind {
+		t.Error(s.status, time.Since(clicked))
+	}
+	if n := orders(); n != before {
+		t.Errorf("%d orders left behind", n-before)
+	}
+	w.outcomes(s, false)
 	if left := dockerOut(t, "ps", "-aq", "--filter", "name="+id.String()); left != "" {
 		t.Error("containers left behind:", left)
 	}
