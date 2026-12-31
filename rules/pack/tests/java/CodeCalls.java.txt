@@ -1,0 +1,197 @@
+package com.example.sinks;
+
+// Commands, expressions, templates, classes and serialized objects.
+class CodeCalls {
+  private Yaml yaml = new Yaml();
+
+  void commands(HttpServletRequest req) throws Exception {
+    String host = req.getParameter("host");
+    List<String> parts = new ArrayList<>();
+    parts.add("ping");
+    parts.add(host);
+    // ruleid: command-injection
+    new ProcessBuilder(parts).start();
+    ProcessBuilder builder = new ProcessBuilder("ping");
+    // ruleid: command-injection
+    builder.command().add(host);
+    // ok: command-injection
+    builder.redirectOutput(log).start();
+    CommandLine line = new CommandLine("ping");
+    // ruleid: command-injection
+    line.addArguments(host);
+    // ok: command-injection
+    line.addArgument("-c1");
+    // ruleid: command-injection
+    new ProcessExecutor().command("sh", "-c", host).execute();
+    // ruleid: command-injection
+    RuntimeUtil.execForStr("ping " + host);
+    ChannelExec channel = (ChannelExec) session.openChannel("exec");
+    // ruleid: command-injection
+    channel.setCommand("ping " + host);
+    // A field of the program's own object
+    // ok: command-injection
+    job.setCommand("ping " + host);
+  }
+
+  void expressions(HttpServletRequest req) throws Exception {
+    String expr = req.getParameter("expr");
+    JexlEngine jexl = new JexlBuilder().create();
+    // ruleid: code-injection
+    jexl.createExpression(expr);
+    // ruleid: code-injection
+    jexl.createScript(expr);
+    // ok: code-injection
+    jexl.createExpression("a + b").evaluate(new MapContext(Map.of("a", expr)));
+    // ruleid: code-injection
+    AviatorEvaluator.execute(expr);
+    // ok: code-injection
+    AviatorEvaluator.execute("a + b", Map.of("a", expr));
+    ExpressionEvaluator janino = new ExpressionEvaluator();
+    // ruleid: code-injection
+    janino.cook(expr);
+    JXPathContext jxpath = JXPathContext.newContext(user);
+    // ruleid: code-injection
+    jxpath.getValue(expr);
+    // ok: code-injection
+    jxpath.getVariables().declareVariable("name", expr);
+    Context rhino = Context.enter();
+    // ruleid: code-injection
+    rhino.evaluateString(scope, expr, "request", 1, null);
+    PythonInterpreter python = new PythonInterpreter();
+    // ruleid: code-injection
+    python.exec(expr);
+    // ok: code-injection
+    python.set("input", expr);
+    // ruleid: code-injection
+    ActionContext.getContext().getValueStack().findValue(expr);
+    // ruleid: code-injection
+    new URLClassLoader(new URL[] {new URL(expr)});
+  }
+
+  void templates(HttpServletRequest req) throws Exception {
+    String text = req.getParameter("text");
+    // ruleid: template-injection
+    new SimpleTemplateEngine().createTemplate(text);
+    // ruleid: template-injection
+    new Template("mail", new StringReader(text), configuration);
+    // ok: template-injection
+    new Template("mail", new StringReader("Hello ${name}"), configuration).process(Map.of("name", text), out);
+  }
+
+  void classes(HttpServletRequest req, Class<?> type) throws Exception {
+    String name = req.getParameter("name");
+    // ruleid: unsafe-reflection
+    type.getMethod(name).invoke(target);
+    // ruleid: unsafe-reflection
+    ClassUtils.forName(name, loader);
+    // ruleid: unsafe-reflection
+    MethodUtils.invokeMethod(target, name);
+    // ok: unsafe-reflection
+    MethodUtils.invokeMethod(target, "setName", name);
+    // ok: unsafe-reflection
+    httpRoute.getMethod(name);
+  }
+
+  void lookups(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("name");
+    Context context = new InitialContext();
+    // ruleid: jndi-injection
+    context.lookup(name);
+    // ok: jndi-injection
+    context.lookup("java:comp/env/" + UUID.fromString(name));
+    // ruleid: jndi-injection
+    new InitialContext().lookup("ldap://" + name);
+    // ruleid: jndi-injection
+    InitialContext.doLookup(name);
+    // ok: jndi-injection
+    context.lookup("java:comp/env/jdbc/app");
+    if (NAMES.contains(name)) {
+      // ok: jndi-injection
+      context.lookup(name);
+    }
+    // A table of the program
+    // ok: jndi-injection
+    symbols.lookup(name);
+  }
+
+  void objects(HttpServletRequest req) throws Exception {
+    // ruleid: unsafe-deserialization
+    yaml.load(req.getParameter("yaml"));
+    // ruleid: unsafe-deserialization
+    this.yaml.load(req.getInputStream());
+    // ruleid: unsafe-deserialization
+    new Yaml(new Constructor(Config.class)).load(req.getReader());
+    // ok: unsafe-deserialization
+    new Yaml(new SafeConstructor(new LoaderOptions())).load(req.getReader());
+    // ruleid: unsafe-deserialization
+    JsonReader.jsonToJava(req.getParameter("json"));
+    // ok: unsafe-deserialization
+    new Gson().fromJson(req.getParameter("json"), Config.class);
+  }
+
+  void documents(HttpServletRequest req) throws Exception {
+    // ruleid: xxe-request-body
+    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(req.getInputStream());
+    // ruleid: xxe-request-body
+    XMLInputFactory.newInstance().createXMLStreamReader(req.getInputStream());
+    TransformerFactory transformers = TransformerFactory.newInstance();
+    // ruleid: xxe-request-body
+    transformers.newTransformer(new StreamSource(req.getInputStream()));
+    // ok: xxe-request-body
+    transformers.newTransformer(new StreamSource(new File("/etc/app/page.xsl")));
+    XPath xpath = XPathFactory.newInstance().newXPath();
+    // ruleid: xxe-request-body
+    xpath.evaluate("/user", new InputSource(req.getReader()));
+    // ok: xxe-request-body
+    xmlMapper.readValue(req.getInputStream(), Config.class);
+  }
+}
+
+@Controller
+class ViewNames {
+  @GetMapping("/page")
+  String page(@RequestParam String page) {
+    // ruleid: template-injection
+    return page;
+  }
+
+  @GetMapping("/help")
+  String help(@RequestParam String topic) {
+    // ruleid: template-injection
+    return String.format("help/%s", topic);
+  }
+
+  @GetMapping("/fixed")
+  String fixed(@RequestParam String page, Model model) {
+    model.addAttribute("page", page);
+    String view = "home";
+    // ok: template-injection
+    return view;
+  }
+
+  @GetMapping("/moved")
+  String moved(@RequestParam String page, @RequestParam String part) {
+    String target = "redirect:/pages/" + page;
+    if (part.isEmpty()) {
+      // ok: template-injection
+      return target;
+    }
+    // ok: template-injection
+    return "redirect:/pages/" + page + "/" + part + "/home";
+  }
+
+  @GetMapping("/data")
+  @ResponseBody
+  String data(@RequestParam String page) {
+    // ok: template-injection
+    return page;
+  }
+}
+
+class DefaultReader {
+  void parse(HttpServletRequest req) throws Exception {
+    SAXReader reader = SAXReader.createDefault();
+    // ok: xxe-request-body
+    reader.read(req.getInputStream());
+  }
+}

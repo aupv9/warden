@@ -1,0 +1,73 @@
+package com.example.sinks;
+
+// A dangerous call inside an expression that a sanitizer matches: what comes out of it is
+// harmless, the call isn't.
+class NestedCalls {
+  private JdbcTemplate jdbcTemplate;
+  private RestTemplate restTemplate;
+  private EntityManager em;
+
+  void queries(HttpServletRequest req) throws Exception {
+    String x = req.getParameter("x");
+    // ruleid: sql-injection
+    int id = Integer.parseInt(stmt.executeQuery("select id from t where a = '" + x + "'").getString(1));
+    // ruleid: sql-injection
+    int rows = jdbcTemplate.queryForList("select * from t where a = '" + x + "'").size();
+    // ruleid: sql-injection
+    Object found = em.createQuery("from T where a = '" + x + "' and b = :b").setParameter("b", 1).getResultList();
+    // ruleid: sql-injection
+    Object number = Integer.valueOf(jdbcTemplate.queryForObject("select n from t where a = '" + x + "'", String.class));
+    // ruleid: sql-injection
+    Object key = UUID.fromString(jdbcTemplate.queryForObject("select k from t where a = '" + x + "'", String.class));
+    // ruleid: sql-injection
+    Object saved = userService.save(jdbcTemplate.queryForObject("select k from t where a = '" + x + "'", String.class));
+    // ok: sql-injection
+    Object bound = em.createQuery("from T where a = :a").setParameter("a", x).getResultList();
+    // ok: sql-injection
+    Object byNumber = jdbcTemplate.queryForList("select * from t where a = " + Integer.valueOf(x)).size();
+    // ok: sql-injection
+    Object byLength = jdbcTemplate.queryForList("select * from t where a = " + x.length()).size();
+  }
+
+  void requests(HttpServletRequest req) throws Exception {
+    String x = req.getParameter("x");
+    // ruleid: ssrf
+    Object id = restTemplate.getForObject(x, User.class).getId();
+    // ruleid: ssrf
+    String shown = "Answer: " + restTemplate.getForObject(x, String.class);
+    // ruleid: ssrf
+    String line = String.format("Answer: %s", restTemplate.getForObject(x, String.class));
+    // ruleid: ssrf
+    int first = new URL(x).openStream().read();
+    // ok: ssrf
+    int size = restTemplate.getForObject("https://api.example.com/u/" + x, String.class).length();
+  }
+
+  void others(HttpServletRequest req, DirContext ctx, XPath xpath) throws Exception {
+    String x = req.getParameter("x");
+    // ruleid: command-injection
+    int code = Runtime.getRuntime().exec("ping " + x).waitFor();
+    // ruleid: command-injection
+    int length = IOUtils.toString(Runtime.getRuntime().exec("ping " + x).getInputStream()).length();
+    // ok: command-injection
+    int fixed = IOUtils.toString(Runtime.getRuntime().exec("uptime").getInputStream()).length();
+    // ruleid: unsafe-reflection
+    int methods = Class.forName(x).getMethods().length;
+    // ruleid: unsafe-deserialization
+    int objects = ((List) new ObjectInputStream(req.getInputStream()).readObject()).size();
+    // ruleid: ldap-injection
+    int entries = Collections.list(ctx.search("ou=people", "(uid=" + x + ")", controls)).size();
+    // ruleid: xpath-injection
+    int chars = xpath.compile("//u[@n='" + x + "']").evaluate(doc).length();
+    // ruleid: code-injection
+    Object value = Integer.valueOf(new SpelExpressionParser().parseExpression(x).getValue().toString());
+  }
+
+  void file(HttpServletRequest req) throws Exception {
+    String x = req.getParameter("x");
+    // ruleid: path-traversal
+    int first = new FileInputStream("/data/" + x).read();
+    // ruleid: path-traversal
+    String text = Files.readString(Path.of("/data/" + x)).trim();
+  }
+}

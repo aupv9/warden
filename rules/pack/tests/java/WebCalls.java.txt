@@ -1,0 +1,211 @@
+package com.example.sinks;
+
+import static spark.Spark.get;
+
+import io.javalin.Javalin;
+import io.vertx.ext.web.RoutingContext;
+
+// Outgoing requests, redirects and HTML.
+@RestController
+class WebCalls {
+  private WebClient webClient;
+
+  void requests(HttpServletRequest req) throws Exception {
+    String url = req.getParameter("url");
+    // ruleid: ssrf
+    webClient.get().uri(url).retrieve();
+    // ok: ssrf
+    webClient.get().uri("/items/{id}", url).retrieve();
+    // ok: ssrf
+    webClient.get().uri("https://api.example.com/items/" + url).retrieve();
+    // ok: ssrf
+    webClient.post().uri("/items").bodyValue(url).retrieve();
+    // ruleid: ssrf
+    RestClient.create().get().uri(url).retrieve();
+    // ruleid: ssrf
+    WebClient.builder().baseUrl(url).build();
+    // ruleid: ssrf
+    restTemplate.getForObject(url, String.class);
+    // ok: ssrf
+    restTemplate.postForObject("https://api.example.com/items", url, String.class);
+    // ok: ssrf
+    restTemplate.getForObject(String.format("%s/items/%s", BASE, url), String.class);
+    // ruleid: ssrf
+    restTemplate.getForObject(String.format("%s/items/%s", url, 1), String.class);
+    // ruleid: ssrf
+    ClientBuilder.newClient().target(url).request().get();
+    // ruleid: ssrf
+    RequestBuilder.get(url).build();
+    // ruleid: ssrf
+    new Socket(url, 80);
+    // ok: ssrf
+    new Socket("db.internal", Integer.parseInt(url));
+    // ruleid: ssrf
+    DriverManager.getConnection("jdbc:mysql://" + url + "/app");
+    // ok: ssrf
+    DriverManager.getConnection("jdbc:mysql://db/app", url, url);
+    URL parsed = new URL(url);
+    // ruleid: ssrf
+    FileUtils.copyURLToFile(parsed, target);
+    // Adding a query doesn't make the host safe, and what is added can't change it
+    // ruleid: ssrf
+    restTemplate.getForObject(UriComponentsBuilder.fromHttpUrl(url).queryParam("a", "b").toUriString(), String.class);
+    // ok: ssrf
+    restTemplate.getForObject(UriComponentsBuilder.fromHttpUrl(BASE).queryParam("a", url).toUriString(), String.class);
+  }
+
+  void redirects(HttpServletRequest req, ServerWebExchange exchange) throws Exception {
+    String next = req.getParameter("next");
+    // ruleid: open-redirect
+    response.sendRedirect(next);
+    // ok: open-redirect
+    response.sendRedirect("/login?next=" + next);
+    // ruleid: open-redirect
+    exchange.getResponse().getHeaders().set("Location", next);
+    // ok: open-redirect
+    exchange.getResponse().getHeaders().set("X-Next", next);
+    // ruleid: open-redirect
+    ResponseEntity.status(HttpStatus.FOUND).location(URI.create(next)).build();
+    // ruleid: open-redirect
+    ResponseEntity.status(302).header(HttpHeaders.LOCATION, next).build();
+    // ruleid: open-redirect
+    ServerResponse.temporaryRedirect(URI.create(next)).build();
+    // ruleid: open-redirect
+    FacesContext.getCurrentInstance().getExternalContext().redirect(next);
+    // ruleid: open-redirect
+    ctx.redirect(next);
+    // ok: open-redirect
+    ctx.redirect("/items/" + next);
+    // ruleid: open-redirect
+    view.setViewName("redirect:" + next);
+    // ok: open-redirect
+    view.setViewName("redirect:/items/" + next);
+    StringBuilder local = new StringBuilder("/items?next=").append(1);
+    local.append("&next=").append(next);
+    // ok: open-redirect
+    response.sendRedirect(local.toString());
+    StringBuilder open = new StringBuilder("https://");
+    open.append(next).append("/home");
+    // ruleid: open-redirect
+    response.sendRedirect(open.toString());
+  }
+
+  @GetMapping("/go")
+  String go(@RequestParam String next) {
+    String target = "redirect:" + next;
+    // ruleid: open-redirect
+    return target;
+  }
+
+  @GetMapping("/go2")
+  String go2(@RequestParam String next) {
+    if (next.isEmpty()) {
+      // ok: open-redirect
+      return String.format("redirect:/items/%s", next);
+    }
+    // ruleid: open-redirect
+    return String.format("redirect:%s", next);
+  }
+
+  void writers(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    String name = req.getParameter("name");
+    try (PrintWriter out = res.getWriter()) {
+      // ruleid: reflected-xss
+      out.println("<p>" + name);
+      // ok: reflected-xss
+      out.println("<p>" + HtmlUtil.escape(name));
+    }
+    // ruleid: reflected-xss
+    res.getOutputStream().print("<p>" + name);
+    // ruleid: reflected-xss
+    ServletActionContext.getResponse().getWriter().write("<p>" + name);
+    // ruleid: reflected-xss
+    pageContext.getOut().print(name);
+    ResponseWriter faces = context.getResponseWriter();
+    // ruleid: reflected-xss
+    faces.write(name);
+    // ok: reflected-xss
+    faces.writeText(name, null);
+    StringWriter text = new StringWriter();
+    // ok: reflected-xss
+    text.write(name);
+  }
+
+  void jsonHeader(HttpServletRequest req, HttpServletResponse res) throws Exception {
+    res.setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+    // ok: reflected-xss
+    res.getWriter().print(req.getParameter("name"));
+  }
+
+  @GetMapping("/variable")
+  String variable(@RequestParam String name) {
+    String html = "<p>Hello " + name + "</p>";
+    // ruleid: reflected-xss
+    return html;
+  }
+
+  @GetMapping("/builder")
+  ResponseEntity<String> builder(@RequestParam String name, @RequestParam String title) {
+    StringBuilder html = new StringBuilder("<html>");
+    html.append("<p>").append(name);
+    // ruleid: reflected-xss
+    return ResponseEntity.ok(html.toString());
+  }
+
+  @GetMapping("/escaped")
+  String escaped(@RequestParam String name) {
+    String html = "<p>Hello " + HtmlUtils.htmlEscape(name) + "</p>";
+    // ok: reflected-xss
+    return html;
+  }
+
+  @GetMapping("/object")
+  User object(@RequestParam String name) {
+    log.info("<user>");
+    User user = new User(name);
+    // ok: reflected-xss
+    return user;
+  }
+
+  @GetMapping(value = "/produces", produces = MediaType.TEXT_HTML_VALUE)
+  String produces(@RequestParam String name) {
+    // ruleid: reflected-xss
+    return name;
+  }
+
+  @GetMapping(value = "/rendered", produces = MediaType.TEXT_HTML_VALUE)
+  String rendered(@RequestParam String name) {
+    Context context = new Context();
+    context.setVariable("name", name);
+    String html = templateEngine.process("page", context);
+    // ok: reflected-xss
+    return html;
+  }
+
+  @GetMapping(value = "/plain", produces = MediaType.TEXT_PLAIN_VALUE)
+  String plain(@RequestParam String name) {
+    // ok: reflected-xss
+    return name;
+  }
+
+  @GET
+  @Produces(MediaType.TEXT_HTML)
+  public String jaxrs(@QueryParam("name") String name) {
+    // ruleid: reflected-xss
+    return "Hello " + name;
+  }
+
+  void frameworks(RoutingContext routing, Javalin app) {
+    String name = routing.request().getParam("name");
+    // ruleid: reflected-xss
+    routing.response().putHeader("content-type", "text/html").end("Hello " + name);
+    // ok: reflected-xss
+    routing.response().putHeader("content-type", "text/plain").end("Hello " + name);
+    // ruleid: reflected-xss
+    app.get("/a", ctx -> ctx.html("Hello " + ctx.queryParam("name")));
+    // ok: reflected-xss
+    app.get("/a", ctx -> ctx.json("Hello " + ctx.queryParam("name")));
+    // ruleid: reflected-xss
+    get("/hello", (request, response) -> "Hello " + request.queryParams("name"));
+  }
+}
