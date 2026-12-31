@@ -196,15 +196,15 @@ func (g *dastGuard) watch() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), dastPollQuery)
 		stop, err := g.poll(ctx, due)
 		cancel()
-		switch {
-		case err != nil:
+		if stop != nil { // it was read, whatever failed after that
+			g.wind(stop)
+		}
+		if err != nil {
 			g.log.Warn("dynamic scan: kill switch not readable", "err", err)
 			if time.Since(seen) > dastBlind {
 				g.stop(&dastStop{code: dast.ErrInterrupted, kill: true, why: "the database didn't answer, so nobody could stop the scan"})
 			}
 			continue
-		case stop != nil:
-			g.wind(stop)
 		}
 		seen = time.Now()
 		if due {
@@ -213,51 +213,61 @@ func (g *dastGuard) watch() {
 	}
 }
 
+// poll asks whether the scan may go on, and beats. stop holds also next to an
+// error.
 func (g *dastGuard) poll(ctx context.Context, beat bool) (stop *dastStop, err error) {
-	over := g.isOver()
 	err = g.e.Tx(ctx, g.org, func(db DB) error {
-		var st, code string
-		if err := db.QueryRow(ctx, `SELECT status, coalesce(error_code, '') FROM scan WHERE id = $1`, g.scan).Scan(&st, &code); err != nil {
+		var err error
+		if stop, err = g.ask(ctx, db); err != nil || !beat {
 			return err
 		}
-		switch orchestrator.ScanStatus(st) {
-		case orchestrator.Running:
-		case orchestrator.Cancelled:
-			// Revoking an approval and archiving a target cancel their scans too:
-			// the former leaves its code, the latter fails the check below.
-			stop = &dastStop{cancelled: true, code: string(orchestrator.Cancelled), kill: code != "", why: "cancelled"}
-			if over || stop.kill {
-				return nil
-			}
-			if _, err := g.e.DAST.Check(ctx, db, g.scan, g.e.Now()); err != nil {
-				code, _ := permissionCode(err)
-				stop.kill = !g.expired(code) // also if nobody can tell
-			}
-			return nil
-		default:
-			// The stale sweep took this worker for dead.
-			stop = &dastStop{code: dast.ErrInterrupted, kill: true, why: "the scan is " + st}
-			return nil
-		}
-		if beat {
-			if _, err := db.Exec(ctx, `UPDATE scan SET heartbeat_at = now() WHERE id = $1 AND status = 'running'`, g.scan); err != nil {
-				return err
-			}
-		}
-		if over {
-			return nil
-		}
-		grant, err := g.e.DAST.Check(ctx, db, g.scan, g.e.Now())
-		if code, refused := permissionCode(err); refused {
-			stop = g.refused(code)
-			return nil
-		}
-		if err == nil {
-			g.setUntil(grant.Until)
-		}
+		// Last, since it locks the scan's row: revoking an approval or archiving
+		// a target locks the target first and its scans after, and a deadlock
+		// would undo that. A cancelled scan beats until it is settled, so that
+		// its target isn't free while it still cleans up there.
+		_, err = db.Exec(ctx, `UPDATE scan SET heartbeat_at = now()
+			WHERE id = $1 AND status IN ('running', 'cancelled') AND heartbeat_at IS NOT NULL`, g.scan)
 		return err
 	})
 	return stop, err
+}
+
+// ask reads whether the scan may go on, and locks no scan.
+func (g *dastGuard) ask(ctx context.Context, db DB) (stop *dastStop, err error) {
+	over := g.isOver()
+	var st, code string
+	if err := db.QueryRow(ctx, `SELECT status, coalesce(error_code, '') FROM scan WHERE id = $1`, g.scan).Scan(&st, &code); err != nil {
+		return nil, err
+	}
+	switch orchestrator.ScanStatus(st) {
+	case orchestrator.Running:
+	case orchestrator.Cancelled:
+		// Revoking an approval and archiving a target cancel their scans too:
+		// the former leaves its code, the latter fails the check below.
+		stop = &dastStop{cancelled: true, code: string(orchestrator.Cancelled), kill: code != "", why: "cancelled"}
+		if over || stop.kill {
+			return stop, nil
+		}
+		if _, err := g.e.DAST.Check(ctx, db, g.scan, g.e.Now()); err != nil {
+			code, _ := permissionCode(err)
+			stop.kill = !g.expired(code) // also if nobody can tell
+		}
+		return stop, nil
+	default:
+		// The stale sweep took this worker for dead.
+		return &dastStop{code: dast.ErrInterrupted, kill: true, why: "the scan is " + st}, nil
+	}
+	if over {
+		return nil, nil
+	}
+	grant, err := g.e.DAST.Check(ctx, db, g.scan, g.e.Now())
+	if code, refused := permissionCode(err); refused {
+		return g.refused(code), nil
+	}
+	if err == nil {
+		g.setUntil(grant.Until)
+	}
+	return nil, err
 }
 
 // refused: a window that closed ends the scan in good order. Anything else

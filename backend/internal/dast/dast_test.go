@@ -167,13 +167,27 @@ func TestConfigValidate(t *testing.T) {
 
 func TestProofAndGate(t *testing.T) {
 	p := Proof{Complete: true, Rules: map[string]map[string]bool{ToolZAP: {"40012": true}},
-		Normal: map[EndpointKey]bool{{ToolZAP, "GET", "/a"}: true}, Passed: map[[2]string]bool{{"biz.x", "a1"}: true}}
+		Normal: map[EndpointKey]bool{{ToolZAP, "GET", "/a"}: true}, Params: map[EndpointKey]map[string]bool{{ToolZAP, "GET", "/a"}: {"q": true}}, Passed: map[[2]string]bool{{"biz.x", "a1"}: true}}
 	if !p.Fixed(ToolZAP, "40012", "GET", "/a", "q") || !p.Fixed(ToolScenario, "biz.x", "POST", "/z", "a1") {
 		t.Error("proved fixes refused")
 	}
 	if p.Fixed(ToolZAP, "1", "GET", "/a", "") || p.Fixed(ToolZAP, "40012", "POST", "/a", "") || p.Fixed(ToolNuclei, "40012", "GET", "/a", "") ||
 		p.Fixed(ToolScenario, "biz.x", "POST", "/z", "a2") || (Proof{}).Fixed(ToolZAP, "40012", "GET", "/a", "") {
 		t.Error("unproved fix accepted")
+	}
+	// The page alone says nothing about a parameter; one no parameter was
+	// attacked on needs none.
+	if p.Fixed(ToolZAP, "40012", "GET", "/a", "id") || !p.Fixed(ToolZAP, "40012", "GET", "/a", "") {
+		t.Error("the parameter doesn't count")
+	}
+	// Persistent XSS shows on GET what POST stored, but not from anywhere.
+	p.Rules[ToolZAP]["40014"] = true
+	p.Params[EndpointKey{ToolZAP, "POST", "/a"}] = map[string]bool{"text": true}
+	p.Params[EndpointKey{ToolZAP, "POST", "/b"}] = map[string]bool{"other": true}
+	p.Params[EndpointKey{ToolNuclei, "POST", "/a"}] = map[string]bool{"nuclei": true}
+	if !p.Fixed(ToolZAP, "40014", "GET", "/a", "text") || p.Fixed(ToolZAP, "40014", "GET", "/a", "other") ||
+		p.Fixed(ToolZAP, "40014", "GET", "/a", "nuclei") || p.Fixed(ToolZAP, "40012", "GET", "/a", "text") {
+		t.Error("persistent XSS: wrong request counts")
 	}
 	p.Complete = false
 	if p.Fixed(ToolZAP, "40012", "GET", "/a", "q") {

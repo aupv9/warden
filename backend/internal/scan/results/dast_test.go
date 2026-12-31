@@ -47,7 +47,11 @@ func TestDASTFixNeedsProof(t *testing.T) {
 	header.SiteWide, header.URLCount = true, 7
 	good := func() dast.Proof {
 		return dast.Proof{Complete: true, Rules: map[string]map[string]bool{"zap": {"40012": true, "10038": true}},
-			Normal: NormalEndpoints([]dast.Endpoint{{Client: "zap", Method: "GET", Path: "/search", Normal: true}})}
+			Normal: NormalEndpoints([]dast.Endpoint{{Client: "zap", Method: "GET", Path: "/search", Normal: true}}),
+			Params: SentParams([]dast.Endpoint{{Client: "zap", Method: "GET", Path: "/search", Normal: true, Params: []string{"q", "page"}}})}
+	}
+	without := func(e dast.Endpoint) func(*DASTPlanInput) {
+		return func(in *DASTPlanInput) { in.Proof.Params = SentParams([]dast.Endpoint{e}) }
 	}
 	for name, c := range map[string]struct {
 		weaken func(*DASTPlanInput)
@@ -69,8 +73,12 @@ func TestDASTFixNeedsProof(t *testing.T) {
 		"only POST answered": {func(in *DASTPlanInput) {
 			in.Proof.Normal = NormalEndpoints([]dast.Endpoint{{Client: "zap", Method: "POST", Path: "/search", Normal: true}})
 		}, 0},
-		"tool failed": {func(in *DASTPlanInput) { in.Runs[0].Status = sandbox.Failed }, 0},
-		"other tool":  {func(in *DASTPlanInput) { in.Runs = dynRuns("nuclei") }, 0},
+		"parameter not sent": {without(dast.Endpoint{Client: "zap", Method: "GET", Path: "/search", Normal: true, Params: []string{"page"}}), 1},
+		"parameter refused":  {without(dast.Endpoint{Client: "zap", Method: "GET", Path: "/search", Last: 403, Params: []string{"q"}}), 1},
+		"parameter of POST":  {without(dast.Endpoint{Client: "zap", Method: "POST", Path: "/search", Normal: true, Params: []string{"q"}}), 1},
+		"nuclei's parameter": {without(dast.Endpoint{Client: "nuclei", Method: "GET", Path: "/search", Normal: true, Params: []string{"q"}}), 1},
+		"tool failed":        {func(in *DASTPlanInput) { in.Runs[0].Status = sandbox.Failed }, 0},
+		"other tool":         {func(in *DASTPlanInput) { in.Runs = dynRuns("nuclei") }, 0},
 	} {
 		in := DASTPlanInput{ScanID: uuid.New(), Runs: dynRuns("zap"), Proof: good(), GuardRatio: 0.5,
 			Existing: []DASTIssue{dynIssue(xss, issuestate.Open), dynIssue(header, issuestate.InProgress)}}
@@ -79,6 +87,22 @@ func TestDASTFixNeedsProof(t *testing.T) {
 		if err != nil || len(p.Fix) != c.want {
 			t.Errorf("%s: fixed %d, want %d (%v)", name, len(p.Fix), c.want, err)
 		}
+	}
+}
+
+// A name that would only be a stored parameter's after cutting or cleaning it
+// isn't that parameter.
+func TestSentParams(t *testing.T) {
+	long := strings.Repeat("a", 256)
+	got := SentParams([]dast.Endpoint{
+		{Client: "zap", Method: "GET", Path: "/a", Normal: true, Params: []string{"q", "", long, long + "b", "x\x00", " y", "z\u202e", "items[0].id"}},
+		{Client: "zap", Method: "GET", Path: "/a", Normal: true, Params: []string{"other"}},
+		{Client: "evil", Method: "GET", Path: "/a", Normal: true, Params: []string{"q"}},
+		{Client: "zap", Method: "GET", Path: "no", Normal: true, Params: []string{"q"}},
+	})
+	want := map[dast.EndpointKey]map[string]bool{{Tool: "zap", Method: "GET", Path: "/a"}: {"q": true, long: true, "items[0].id": true, "other": true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%v", got)
 	}
 }
 

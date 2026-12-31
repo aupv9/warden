@@ -276,6 +276,8 @@ func (r *Repo) MarkScanQueued(ctx context.Context, scanID uuid.UUID) error {
 	return mapErr(err)
 }
 
+// MarkScanCancelled leaves a dynamic scan's heartbeat: it tells that the worker
+// may still be cleaning up on the target (launch.Create).
 func (r *Repo) MarkScanCancelled(ctx context.Context, scanID uuid.UUID) error {
 	_, err := r.tx.Exec(ctx, `UPDATE scan SET status = 'cancelled', finished_at = now() WHERE id = $1`, scanID)
 	return mapErr(err)

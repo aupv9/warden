@@ -218,7 +218,7 @@ func scan(t *testing.T, ctx context.Context, in engine.Input) (engine.Output, []
 	if code := Main(ctx, src, out, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	o, err := Tool{}.Parse(out+"/"+Tool{}.Spec(in).SarifName, in)
+	o, err := Tool{}.Parse(t.Context(), out+"/"+Tool{}.Spec(in).SarifName, in)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,8 +4,11 @@
 package report
 
 import (
+	"bytes"
 	"cmp"
+	"context"
 	"html"
+	"io"
 	"maps"
 	"regexp"
 	"slices"
@@ -30,6 +33,21 @@ const (
 	MaxFindings = 5000
 	maxURLs     = 10_000
 )
+
+// Reader is r until ctx is done.
+func Reader(ctx context.Context, r io.Reader) io.Reader { return ctxReader{ctx, r} }
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(b []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(b)
+}
 
 // Text is s without control and invisible formatting characters (which could
 // reorder what a reader sees), at most n bytes.
@@ -62,7 +80,6 @@ func Line(s string, n int) string {
 
 var (
 	breaks = regexp.MustCompile(`(?i)</p\s*>|<br\s*/?>|</li\s*>`)
-	tag    = regexp.MustCompile(`(?s)<!--.*?-->|</?[a-zA-Z!?][^<>]*>`)
 	blank  = regexp.MustCompile(`\n\s*\n\s*`)
 )
 
@@ -73,14 +90,54 @@ func Plain(s string) string {
 	}
 	// Characters go first: without one in its middle, "<\x00b>" is a tag.
 	s = Text(breaks.ReplaceAllString(html.UnescapeString(s), "\n"), len(s))
-	for {
-		t := tag.ReplaceAllString(s, "")
-		if t == s {
-			break
+	return Text(strings.TrimSpace(blank.ReplaceAllString(stripTags(s), "\n\n")), MaxText)
+}
+
+// stripTags removes comments and tags until none is left, also those that
+// removing another one puts together ("<scr<b>ipt>"). One pass and a stack: a
+// target can shape this text, and with nested tags anything that starts over
+// after each one takes minutes.
+func stripTags(s string) string {
+	out := make([]byte, 0, len(s))
+	var open []int // where in out each "<" and each ">" that was kept is
+	comment, lastEnd := -1, strings.LastIndex(s, "-->")
+	cut := func(to int) {
+		out = out[:to]
+		for len(open) > 0 && open[len(open)-1] >= to {
+			open = open[:len(open)-1]
 		}
-		s = t // removing one tag can put another together
+		if comment >= to {
+			comment = -1
+		}
 	}
-	return Text(strings.TrimSpace(blank.ReplaceAllString(s, "\n\n")), MaxText)
+	for i := range len(s) {
+		if s[i] == '>' {
+			if comment >= 0 && bytes.HasSuffix(out[comment+len("<!--"):], []byte("--")) {
+				cut(comment)
+				continue
+			}
+			// A comment's own ">" ends nothing while its "-->" is still to come.
+			if n := len(open); n > 0 && startsTag(out[open[n-1]:]) && (open[n-1] != comment || i > lastEnd) {
+				cut(open[n-1])
+				continue
+			}
+		}
+		if s[i] == '<' || s[i] == '>' {
+			open = append(open, len(out))
+		}
+		out = append(out, s[i])
+		if comment < 0 && s[i] == '-' && bytes.HasSuffix(out, []byte("<!--")) {
+			comment = len(out) - len("<!--")
+		}
+	}
+	return string(out)
+}
+
+// startsTag: b starts like a tag or a declaration, not like "a < b".
+func startsTag(b []byte) bool {
+	b = bytes.TrimPrefix(b, []byte("<"))
+	b = bytes.TrimPrefix(b, []byte("/"))
+	return len(b) > 0 && (b[0] == '!' || b[0] == '?' || b[0]|0x20 >= 'a' && b[0]|0x20 <= 'z')
 }
 
 var method = regexp.MustCompile(`^[A-Z]{1,16}$`)

@@ -37,6 +37,10 @@ type Request struct {
 	Now             time.Time
 }
 
+// HeartbeatStale is how old a running scan's heartbeat gets before its worker
+// counts as dead: several missed beats.
+const HeartbeatStale = "2 minutes"
+
 // Refusals besides the dast.Err* codes. The last four are about the target's
 // settings or the request, not about permission: the API answers them with 422.
 const (
@@ -257,9 +261,11 @@ func Create(ctx context.Context, db DB, r Request) (uuid.UUID, error) {
 	if _, err := t.Decide(r.Profile, scenarios, r.Now); err != nil {
 		return uuid.Nil, err
 	}
+	// A cancelled scan may still be cleaning up on the target. Its worker clears
+	// the heartbeat when it is done; one that was only queued never had any.
 	var running bool
 	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scan WHERE dast_target_id = $1 AND kind = 'dast'
-		AND status IN ('queued', 'running'))`, t.ID).Scan(&running); err != nil {
+		AND (status IN ('queued', 'running') OR status = 'cancelled' AND heartbeat_at > now() - $2::interval))`, t.ID, HeartbeatStale).Scan(&running); err != nil {
 		return uuid.Nil, err
 	}
 	if running {

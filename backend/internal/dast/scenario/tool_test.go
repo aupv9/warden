@@ -2,7 +2,9 @@ package scenario
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -77,7 +79,7 @@ func enc(v any) []byte { b, _ := json.Marshal(v); return b }
 func TestParseReport(t *testing.T) {
 	in := exampleInput()
 	in.Spec = &apispec.API{Operations: []apispec.Operation{{Method: "GET", Path: "/orders/{orderId}"}}}
-	out, err := parseReport(enc(reportOf(in, dast.Violated)), in)
+	out, err := parseReport(t.Context(), enc(reportOf(in, dast.Violated)), in)
 	if err != nil || len(out.Findings) != 11 || len(out.Passed) != 0 || len(out.Outcomes) != 6 {
 		t.Fatalf("%+v %v", out, err)
 	}
@@ -94,7 +96,7 @@ func TestParseReport(t *testing.T) {
 	if f := find("biz.negative-quantity", "total-not-lower"); f.Method != "GET" || f.Path != "/carts/{id}" {
 		t.Errorf("%+v", f)
 	}
-	out, _ = parseReport(enc(reportOf(in, dast.Passed)), in)
+	out, _ = parseReport(t.Context(), enc(reportOf(in, dast.Passed)), in)
 	if len(out.Findings) != 0 || len(out.Passed) != 9 || !out.Passed[[2]string{"biz.voucher-once", "rejected"}] {
 		t.Errorf("%+v", out)
 	}
@@ -105,7 +107,7 @@ func TestParseReport(t *testing.T) {
 	if r.Scenarios[0].Key != "order-access" {
 		t.Fatal(r.Scenarios[0].Key)
 	}
-	if out, err = parseReport(enc(r), in); err != nil || len(out.Findings) != 1 || len(out.Outcomes) != 1 {
+	if out, err = parseReport(t.Context(), enc(r), in); err != nil || len(out.Findings) != 1 || len(out.Outcomes) != 1 {
 		t.Errorf("%+v %v", out, err)
 	}
 }
@@ -117,7 +119,7 @@ func TestHostileReport(t *testing.T) {
 		"unknown scenario": `{"scenarios":[{"key":"other","version":1}]}`, "other version": `{"scenarios":[{"key":"admin-only","version":9}]}`,
 		"twice": `{"scenarios":[{"key":"admin-only","version":1},{"key":"admin-only","version":1}]}`,
 	} {
-		if out, err := parseReport([]byte(b), in); err == nil {
+		if out, err := parseReport(t.Context(), []byte(b), in); err == nil {
 			t.Errorf("%s: %+v", name, out)
 		}
 	}
@@ -136,18 +138,18 @@ func TestHostileReport(t *testing.T) {
 		for i := range r.Scenarios {
 			change(&r.Scenarios[i])
 		}
-		out, err := parseReport(enc(r), in)
+		out, err := parseReport(t.Context(), enc(r), in)
 		if err != nil || len(out.Passed)+len(out.Findings)+len(out.Rules) > 0 || len(out.Outcomes) != 6 ||
 			out.Outcomes[0].Result != dast.Inconclusive || out.Outcomes[0].Reason == nil {
 			t.Errorf("%s: %+v %v", name, out, err)
 		}
 	}
-	if out, err := parseReport([]byte(`{"scenarios":[]}`), in); err != nil || out.Outcomes[5].Result != dast.Inconclusive {
+	if out, err := parseReport(t.Context(), []byte(`{"scenarios":[]}`), in); err != nil || out.Outcomes[5].Result != dast.Inconclusive {
 		t.Errorf("%+v %v", out, err)
 	}
 	r := reportOf(in, dast.Violated)
 	r.Scenarios[0].Asserts[0].Actual = "a\r\nb\x00\u202e" + strings.Repeat("é", 9999)
-	out, err := parseReport(enc(r), in)
+	out, err := parseReport(t.Context(), enc(r), in)
 	if m := out.Findings[0].Evidence.Match; err != nil || len(m) > maxCell || strings.ContainsAny(m, "\r\n\x00\u202e") || !utf8.ValidString(m) {
 		t.Errorf("%q", m)
 	}
@@ -155,7 +157,12 @@ func TestHostileReport(t *testing.T) {
 	f, _ := os.Create(big)
 	_ = f.Truncate(maxReport + 1)
 	_ = f.Close()
-	if _, err := (Tool{}).Parse(big, in); err == nil {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if out, err := parseReport(ctx, []byte(`{"scenarios":[]}`), in); !errors.Is(err, context.Canceled) || len(out.Outcomes) > 0 {
+		t.Error("read on after the scan was stopped", err)
+	}
+	if _, err := (Tool{}).Parse(t.Context(), big, in); err == nil {
 		t.Error("too large")
 	}
 }
@@ -205,7 +212,7 @@ func TestSizes(t *testing.T) {
 	if len(b) > maxReport {
 		t.Errorf("a report of %d bytes", len(b))
 	}
-	out, err := parseReport(b, in)
+	out, err := parseReport(t.Context(), b, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +233,7 @@ func FuzzReport(f *testing.F) {
 	}
 	f.Add([]byte(`{"scenarios":[{"key":"admin-only","version":1,"reason":"\u202e","steps":[],"asserts":[],"leftover":[]}]}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		out, err := parseReport(b, in)
+		out, err := parseReport(t.Context(), b, in)
 		if err != nil {
 			return
 		}

@@ -94,11 +94,12 @@ func TestDASTLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	endpoints := []dast.Endpoint{{Client: "zap", Method: "GET", Path: fs[0].Path, Last: 200, Requests: 3, Normal: true},
+	endpoints := []dast.Endpoint{{Client: "zap", Method: "GET", Path: fs[0].Path, Last: 200, Requests: 3, Normal: true, Params: []string{fs[0].Param}},
 		{Client: "nuclei", Method: "GET", Path: fs[0].Path, Last: 200, Requests: 2, Normal: true},
 		{Client: "zap", Method: "GET", Path: "/guess", Last: 404, Requests: 1}, {Client: "zap", Method: "POST", Path: "/described", Last: 500, Requests: 1},
 		{Client: "zap", Method: "get", Path: "/bad"}, {Client: "zap", Method: "GET", Path: "bad"}}
-	proof := dast.Proof{Complete: true, Rules: map[string]map[string]bool{"zap": {"40012": true, "10038": true}}, Normal: results.NormalEndpoints(endpoints)}
+	proof := dast.Proof{Complete: true, Rules: map[string]map[string]bool{"zap": {"40012": true, "10038": true}}, Normal: results.NormalEndpoints(endpoints),
+		Params: results.SentParams(endpoints)}
 	scan := func(in results.DASTInput) (uuid.UUID, results.DASTPlan) {
 		t.Helper()
 		in.ScanID, in.TargetID, in.Target, in.Runs = f.dastScan(target, version, "shop", "zap"), target, dast.TargetName("shop"), ok("zap")
@@ -184,5 +185,34 @@ func TestDASTLifecycle(t *testing.T) {
 	})
 	if _, err := f.processDAST(results.DASTInput{ScanID: dyn, TargetID: target, Target: dast.TargetName("shop"), Runs: ok("zap"), Proof: proof}); !errors.Is(err, results.ErrScanNotRunning) {
 		t.Fatal("a cancelled scan was stored", err)
+	}
+}
+
+// Storing a scan while another one is started on its target: both lock the
+// target and then the project, so neither is a deadlock's victim.
+func TestDASTLockOrder(t *testing.T) {
+	f := newFixture(t)
+	target, version := f.dastTarget("shop")
+	scan := f.dastScan(target, version, "shop", "zap")
+	stored := make(chan error, 1)
+	ctx := context.Background()
+	err := db.WithOrg(ctx, appPool, f.org, func(tx pgx.Tx) error {
+		var x any
+		if err := tx.QueryRow(ctx, `SELECT id FROM dast_target WHERE id = $1 FOR UPDATE`, target).Scan(&x); err != nil {
+			return err
+		}
+		go func() {
+			_, err := f.processDAST(results.DASTInput{ScanID: scan, TargetID: target, Target: dast.TargetName("shop"), Runs: ok("zap"),
+				Endpoints: []dast.Endpoint{{Client: "zap", Method: "GET", Path: "/new", Last: 200, Normal: true}}})
+			stored <- err
+		}()
+		time.Sleep(500 * time.Millisecond)
+		return tx.QueryRow(ctx, `SELECT id FROM project WHERE id = $1 FOR SHARE`, f.project).Scan(&x)
+	})
+	if err != nil {
+		t.Error("starting a scan:", err)
+	}
+	if err := <-stored; err != nil {
+		t.Error("storing one:", err)
 	}
 }

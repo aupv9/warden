@@ -135,7 +135,7 @@ func (e fakeEngine) Spec(engine.Input) sandbox.ToolSpec {
 	}
 	return s
 }
-func (e fakeEngine) Parse(string, engine.Input) (engine.Output, error) {
+func (e fakeEngine) Parse(context.Context, string, engine.Input) (engine.Output, error) {
 	return e.w.outputs[e.name], nil
 }
 
@@ -277,7 +277,7 @@ func (w *dynWorld) good() {
 	n.Tool = "nuclei"
 	w.outputs["nuclei"] = engine.Output{Findings: []dast.Finding{n}, Rules: map[string]bool{"cve-x": true}}
 	w.report = dast.EgressReport{Requests: 120, Blocked: map[string]int64{"scope": 3}, TLS: &dast.TLSInfo{}, Endpoints: []dast.Endpoint{
-		{Client: "zap", Method: "GET", Path: "/search", Last: 200, Requests: 100, Normal: true},
+		{Client: "zap", Method: "GET", Path: "/search", Last: 200, Requests: 100, Normal: true, Params: []string{"q"}},
 		{Client: "nuclei", Method: "GET", Path: "/items/{id}", Last: 200, Requests: 20, Normal: true}}}
 }
 
@@ -459,7 +459,7 @@ func TestDASTWeakScansFixNothing(t *testing.T) {
 		"never signed in": {func() { w.auth["alice"] = dast.AuthFailed }, "failed", dast.ErrAuthFailed, open},
 		"endpoint down": {func() {
 			for i := range w.report.Endpoints {
-				w.report.Endpoints[i].Normal = false
+				w.report.Endpoints[i].Normal, w.report.Endpoints[i].Last = false, 503
 			}
 		}, "completed", "", open},
 		"proxy lost":            {func() { w.report.Halted = dast.ErrEgress }, "failed", dast.ErrEgress, open},
@@ -491,7 +491,7 @@ func TestDASTWeakScansFixNothing(t *testing.T) {
 		if status != c.status || code != c.code || w.issueStates() != c.fixed {
 			t.Errorf("%s: %s %s, issues %s", name, status, code, w.issueStates())
 		}
-		if status == "partial" && dast.GateProblem(status, &sum) == "" {
+		if status != "failed" && dast.GateProblem(status, &sum) == "" {
 			t.Errorf("%s: passes the gate", name)
 		}
 		if slices.Contains([]string{dast.ErrNotVerified, dast.ErrTargetBlocked, dast.ErrNotApproved, dast.ErrOutsideWindow, dast.ErrDisabled}, code) && len(w.procs) != proxies {

@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/dast/scenario"
@@ -95,7 +99,8 @@ func (r *dastRun) collect(t *dastTraffic) collected {
 		signedOut[a] = t.report.Auth[a] != dast.AuthOK
 	}
 	complete := t.cut == "" && t.report.Halted == "" && c.auth != dast.AuthFailed && c.auth != dast.AuthLost && c.normal >= r.config.MinEndpoints
-	proof := dast.Proof{Rules: map[string]map[string]bool{}, Normal: results.NormalEndpoints(t.report.Endpoints), Passed: map[[2]string]bool{}}
+	proof := dast.Proof{Rules: map[string]map[string]bool{}, Normal: results.NormalEndpoints(t.report.Endpoints),
+		Params: results.SentParams(t.report.Endpoints), Passed: map[[2]string]bool{}}
 	if t.report.TLS != nil {
 		// The proxy looked at the certificate itself.
 		proof.Normal[dast.EndpointKey{Tool: dast.ToolTLS, Method: "GET", Path: "/"}] = true
@@ -106,6 +111,9 @@ func (r *dastRun) collect(t *dastTraffic) collected {
 	for _, tool := range slices.Sorted(maps.Keys(t.outputs)) {
 		out := t.outputs[tool]
 		proof.Rules[tool] = out.Rules
+		if out.Incomplete {
+			complete, c.partial = false, true
+		}
 		for _, w := range out.Warnings {
 			c.warnings = append(c.warnings, tool+": "+w)
 		}
@@ -256,6 +264,27 @@ func (t *dastTraffic) summary(r *dastRun) dast.Summary {
 	return s
 }
 
+// retested reports whether a retest looked again at what its issue is about.
+// It did if it found the issue again, or could show it fixed. Nothing found
+// because the page was down, or its parameter wasn't sent, isn't a clean scan.
+func (r *dastRun) retested(c collected) bool {
+	t := r.row.Retest
+	if slices.ContainsFunc(c.findings, func(f results.DASTFinding) bool { return f.Fingerprint == r.row.RetestPrint }) {
+		return true
+	}
+	if r.row.RetestTool == dast.ToolScenario {
+		// A race that passed fixes nothing, but it was tried.
+		return slices.ContainsFunc(c.outcomes, func(o dast.ScenarioOutcome) bool {
+			return slices.ContainsFunc(o.Asserts, func(a dast.AssertOutcome) bool { return a.ID == t.Param && a.Result != dast.Inconclusive })
+		})
+	}
+	method, path := t.Method, t.Path
+	if r.row.RetestSiteWide {
+		method, path = "GET", results.SiteWidePath
+	}
+	return c.proof.Fixed(r.row.RetestTool, t.RuleID, method, path, t.Param)
+}
+
 // digest collects what the tools reported, cleaned and screened.
 func (r *dastRun) digest(ctx context.Context, t *dastTraffic, late bool) (collected, error) {
 	c := r.collect(t)
@@ -308,13 +337,20 @@ func (r *dastRun) store(ctx context.Context, t *dastTraffic) error {
 	if sum.Scenarios == nil {
 		sum.Scenarios = []dast.ScenarioOutcome{}
 	}
+	// An inconclusive scenario says so itself, with its reason.
+	doubt := slices.ContainsFunc(c.outcomes, func(o dast.ScenarioOutcome) bool { return o.Result == dast.Inconclusive })
+	if r.row.Retest != nil && !doubt {
+		sum.MinEndpoints, sum.Endpoints = 1, 0
+		if r.retested(c) {
+			sum.Endpoints = 1
+		}
+	}
 	fitSummary(&sum)
 	status := orchestrator.Completed
 	if t.cut != "" || c.partial || c.auth == dast.AuthFailed || c.auth == dast.AuthLost ||
 		slices.ContainsFunc(t.runs, func(run sandbox.ToolRun) bool {
 			return run.Status != sandbox.Succeeded && run.Status != sandbox.Skipped
-		}) ||
-		slices.ContainsFunc(c.outcomes, func(o dast.ScenarioOutcome) bool { return o.Result == dast.Inconclusive }) {
+		}) || doubt {
 		status = orchestrator.Partial
 	}
 	return r.record(ctx, t, c, sum, status, "")
@@ -339,9 +375,61 @@ func (r *dastRun) storeTLS(ctx context.Context, t *dastTraffic) (stored bool, er
 	return true, nil
 }
 
+// recordRetries are the pauses between tries to store a scan: a deadlock is
+// over at once, a failover takes a while. Tests shorten them.
+var recordRetries = []time.Duration{200 * time.Millisecond, 2 * time.Second, 10 * time.Second, 30 * time.Second}
+
+// record stores everything in one transaction. It tries again when the
+// database, not the data, was the trouble: the scan can't be run again.
 func (r *dastRun) record(ctx context.Context, t *dastTraffic, c collected, sum dast.Summary, status orchestrator.ScanStatus, code string) error {
 	var plan results.DASTPlan
+	var err error
+	for try := 0; ; try++ {
+		plan, err = r.recordOnce(ctx, t, c, sum, status, code)
+		if try > 0 && errors.Is(err, results.ErrScanNotRunning) && r.recorded(ctx, status, code) {
+			err = nil // the last try was committed and only its answer got lost
+		}
+		if err == nil || try == len(recordRetries) || !dbTrouble(err) {
+			break
+		}
+		r.log.Warn("dynamic scan's results not stored; trying again", "err", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(recordRetries[try]):
+		}
+	}
+	if err != nil {
+		return errors.Join(errDASTStored, err)
+	}
+	metrics.ScanFinished(dast.Kind, string(status), time.Since(r.started))
+	r.log.Info("dynamic scan finished", "status", status, "requests", sum.Requests, "endpoints", sum.Endpoints, "cut", t.cut,
+		"new", plan.Stats.New, "fixed", plan.Stats.Fixed, "reopened", plan.Stats.Reopened, "total", plan.Stats.Total,
+		"needs_confirmation", plan.NeedsConfirmation)
+	return nil
+}
+
+// recorded: the scan already has this very result, which only record writes.
+func (r *dastRun) recorded(ctx context.Context, status orchestrator.ScanStatus, code string) (same bool) {
 	err := r.tx(ctx, func(db DB) error {
+		return db.QueryRow(ctx, `SELECT status = $2 AND coalesce(error_code, '') = $3 FROM scan WHERE id = $1`, r.scan, string(status), code).Scan(&same)
+	})
+	return err == nil && same
+}
+
+// dbTrouble: a deadlock, a lost connection or a server that went away.
+func dbTrouble(err error) bool {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return pe.Code == "40P01" || pe.Code == "40001" || strings.HasPrefix(pe.Code, "08") || strings.HasPrefix(pe.Code, "57P")
+	}
+	var ce *pgconn.ConnectError
+	var ne net.Error
+	return pgconn.SafeToRetry(err) || errors.As(err, &ce) || errors.As(err, &ne) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func (r *dastRun) recordOnce(ctx context.Context, t *dastTraffic, c collected, sum dast.Summary, status orchestrator.ScanStatus, code string) (plan results.DASTPlan, err error) {
+	err = r.tx(ctx, func(db DB) error {
 		var err error
 		plan, err = results.ProcessDAST(ctx, db, results.DASTInput{
 			OrgID: r.org, ProjectID: r.row.ProjectID, ScanID: r.scan, TargetID: r.row.TargetID, Target: r.row.Target, Status: string(status), ErrorCode: code,
@@ -353,14 +441,7 @@ func (r *dastRun) record(ctx context.Context, t *dastTraffic, c collected, sum d
 		}
 		return skipUnfinishedTools(ctx, db, r.org, r.scan, r.row.Tools, r.e.DAST.toolImages())
 	})
-	if err != nil {
-		return errors.Join(errDASTStored, err)
-	}
-	metrics.ScanFinished(dast.Kind, string(status), time.Since(r.started))
-	r.log.Info("dynamic scan finished", "status", status, "requests", sum.Requests, "endpoints", sum.Endpoints, "cut", t.cut,
-		"new", plan.Stats.New, "fixed", plan.Stats.Fixed, "reopened", plan.Stats.Reopened, "total", plan.Stats.Total,
-		"needs_confirmation", plan.NeedsConfirmation)
-	return nil
+	return plan, err
 }
 
 // fitSummary makes s fit its column: details go first, then outcomes, the
