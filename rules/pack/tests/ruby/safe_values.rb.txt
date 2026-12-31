@@ -1,0 +1,168 @@
+class ReportsController < ApplicationController
+  NAME = /\A[a-z]+\z/
+
+  def escaped
+    # ok: sql-injection
+    User.where("name = #{ActiveRecord::Base.connection.quote(params[:name])}")
+    # ok: sql-injection
+    User.where("#{User.connection.quote_column_name(params[:column])} = 1")
+    like = User.sanitize_sql_like(params[:name])
+    # ok: sql-injection
+    User.where("name LIKE '#{like}'")
+    # ruleid: sql-injection
+    User.where("name = '#{params[:name].strip}'")
+  end
+
+  def fallback
+    sort = %w[name age].include?(params[:sort]) ? params[:sort] : "name"
+    # ok: sql-injection
+    User.find_by_sql("SELECT * FROM users ORDER BY #{sort}")
+  end
+
+  def fallback_of_another
+    other = %w[name age].include?(params[:other]) ? "name" : params[:sort]
+    # ruleid: sql-injection
+    User.find_by_sql("SELECT * FROM users ORDER BY #{other}")
+  end
+
+  def flag
+    by_time = params[:order] && %w[created_at seen_at].include?(params[:order])
+    if by_time
+      order = "users.#{params[:order]} DESC"
+    end
+    # ok: sql-injection
+    User.find_by_sql(order)
+  end
+
+  def whole_match
+    name = params[:name]
+    return unless name.match?(/\A[a-z]+\z/)
+    # ok: command-injection
+    system("report #{name}")
+  end
+
+  def whole_match_constant
+    name = params[:name]
+    return unless name =~ NAME
+    # ok: command-injection
+    system("report #{name}")
+  end
+
+  # ^ and $ match at each line: "x\n; id" passes.
+  def line_match
+    name = params[:name]
+    return unless name.match?(/^[a-z]+$/)
+    # ruleid: command-injection
+    system("report #{name}")
+  end
+
+  def known_name
+    id = params[:id]
+    raise ActiveRecord::RecordNotFound unless SiteSetting.has_setting?(id)
+    # ok: code-injection
+    SiteSetting.public_send(id)
+  end
+
+  def answers
+    # ruleid: code-injection
+    current_user.public_send(params[:id]) if current_user.respond_to?(params[:id])
+  end
+
+  def configured_host
+    # ok: ssrf
+    HTTParty.get("#{Settings.api_url}/items/#{params[:id]}")
+    # ruleid: ssrf
+    HTTParty.get("#{URI.parse(params[:url])}/items")
+  end
+
+  def cleaned
+    name = params[:name].gsub(/[^a-z0-9_-]/, "")
+    # ok: command-injection
+    system("report #{name}")
+    kept = params[:name].delete("^a-z")
+    # ok: sql-injection
+    Item.where("name = '#{kept}'")
+    # Spaces and ";" stay.
+    loose = params[:name].gsub(/[^a-z ;]/, "")
+    # ruleid: command-injection
+    system("report #{loose}")
+    quoted = params[:name].tr("^a-z'", "")
+    # ruleid: sql-injection
+    Item.where("name = '#{quoted}'")
+  end
+
+  def numbers
+    ids = params[:ids].split(",").map(&:to_i)
+    # ok: sql-injection
+    Item.where("id IN (#{ids.join(',')})")
+    raw = params[:ids].split(",")
+    # ruleid: sql-injection
+    Item.where("id IN (#{raw.join(',')})")
+  end
+
+  def table_of_the_source
+    column = { "name" => "u.name", "age" => "u.age" }[params[:sort]]
+    # ok: sql-injection
+    Item.order(Arel.sql("#{column} DESC"))
+    found = params[:sort].presence_in(%w[name age])
+    # ok: sql-injection
+    Item.order(Arel.sql("#{found} DESC"))
+  end
+
+  def filled_table(key)
+    options = {}
+    options[:name] = params[:name]
+    # ruleid: command-injection
+    system("report #{options[key]}")
+  end
+
+  def program_list
+    # ok: command-injection
+    IO.popen(["report", params[:name]])
+    # ruleid: command-injection
+    system(["report", params[:name]].join(" "))
+  end
+
+  def cached
+    # ok: unsafe-deserialization
+    Marshal.load(Rails.cache.read(params[:key]))
+    # ruleid: unsafe-deserialization
+    Marshal.load(params[:data])
+  end
+
+  # "Is this a URL at all?" says nothing about where it leads.
+  def fetch_syntax
+    target = params[:url]
+    return unless valid_url?(target)
+    # ruleid: ssrf
+    HTTParty.get(target)
+  end
+
+  def fetch_syntax_call
+    target = params[:url]
+    validate_url(target)
+    # ruleid: ssrf
+    HTTParty.get(target)
+  end
+
+  def fetch_allowed
+    target = params[:url]
+    return unless allowed_host?(target)
+    # ok: ssrf
+    HTTParty.get(target)
+  end
+
+  def go_syntax
+    target = params[:next]
+    return unless valid_url?(target)
+    # ruleid: open-redirect
+    redirect_to target, allow_other_host: true
+  end
+
+  def go_safe
+    target = params[:next]
+    return unless safe_url?(target)
+    # ok: open-redirect
+    redirect_to target, allow_other_host: true
+  end
+end

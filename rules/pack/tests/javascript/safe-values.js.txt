@@ -1,0 +1,214 @@
+const child_process = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const mysql = require('mysql');
+
+const SORTS = ['name', 'age'];
+
+app.get('/escaped', (req, res) => {
+  // ok: sql-injection
+  db.query('SELECT * FROM users WHERE name = ' + mysql.escape(req.query.name));
+  // ok: sql-injection
+  db.query(`SELECT * FROM users WHERE name = ${connection.escape(req.query.name)} ORDER BY ${mysql.escapeId(req.query.sort)}`);
+  // ruleid: sql-injection
+  db.query('SELECT * FROM users WHERE name = ' + validator.trim(req.query.name));
+});
+
+app.get('/fallback', (req, res) => {
+  const sort = SORTS.includes(req.query.sort) ? req.query.sort : 'name';
+  // ok: sql-injection
+  db.query(`SELECT * FROM users ORDER BY ${sort}`);
+  const order = !SORTS.includes(req.query.sort) ? 'name' : req.query.sort;
+  // ok: sql-injection
+  db.query(`SELECT * FROM users ORDER BY ${order}`);
+});
+
+app.get('/fallback-of-another', (req, res) => {
+  const other = SORTS.includes(req.query.other) ? 'name' : req.query.sort;
+  // ruleid: sql-injection
+  db.query(`SELECT * FROM users ORDER BY ${other}`);
+});
+
+app.post('/many', (req, res) => {
+  const ids = req.body.ids;
+  const marks = ids.map(() => '?').join(',');
+  // ok: sql-injection
+  db.query(`SELECT * FROM users WHERE id IN (${marks})`, ids);
+  const numbered = ids.map((_, i) => `$${i + 1}`).join(',');
+  // ok: sql-injection
+  pool.query(`SELECT * FROM users WHERE id IN (${numbered})`, ids);
+  const quoted = ids.map((id) => `'${id}'`).join(',');
+  // ruleid: sql-injection
+  db.query(`SELECT * FROM users WHERE id IN (${quoted})`);
+});
+
+app.get('/table', (req, res) => {
+  const columns = { name: 'u.name', age: 'u.age' };
+  const column = columns[req.query.sort];
+  // ok: sql-injection
+  db.query(`SELECT * FROM users u ORDER BY ${column}`);
+  // ok: command-injection
+  child_process.exec('report ' + columns[req.query.sort]);
+  const filter = { name: req.query.name };
+  // ruleid: sql-injection
+  db.query(`SELECT * FROM users WHERE name = '${filter['name']}'`);
+});
+
+app.post('/upload', async (req, res) => {
+  for (const f of req.files) {
+    // ok: path-traversal
+    await fs.promises.readFile(f.path);
+    // ruleid: path-traversal
+    await fs.promises.writeFile(path.join('/srv/files', f.originalname), f.buffer);
+  }
+});
+
+app.use(async (ctx, next) => {
+  const paths = Object.values(ctx.request.files ?? {}).flat().map((file) => file.filepath);
+  // ok: path-traversal
+  await Promise.all(paths.map(async (p) => { await fs.readFile(p); }));
+  const names = Object.values(ctx.request.files ?? {}).flat().map((file) => file.originalFilename);
+  // ruleid: path-traversal
+  await Promise.all(names.map(async (p) => { await fs.readFile(p); }));
+});
+
+app.get('/stored', async (req, res) => {
+  const user = await User.findOne({ where: { id: req.params.id } });
+  // ok: path-traversal
+  fs.readFileSync(user.avatarPath);
+  const file = await prisma.file.findUnique({ where: { id: req.params.id } });
+  // ok: path-traversal
+  fs.readFileSync(file.location);
+  const clean = path.normalize(req.query.path).replace(/^(\.\.(\/|\\|$))+/, '');
+  // ok: path-traversal
+  fs.readFile(path.join('/srv/files', clean));
+  const normal = path.normalize(req.query.path);
+  // ruleid: path-traversal
+  fs.readFile(path.join('/srv/files', normal));
+});
+
+app.get('/cleaned', async (req, res) => {
+  const safe = req.query.name.replace(/[^a-z0-9_-]/gi, '');
+  // ok: command-injection
+  exec('report ' + safe);
+  // ok: path-traversal
+  fs.readFileSync('/srv/files/' + safe);
+  // A dot and a slash stay.
+  const loose = req.query.name.replace(/[^a-z./]/g, '');
+  // ruleid: path-traversal
+  fs.readFileSync('/srv/files/' + loose);
+  const digest = crypto.createHash('sha256').update(req.query.name).digest('hex');
+  // ok: path-traversal
+  fs.readFileSync(path.join('/srv/cache', digest));
+  const whole = req.query.file.match(/^([a-z]+)\.json$/);
+  // ok: path-traversal
+  fs.readFileSync(path.join('/srv/files', whole[1]));
+  const any = req.query.file.match(/^(.*)\.json$/);
+  // ruleid: path-traversal
+  fs.readFileSync(path.join('/srv/files', any[1]));
+  const flat = req.query.file.replace(/\.\./g, '');
+  // ok: path-traversal
+  fs.readFileSync(path.join('/srv/files', flat));
+});
+
+app.get('/index-of', (req, res) => {
+  const file = path.resolve('/srv/files', req.query.file);
+  if (file.indexOf('/srv/files/') !== 0) return res.sendStatus(400);
+  // ok: path-traversal
+  fs.readFileSync(file);
+});
+
+app.post('/bound', async (req, res) => {
+  // ok: sql-injection
+  await db.query(sql`select * from items where name = ${req.body.name}`);
+  // ruleid: sql-injection
+  await db.query(`select * from items where name = ${req.body.name}`);
+});
+
+app.post('/login-checked', async (req, res) => {
+  if (typeof req.body.email !== 'string') return res.sendStatus(400);
+  // ok: nosql-injection
+  await User.findOne({ email: req.body.email });
+});
+
+app.post('/login-schema', async (req, res) => {
+  const { value } = schema.validate(req.body);
+  // ok: nosql-injection
+  await User.findOne({ email: value.email });
+});
+
+// An object of operators passes this check too.
+app.post('/login-present', async (req, res) => {
+  if (typeof req.body.email === 'undefined') return res.sendStatus(400);
+  // ruleid: nosql-injection
+  await User.findOne({ email: req.body.email });
+});
+
+// "Is this a URL at all?" says nothing about where it leads.
+app.get('/syntax-early', async (req, res) => {
+  const target = req.query.url;
+  if (!isValidUrl(target)) return res.sendStatus(400);
+  // ruleid: ssrf
+  await axios.get(target);
+});
+
+app.get('/syntax-inside', async (req, res) => {
+  const target = req.query.url;
+  if (validator.isUrl(target)) {
+    // ruleid: ssrf
+    await axios.get(target);
+  }
+});
+
+app.get('/syntax-call', async (req, res) => {
+  const target = req.query.url;
+  checkUrl(target);
+  // ruleid: ssrf
+  await axios.get(target);
+});
+
+app.get('/allowed-host', async (req, res) => {
+  const target = req.query.url;
+  if (!isAllowedHost(target)) return res.sendStatus(400);
+  // ok: ssrf
+  await axios.get(target);
+});
+
+app.get('/safe-url', async (req, res) => {
+  const target = req.query.url;
+  assertSafeUrl(target);
+  // ok: ssrf
+  await axios.get(target);
+});
+
+app.get('/go-syntax', (req, res) => {
+  const target = req.query.next;
+  if (!isValidUrl(target)) return res.sendStatus(400);
+  // ruleid: open-redirect
+  res.redirect(target);
+});
+
+app.get('/go-local', (req, res) => {
+  const target = req.query.next;
+  if (!isLocalUrl(target)) return res.sendStatus(400);
+  // ok: open-redirect
+  res.redirect(target);
+});
+
+app.get('/go-valid-redirect', (req, res) => {
+  const target = req.query.next;
+  if (!isValidRedirect(target)) return res.sendStatus(400);
+  // ok: open-redirect
+  res.redirect(target);
+});
+
+// A stored value is as dangerous as the request's in code, templates and addresses.
+app.get('/stored-code', async (req, res) => {
+  const user = await User.findOne({ where: { id: req.params.id } });
+  // ruleid: code-injection
+  eval(user.name);
+  // ruleid: template-injection
+  pug.compile('p ' + user.name);
+  // ruleid: ssrf
+  await axios.get(user.webhook);
+});

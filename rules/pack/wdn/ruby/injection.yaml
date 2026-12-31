@@ -55,6 +55,97 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # Escaped for SQL
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.$ESC(...)
+              - pattern: $ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: ^(quote|quote_string|quote_column_name|quote_table_name|quote_ident|sanitize_sql\w*|escape_literal|escape_identifier)$
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -75,7 +166,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       # An allow-list
       - by-side-effect: true
@@ -241,6 +332,94 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A list starts the program without a shell.
+      - exact: true
+        patterns:
+          - pattern: "[...]"
+          - pattern-inside: IO.popen([...], ...)
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -261,7 +440,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       # An allow-list
       - by-side-effect: true
@@ -411,6 +590,89 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       - exact: true
         patterns:
           - pattern-either:
@@ -430,7 +692,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       - by-side-effect: true
         patterns:
@@ -572,6 +834,89 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       - exact: true
         patterns:
           - pattern-either:
@@ -591,7 +936,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       - by-side-effect: true
         patterns:
@@ -728,6 +1073,89 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -748,7 +1176,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       # An allow-list
       - by-side-effect: true
@@ -968,6 +1396,90 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+              regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -988,7 +1500,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       # An allow-list
       - by-side-effect: true
@@ -1074,7 +1586,7 @@ rules:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
-              regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][A-Z0-9_:]+\b|[\w.]*(base|config|settings|endpoint|host)))
+              regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][\w:]*(\}|\[|\.\w+[.}\[])|[\w.]*(base|config|settings|endpoint|host)))
       - patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
@@ -1091,7 +1603,8 @@ rules:
                       - pattern: $M.$CHECK($X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
               # uri = URI.parse(url), and a test of uri.host further down
               - patterns:
                   - pattern-either:
@@ -1166,7 +1679,8 @@ rules:
                               end
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1243,6 +1757,90 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+              regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -1263,7 +1861,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       # An allow-list
       - by-side-effect: true
@@ -1349,7 +1947,7 @@ rules:
           - pattern: $STRING
           - metavariable-regex:
               metavariable: $STRING
-              regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][A-Z0-9_:]+\b|[\w.]*(base|config|settings|endpoint|host)))
+              regex: ^"(https?://[^/#"]+/|/[^/#"\\]|[\w-]+/|[^#"]*\?|(https?://)?#\{(@|ENV|[A-Z][\w:]*(\}|\[|\.\w+[.}\[])|[\w.]*(base|config|settings|endpoint|host)))
       - patterns:
           - pattern: $LEFT + $RIGHT
           - metavariable-regex:
@@ -1366,7 +1964,8 @@ rules:
                       - pattern: $M.$CHECK($X, ...)
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
               # uri = URI.parse(url), and a test of uri.host further down
               - patterns:
                   - pattern-either:
@@ -1442,7 +2041,8 @@ rules:
                               end
                   - metavariable-regex:
                       metavariable: $CHECK
-                      regex: ^_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
+                      # A name that tests only the syntax (isValidUrl, valid_url?) says nothing about where it leads.
+                      regex: (?i)^(?!_*(is|has|check|valid|validate|verify|assert|ensure|can)?_*(a|an)?_*((valid|proper|well_?formed|absolute|full|external|remote|https?|web)_*)*(url|uri|link|host|host_?name|domain)s?(_*(is)?_*(string|format|syntax|valid))?\??$)_*(\w*(safe|valid|allowed)\w*\?|(is|has|check|validate|verify)_\w*(url|uri|redirect|host|link|domain)\w*\??)$
           - pattern: $X
       - pattern: url_from(...)
       - pattern: request.fullpath
@@ -1535,6 +2135,89 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -1555,7 +2238,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
 
       # An allow-list
       - by-side-effect: true
@@ -1707,6 +2390,92 @@ rules:
       - pattern: $X.blank?
       - pattern: $X.nil?
       - pattern: $X == $Y
+      - pattern: $LIST.map(&:to_i)
+      - pattern: $LIST.map(&:to_f)
+      - pattern: "$LIST.map { |$E| $E.to_i }"
+      - pattern: "$LIST.map { |$E| Integer($E) }"
+      - pattern: $X.hexdigest(...)
+      # Only letters, digits, "_" and "-" are left.
+      - patterns:
+          - pattern-either:
+              - pattern: $X.gsub($RE, "")
+              - pattern: $X.gsub($RE, "_")
+              - pattern: $X.gsub($RE, "-")
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^/\[\^(\\w|[\w-])+\]\+?/[a-z]*$
+      - patterns:
+          - pattern-either:
+              - pattern: $X.delete($CHARS)
+              - pattern: $X.tr($CHARS, "")
+          - metavariable-regex:
+              metavariable: $CHARS
+              regex: ^["']\^[\w-]+["']$
+      - pattern: $X.parameterize
+      - pattern: $X.presence_in(...)
+      # A value looked up in a table of the source code
+      - exact: true
+        patterns:
+          - pattern: $TABLE[$KEY]
+          - pattern-inside: |
+              $TABLE = {...}
+              ...
+          - pattern-not-inside: |
+              $TABLE = {}
+              ...
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^(?!["':\d])
+      - exact: true
+        pattern: "{...}[$KEY]"
+      - pattern: Marshal.dump(...)
+      - exact: true
+        pattern: Rails.cache.$READ(...)
+      # A test the application has for such names: Setting.has_setting?(name)
+      - by-side-effect: true
+        patterns:
+          - pattern: $OBJ.$CHECK($X)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: ^(has|valid|allow|allowed|permitted|known|supported)\w*\?$
+          - focus-metavariable: $X
+      # The whole value matches a pattern (^ and $ would be one line's)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X =~ $RE
+              - pattern: $X !~ $RE
+              - pattern: $X.match?($RE)
+              - pattern: $RE.match?($X)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: (?s)^(/\\A.*\\[zZ]\)?/[a-z]*|[A-Z]\w*(::\w+)*)$
+          - focus-metavariable: $X
+      # ALLOWED.include?(x) ? x : fallback
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$ALLOWED.include?($X) ? $X : $ELSE"
+              - pattern-inside: "$X.in?($ALLOWED) ? $X : $ELSE"
+              - pattern-inside: "$ALLOWED.key?($X) ? $X : $ELSE"
+          - pattern: $X
+      # ok = x && ALLOWED.include?(x), then: if ok
+      - patterns:
+          - pattern-inside: |
+              $OK = <... $ALLOWED.include?($X) ...>
+              ...
+          - pattern-inside: |
+              if $OK
+                ...
+              end
+          - pattern: $X
+      # when "a", "b": the value is one of them
+      - patterns:
+          - pattern-inside: |
+              case $X
+              when "...", ...
+                ...
+              end
+          - pattern: $X
       # A record found by a request value isn't that value.
       - exact: true
         patterns:
@@ -1727,7 +2496,7 @@ rules:
               regex: ^(?!(File|IO|Dir|FileUtils|Pathname|Tempfile|URI|URL|Addressable|CGI|Rack|Base64|JSON|ERB|Haml|Slim|Liquid|String|Array|Hash|Kernel|Open3|Marshal|YAML|Psych|Oj|HTTParty|Faraday|RestClient|Excon|HTTP|Typhoeus|Net|OpenURI|Down|Shellwords|Rails|ActiveSupport|ActiveRecord|Arel|Nokogiri|Zlib|Regexp|Digest|OpenSSL)\b)[A-Z]
           - metavariable-regex:
               metavariable: $CALL
-              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new)$)
+              regex: ^(?!(where|rewhere|having|joins|from|select|group|find_by_sql|count_by_sql|delete_by|destroy_by|exists\?|update_all|lock|execute|exec_query|select_all|select_one|select_value|select_values|select_rows|query|exec|exec_params|async_exec|fetch|run|all|order|reorder|pluck|send|public_send|new|\w+\?)$)
     pattern-sinks:
       - patterns:
           - pattern-either:

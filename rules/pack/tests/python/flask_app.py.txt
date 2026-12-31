@@ -1,10 +1,14 @@
+import hashlib
 import os
 import pickle
+import re
 import subprocess
 import tarfile
+from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import flask
+import psycopg2.sql
 import requests
 import yaml
 from flask import Flask, redirect, render_template_string, request, send_file, url_for
@@ -189,3 +193,88 @@ def unpack_checked(path, target):
     with tarfile.open(path) as tar:
         # ok: zip-slip
         tar.extractall(target, filter="data")
+
+
+@app.route("/table/<name>")
+def table(name):
+    # ok: sql-injection
+    cur.execute(psycopg2.sql.SQL("SELECT * FROM {}").format(psycopg2.sql.Identifier(name)))
+    # ruleid: sql-injection
+    cur.execute(psycopg2.sql.SQL("SELECT * FROM " + name))
+
+
+@app.route("/cleaned")
+def cleaned():
+    name = re.sub(r"[^a-z0-9_-]", "", request.args["name"])
+    # ok: command-injection
+    subprocess.run("report " + name, shell=True)
+    # ok: path-traversal
+    open("/srv/files/" + name)
+    # A dot and a slash stay.
+    loose = re.sub(r"[^a-z./]", "", request.args["name"])
+    # ruleid: path-traversal
+    open("/srv/files/" + loose)
+    digest = hashlib.sha256(request.args["name"].encode()).hexdigest()
+    # ok: path-traversal
+    open("/srv/cache/" + digest)
+
+
+@app.route("/parents")
+def parents():
+    file = (Path("/srv/files") / request.args["name"]).resolve()
+    if Path("/srv/files") not in file.parents:
+        abort(404)
+    # ok: path-traversal
+    return send_file(file)
+
+
+@app.route("/no-parents")
+def no_parents():
+    file = (Path("/srv/files") / request.args["name"]).resolve()
+    # ruleid: path-traversal
+    return send_file(file)
+
+
+# "Is this a URL at all?" says nothing about where it leads.
+@app.route("/fetch-syntax")
+def fetch_syntax():
+    target = request.args["url"]
+    if not is_valid_url(target):
+        abort(400)
+    # ruleid: ssrf
+    requests.get(target)
+
+
+@app.route("/fetch-syntax-call")
+def fetch_syntax_call():
+    target = request.args["url"]
+    validate_url(target)
+    # ruleid: ssrf
+    requests.get(target)
+
+
+@app.route("/fetch-allowed")
+def fetch_allowed():
+    target = request.args["url"]
+    if not is_allowed_host(target):
+        abort(400)
+    # ok: ssrf
+    requests.get(target)
+
+
+@app.route("/go-syntax")
+def go_syntax():
+    target = request.args["next"]
+    if not is_valid_url(target):
+        abort(400)
+    # ruleid: open-redirect
+    return redirect(target)
+
+
+@app.route("/go-safe")
+def go_safe():
+    target = request.args["next"]
+    if not is_safe_url(target):
+        abort(400)
+    # ok: open-redirect
+    return redirect(target)
