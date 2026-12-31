@@ -58,9 +58,8 @@ func TestCodeContextFilter(t *testing.T) {
 	if o := e.do("GET", "/issues/counts?code_context=test", lead, nil).obj(); o["active"] != 2.0 {
 		t.Fatal(o)
 	}
-	a := e.f.AuditLog()
 	e.export("?code_context=test", lead)
-	if a = e.f.AuditLog(); !slices.Equal(a[len(a)-1].Data["code_context"].([]string), []string{"test"}) {
+	if a := e.f.AuditLog(); !slices.Equal(a[len(a)-1].Data["code_context"].([]string), []string{"test"}) {
 		t.Fatal(a[len(a)-1].Data)
 	}
 
