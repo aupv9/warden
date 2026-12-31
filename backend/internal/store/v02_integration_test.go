@@ -350,7 +350,7 @@ func TestUpdateProjectDefaultTools(t *testing.T) {
 		t.Fatal(p)
 	}
 	must(w.svc.UpdateProject(ctx, lead, f.project, in("gitleaks", "joern"))) // no change, no entry
-	if n := w.count(f.id, `SELECT count(*) FROM audit_log WHERE org_id = $1 AND action = 'project.updated' AND entity_id = $2
+	if n := w.count(f.id, `SELECT count(*) FROM audit_log WHERE org_id = $1 AND action = 'project.updated' AND target_id = $2
 		AND data->'default_tools' = '["gitleaks", "joern"]' AND data->'previous_default_tools' = to_jsonb($3::text[])`, f.id, f.project.String(), before); n != 1 {
 		t.Fatal(n)
 	}

@@ -305,10 +305,10 @@ func checkImport(in Input) error {
 // only the external issues of its import tool: the target ('(import) <tool>
 // [<category>]') already names it, and the filter makes sure.
 func loadIssues(ctx context.Context, db DB, projectID uuid.UUID, target string, imp *Import) ([]ExistingIssue, error) {
-	// Opengrep's and Joern's issues are locked first: whether one is a false positive, or
-	// about to be (a pending exception), decides which rules may join it, so
-	// that mustn't change under the plan. Everything that decides on an issue
-	// locks its row.
+	// Opengrep's and Joern's issues are locked first: whether one is a false
+	// positive, or about to be (a pending exception), decides which rules may
+	// join it, so that mustn't change under the plan. Everything that decides on
+	// an issue locks its row.
 	if imp == nil {
 		if _, err := db.Exec(ctx, `SELECT id FROM issue WHERE project_id = $1 AND target = $2 AND tool IN ('opengrep', 'joern') ORDER BY id FOR UPDATE`,
 			projectID, target); err != nil {

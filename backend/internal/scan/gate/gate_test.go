@@ -204,3 +204,35 @@ func TestGateMergesRulesOfOneFlaw(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+// Opengrep's and Joern's findings of one flaw are one row, as they are one issue.
+func TestGateMergesTheTwoTools(t *testing.T) {
+	write := func(rule, uri string) string {
+		doc := st.M{"runs": []any{st.M{
+			"tool": st.M{"driver": st.M{"rules": []any{st.M{"id": rule, "shortDescription": st.M{"text": "t"}, "properties": st.M{"tags": []any{"CWE-78"}}}}}},
+			"results": []any{st.M{"ruleId": rule, "level": "error", "message": st.M{"text": "m"}, "locations": []any{st.M{"physicalLocation": st.M{
+				"artifactLocation": st.M{"uri": uri}, "region": st.M{"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 9}}}}}},
+		}}}
+		b, _ := json.Marshal(doc)
+		f := filepath.Join(t.TempDir(), "x.sarif")
+		if err := os.WriteFile(f, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	src, report := t.TempDir(), filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(filepath.Join(src, "a.py"), []byte("run(x)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const flow = "wdn.flow.python.command-injection"
+	code, out := run(t, Options{Inputs: []Input{{Tool: "joern", File: write(flow, "a.py")}, {Tool: "opengrep", File: write("wdn.a", "/src/a.py")}},
+		FailOn: severity.High, JSONOut: report, SourceRoot: src})
+	var rows []Row
+	b, _ := os.ReadFile(report)
+	if err := json.Unmarshal(b, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 || len(rows) != 1 || rows[0].Tool != "opengrep" || rows[0].Rule != "wdn.a" || len(rows[0].Also) != 1 || rows[0].Also[0].Rule != flow {
+		t.Fatalf("%d\n%s%+v", code, out, rows)
+	}
+}

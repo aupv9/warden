@@ -226,6 +226,31 @@ func TestADecisionOnOneToolsFinding(t *testing.T) {
 	}
 }
 
+// An import can neither report as Joern nor touch what Joern reported, not even
+// with a rule of Joern's name.
+func TestAnImportLeavesJoernAlone(t *testing.T) {
+	r := &repo{t: t}
+	r.step(ran(good, good), "1 open high FLOW", fFlow)
+	fake := fFlow
+	fake.Tool = sarif.ToolExternal
+	in := PlanInput{Import: true, Runs: []sandbox.ToolRun{{Tool: sarif.ToolExternal, Status: good}},
+		RulesLoaded: map[string]map[string]bool{"joern": {fFlow.RuleID: true}}}
+	r.step(in, "1 open high FLOW")
+	p := r.scan(in, fake)
+	if len(p.New) != 1 || p.New[0].Finding.Tool != sarif.ToolExternal || r.issues[0].Status != issuestate.Open {
+		t.Fatalf("%+v %s", p, r)
+	}
+	for _, in := range []Input{
+		{Import: &Import{Tool: "codeql"}, Findings: map[string][]sarif.Finding{"joern": {fFlow}}},
+		{Import: &Import{Tool: "codeql"}, Findings: map[string][]sarif.Finding{sarif.ToolExternal: {fFlow}}},
+		{Import: &Import{Tool: "codeql"}, Runs: []sandbox.ToolRun{{Tool: "joern", Status: good}}},
+	} {
+		if checkImport(in) == nil {
+			t.Errorf("taken: %+v", in)
+		}
+	}
+}
+
 // Whatever the two tools find, fail at or are asked, in any order: nothing is
 // closed while a tool reports it or didn't look, a finding is on an issue, a
 // flaw has one undecided open issue once a scan saw all its rules, and

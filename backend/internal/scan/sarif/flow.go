@@ -57,6 +57,9 @@ func FlowLanguageOf(rel string) string {
 	return ""
 }
 
+// FlowLanguages are the languages Joern reads.
+func FlowLanguages() []string { return slices.Sorted(maps.Keys(flowExt)) }
+
 const (
 	maxFlowRules     = 10_000
 	maxFlowLanguages = 32

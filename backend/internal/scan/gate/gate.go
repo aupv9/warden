@@ -162,6 +162,7 @@ func Run(opts Options, w io.Writer) (int, error) {
 	counts := map[severity.Severity]int{}
 	report := []Row{}
 	blocking := 0
+	var items []flaw.Member
 	for _, in := range opts.Inputs {
 		doc, err := sarif.Load(in.File)
 		if err != nil {
@@ -181,30 +182,32 @@ func Run(opts Options, w io.Writer) (int, error) {
 		if in.ImageLayers != nil {
 			findings = sarif.CollapseImageLayers(findings)
 		}
-		for _, members := range merge(fingerprint.Assign(findings, sarif.Finding.Key, sarif.Finding.Line), accepted) {
-			item, f := members[0], flaw.Merge(members, "")
-			counts[f.Severity]++
-			loc := f.FilePath + ":"
-			if f.StartLine != nil {
-				loc += fmt.Sprint(*f.StartLine)
-			}
-			if c := f.Commit; c != nil {
-				loc += fmt.Sprintf(" in commit %.7s (%d commits)", c.SHA, c.Count)
-			}
-			if l := f.ImageLayer; l != nil {
-				loc += fmt.Sprintf(" in layer %d %.19s (%d layers)", l.Index, l.Digest, l.Count)
-			}
-			row := Row{
-				Fingerprint: item.Fingerprint, Tool: in.Tool, Rule: f.RuleID, Severity: string(f.Severity),
-				Location: loc, Title: f.Title, Accepted: accepted[item.Fingerprint],
-			}
-			for _, m := range members[1:] {
-				row.Also = append(row.Also, AlsoRule{m.Finding.RuleID, m.Fingerprint})
-			}
-			report = append(report, row)
-			if severity.Rank(f.Severity) <= threshold && !row.Accepted {
-				blocking++
-			}
+		items = append(items, fingerprint.Assign(findings, sarif.Finding.Key, sarif.Finding.Line)...)
+	}
+	// All tools' at once: Opengrep and Joern may report one flaw.
+	for _, members := range merge(items, accepted) {
+		item, f := members[0], flaw.Merge(members, "")
+		counts[f.Severity]++
+		loc := f.FilePath + ":"
+		if f.StartLine != nil {
+			loc += fmt.Sprint(*f.StartLine)
+		}
+		if c := f.Commit; c != nil {
+			loc += fmt.Sprintf(" in commit %.7s (%d commits)", c.SHA, c.Count)
+		}
+		if l := f.ImageLayer; l != nil {
+			loc += fmt.Sprintf(" in layer %d %.19s (%d layers)", l.Index, l.Digest, l.Count)
+		}
+		row := Row{
+			Fingerprint: item.Fingerprint, Tool: f.Tool, Rule: f.RuleID, Severity: string(f.Severity),
+			Location: loc, Title: f.Title, Accepted: accepted[item.Fingerprint],
+		}
+		for _, m := range members[1:] {
+			row.Also = append(row.Also, AlsoRule{m.Finding.RuleID, m.Fingerprint})
+		}
+		report = append(report, row)
+		if severity.Rank(f.Severity) <= threshold && !row.Accepted {
+			blocking++
 		}
 	}
 
