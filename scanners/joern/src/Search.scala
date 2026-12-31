@@ -1,5 +1,5 @@
 // Adapted from Joern 4.0.708, dataflowengineoss/queryengine/{Engine,TaskSolver,HeldTaskCompletion}.scala
-// (https://github.com/joernio/joern, by the Joern contributors, Apache License 2.0).
+// (https://github.com/joernio/joern, by the Joern contributors, Apache License 2.0: ../LICENSE.joern).
 //
 // Changed: the search stops at `clean` nodes, so a flow that a check or a conversion ends doesn't hide another way
 // from the same source to the same sink (Joern keeps one path per pair, and filtering paths afterwards loses the
@@ -9,6 +9,7 @@ package warden.flow
 import io.joern.dataflowengineoss.queryengine.*
 import io.joern.dataflowengineoss.queryengine.Engine.*
 import io.joern.dataflowengineoss.semanticsloader.{FlowPath, ParameterNode, Semantics}
+import io.shiftleft.codepropertygraph.generated.Operators
 import io.shiftleft.codepropertygraph.generated.nodes.*
 import io.shiftleft.semanticcpg.language.*
 
@@ -18,8 +19,10 @@ import scala.collection.mutable
 /** Paths, each from a source to a sink, and whether the search ended on its own. */
 case class Found(paths: List[Vector[PathElement]], complete: Boolean)
 
-/** One search, backwards from `sinks` to `sources`, until System.nanoTime reaches `deadline`. */
-class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
+/** One search, backwards from `sinks` to `sources`, until System.nanoTime reaches `deadline`. `stored`: for a use of an
+  * object's field, the values that other methods store in it.
+  */
+class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long, stored: Map[Long, List[CfgNode]] = Map.empty) {
   import Search.*
 
   // Joern's own limits count calls per parameter and new tasks per call. They are hit by any widely used helper, so
@@ -102,13 +105,14 @@ class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
   /** Solves one task: from its sink backwards, inside one method, up to parameters, results and output arguments. */
   private final class Solver(task: ReachableByTask, sources: Set[CfgNode]) {
     private given Semantics = semantics
+    private val jumps = mutable.ListBuffer[ReachableByTask]()
     private val known = mutable.Map[CfgNode, Vector[ReachableByResult]]()
 
     def solve(): TaskSummary = {
       val found = results(Vector(PathElement(task.sink, task.callSiteStack))).map(r => r.copy(
         taskStack = r.taskStack.dropRight(1) :+ r.fingerprint.copy(callDepth = task.callDepth), path = r.path ++ task.initialPath))
       val (partial, whole) = found.partition(_.partial)
-      TaskSummary(whole.flatMap(entries), new TaskCreator(context).createFromResults(partial))
+      TaskSummary(whole.flatMap(entries), new TaskCreator(context).createFromResults(partial).filterNot(aroundCode) ++ jumps)
     }
 
     private def entries(r: ReachableByResult) = r.taskStack.map { parent =>
@@ -121,7 +125,7 @@ class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
       def whole = ReachableByResult(task.taskStack, path)
       def outArg = Vector(ReachableByResult(task.taskStack,
         PathElement(node, task.callSiteStack, isOutputArg = true) +: path.tail, partial = true))
-      def parents = shortestResults(expandIn(node, path, task.callSiteStack).filter(p => reachesResult(p.node, node)).flatMap { p =>
+      def parents = shortestResults(expandIn(node, path, task.callSiteStack).filter(p => reachesResult(p.node, node) && !partOf(p.node, node)).flatMap { p =>
         known.get(p.node.asInstanceOf[CfgNode]) match {
           case Some(rs) => rs.map { r =>
               val stop = r.path.indexWhere(x => x.node == p.node && x.callSiteStack == p.callSiteStack)
@@ -130,6 +134,10 @@ class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
           case None => results(p +: path)
         }
       })
+      // Another method stored it: any caller of that method can have given the value, whoever called this one. No
+      // deeper than calls, or two fields that are assigned to each other would never end.
+      if (!clean(node.id) && task.callDepth < context.config.maxCallDepth) for (from <- stored.getOrElse(node.id, Nil))
+        jumps += ReachableByTask(task.taskStack :+ TaskFingerprint(from, List(), task.callDepth + 1), path ++ task.initialPath)
       val rs = node match {
         case n if clean(n.id) => Vector()
         case n: MethodParameterIn if sources(n) => Vector(whole, whole.copy(partial = true)) ++ parents
@@ -158,6 +166,25 @@ class Search(semantics: Semantics, clean: Long => Boolean, deadline: Long) {
           case _ => false
         })
       case _ => true
+    }
+
+    /** Joern goes on at every argument of a call to an interface's method, as for a library, next to the code of its
+      * implementations in the upload. Only that code counts, and LibrarySemantics has nothing for such a method.
+      */
+    private def aroundCode(t: ReachableByTask): Boolean = t.callDepth == task.callDepth && (t.sink match {
+      case a: Expression => a.inCall.exists(c => methodsForCall(c).exists(m => !m.isExternal && m.start.isStub.nonEmpty && semantics.forMethod(m).isEmpty))
+      case _ => false
+    })
+
+    /** Reading `request.args` doesn't put request data into everything else that `request` holds. And Python's `self.x`
+      * says nothing about the other fields of self: what other methods read from it is in `stored`.
+      */
+    private def partOf(part: StoredNode, whole: CfgNode): Boolean = part match {
+      case c: Call if c.name == Operators.fieldAccess && (sources(c) || whole.code == "self") => whole match {
+          case _: Identifier | _: Call => c.code.startsWith(whole.code + ".")
+          case _ => false
+        }
+      case _ => false
     }
 
     private def cameFrom(call: Call, path: Vector[PathElement]): Boolean = path.lift(1).map(_.node) match {

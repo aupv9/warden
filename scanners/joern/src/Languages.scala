@@ -35,12 +35,6 @@ object JavaFrontend extends Frontend {
     new TypeInferencePass(cpg).createAndApply()
     cpg
   }
-
-  protected def survives(root: Path, file: String): Boolean = {
-    import com.github.javaparser.{JavaParser, ParserConfiguration}
-    val c = new ParserConfiguration().setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_25)
-    new JavaParser(c).parse(root.resolve(file)).getResult.isPresent
-  }
 }
 
 object KotlinFrontend extends Frontend {
@@ -90,18 +84,10 @@ object KotlinFrontend extends Frontend {
 
   override protected def overlays(cpg: Cpg): Unit = KotlinFixes.overlays(cpg)
   override protected def refine(cpg: Cpg, texts: SourceText): Unit = Kotlin2Cpg.postProcessingPass(cpg)
-
-  protected def survives(root: Path, file: String): Boolean = {
-    val env = environment(root, List(file), new ScanReport)
-    try {
-      env.getSourceFiles.asScala.foreach(f => PsiTreeUtil.hasErrorElements(f))
-      KotlinToJVMBytecodeCompiler.INSTANCE.analyze(env)
-      true
-    } finally dispose(env)
-  }
 }
 
-object PythonFrontend extends Frontend {
+object PythonFrontend extends PythonFrontend
+class PythonFrontend extends Frontend {
   import io.joern.pysrc2cpg.{CodeToCpg, EdgeBuilder, LineAndColumn, NodeBuilder, Py2Cpg}
   import io.joern.x2cpg.frontendspecific.pysrc2cpg.*
   val language = "python"
@@ -151,10 +137,5 @@ object PythonFrontend extends Frontend {
     new PythonTypeHintCallLinker(cpg).createAndApply()
     new PythonNames(cpg).createAndApply()
     new PythonCalls(cpg).createAndApply()
-  }
-
-  protected def survives(root: Path, file: String): Boolean = {
-    new io.joern.pythonparser.PyParser().parse(read(root, file))
-    true
   }
 }

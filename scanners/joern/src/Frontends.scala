@@ -1,13 +1,12 @@
 package warden.flow
 
-import io.joern.dataflowengineoss.layers.dataflows.{OssDataFlow, OssDataFlowOptions}
+import io.joern.dataflowengineoss.passes.reachingdef.ReachingDefPass
 import io.joern.x2cpg.X2Cpg
 import io.joern.x2cpg.report.{Category, ScanReport}
 import io.shiftleft.codepropertygraph.generated.nodes.*
-import io.shiftleft.codepropertygraph.generated.{Cpg, PropertyNames}
+import io.shiftleft.codepropertygraph.generated.{Cpg, EdgeTypes, PropertyNames}
 import io.shiftleft.passes.CpgPass
 import io.shiftleft.semanticcpg.language.*
-import io.shiftleft.semanticcpg.layers.LayerCreatorContext
 
 import java.nio.file.Path
 import scala.collection.mutable
@@ -47,61 +46,119 @@ trait Frontend {
   /** Files with a syntax error that Joern doesn't report. */
   protected def broken(cpg: Cpg): Iterator[String] = Iterator.empty
 
-  /** Whether one file can be parsed at all: asked only after build crashed (a stack overflow, say). */
-  protected def survives(root: Path, file: String): Boolean
-
-  /** The graph with the layers that data flow needs. */
-  final def graph(root: Path, files: List[String], spec: Spec): Graph = {
-    var report = new ScanReport
-    val (cpg, crashed) =
-      try (build(root, files, report), Nil)
-      catch {
-        case e: OutOfMemoryError => throw e
-        case e: Throwable =>
-          val bad = files.filterNot(f => try survives(root, f) catch { case e: OutOfMemoryError => throw e; case _: Throwable => false })
+  /** The graph with the layers that data flow needs. One file must not cost the others anything, so what one makes
+    * crash (a stack overflow in the parser, a case that a pass of Joern's didn't think of) is looked for and left out.
+    */
+  final def graph(root: Path, files: List[String], spec: Spec, log: String => Unit = _ => ()): Graph = {
+    var last = System.nanoTime
+    def done(phase: String): Unit = {
+      log(f"$language: $phase, ${(System.nanoTime - last) / 1e9}%.1f s")
+      last = System.nanoTime
+    }
+    def calls(some: List[String]): (Cpg, ScanReport) = {
+      val report = new ScanReport
+      val cpg = build(root, some, report)
+      new Names(cpg).createAndApply()
+      done("syntax")
+      overlays(cpg)
+      refine(cpg, new SourceText(root, language))
+      new TypeRefs(cpg).createAndApply()
+      done("calls and types")
+      (cpg, report)
+    }
+    /** The files among these that crash it, by halves. Nil if it needs files of both halves. */
+    def crashing(some: List[String]): List[String] =
+      if (attempt(calls(some)._1.close()).isEmpty) Nil
+      else if (some.size == 1) some
+      else { val (a, b) = some.splitAt(some.size / 2); crashing(a) ++ crashing(b) }
+    def withoutCrashing(some: List[String], out: List[String]): (Cpg, ScanReport, List[String]) = {
+      var r: Option[(Cpg, ScanReport)] = None
+      attempt { r = Some(calls(some)) } match {
+        case None => (r.get._1, r.get._2, out)
+        case Some(e) =>
+          log(s"$language: ${Log.where(e)}")
+          val (a, b) = some.splitAt(some.size / 2)
+          val bad = if (some.size < 2) some else crashing(a) ++ crashing(b)
           if (bad.isEmpty) throw e
-          report = new ScanReport
-          (build(root, files.filterNot(bad.toSet), report), bad)
+          withoutCrashing(some.filterNot(bad.toSet), out ++ bad)
       }
-    new Names(cpg).createAndApply()
-    overlays(cpg)
-    refine(cpg, new SourceText(root, language))
+    }
+    val (cpg, report, crashed) = withoutCrashing(files, Nil)
     Dropped.methods.clear()
     // The rules' flows decide here, too: with Joern's own table every argument of an unknown call would reach every
     // other one, `cur.execute("… %s", (name,))` among them.
     val semantics = new LibrarySemantics(cpg, (Nil :: spec.rules.map(_.flows)).distinct.map(_ ++ spec.flows))
-    new OssDataFlow(new OssDataFlowOptions(semantics = semantics)).run(new LayerCreatorContext(cpg))
+    new DataFlow(cpg, semantics).createAndApply()
+    done("data flow")
     Graph(cpg, lost(cpg, files, report, crashed))
   }
+
+  /** What the step throws; a full heap is no matter of one file. */
+  private def attempt(step: => Unit): Option[Throwable] =
+    try { step; None }
+    catch {
+      case e: OutOfMemoryError => throw e
+      case e: Throwable => Some(e)
+    }
 
   private def lost(cpg: Cpg, files: List[String], report: ScanReport, crashed: List[String]): Map[String, String] = {
     val r = mutable.Map[String, String]()
     val there = cpg.file.name.toSet
     // Joern's report says what it did, the graph what is in it; a file must be fine in both.
     val done = report.fileEntries.filter(e => e.parsed && e.cpgGenerated).map(_.path).toSet
-    for (f <- files if !there(f) || !done(f)) r(f) = Lost.Tool
+    val unparsed = report.fileEntries.filterNot(_.parsed).map(_.path).toSet
+    for (f <- files if !there(f) || !done(f)) r(f) = if (unparsed(f)) Lost.Parse else Lost.Tool
     if (!Dropped.methods.isEmpty)
       for (m <- cpg.method if Dropped.methods.contains(m.fullName)) r(m.filename) = Lost.Tool
     for (p <- report.allProblems; f <- p.file) p.category match {
       case Category.FileParse => r(f) = Lost.Parse
       case _ => r.getOrElseUpdate(f, Lost.Tool)
     }
-    for (f <- crashed.iterator ++ broken(cpg)) r(f) = Lost.Parse
+    for (f <- broken(cpg)) r(f) = Lost.Parse
+    for (f <- crashed) r(f) = Lost.Tool
     val ours = files.toSet
     r.toMap.filter((f, _) => ours(f))
   }
 
   /** Runs a step for one file; a crash there costs that file, not the language. */
   protected def guarded(file: String, report: ScanReport)(step: => Unit): Unit =
-    try {
-      Watch.started.put(file, System.nanoTime)
-      step
-    } catch {
+    try Watch(file)(step)
+    catch {
       case e: OutOfMemoryError => throw e
       case e: Throwable =>
         report.warn(Category.FileProcessing, "crashed", Some(file))
         report.updateReport(file, false, 0)
-    } finally Watch.started.remove(file)
+    }
+}
+
+/** Joern's data flow inside every method. */
+private class DataFlow(cpg: Cpg, semantics: LibrarySemantics) extends ReachingDefPass(cpg)(using semantics) {
+  protected def compute(diff: DiffGraphBuilder, m: Method): Unit = super.runOnPart(diff, m)
+
+  override def runOnPart(diff: DiffGraphBuilder, m: Method): Unit = Watch(m.filename) {
+    // Its own diff: what a method that crashes has added so far must not get into the graph.
+    val own = Cpg.newDiffGraphBuilder
+    try { compute(own, m); diff.absorb(own) }
+    catch {
+      case e: OutOfMemoryError => throw e
+      case _: Throwable => Dropped.methods.add(m.fullName)
+    }
+  }
+}
+
+/** Joern's data flow asks every type reference for its type, and fails for the whole method if one has none. */
+private class TypeRefs(cpg: Cpg) extends CpgPass(cpg) {
+  override def run(diff: DiffGraphBuilder): Unit = {
+    val bare = cpg.typeRef.filter(_._evalTypeOut.isEmpty).toList
+    if (bare.nonEmpty) {
+      val any = cpg.typ.fullNameExact("ANY").nextOption().getOrElse {
+        val t = NewType().name("ANY").fullName("ANY").typeDeclFullName("ANY")
+        diff.addNode(t)
+        t
+      }
+      bare.foreach(diff.addEdge(_, any, EdgeTypes.EVAL_TYPE))
+    }
+  }
 }
 
 /** Kotlin's parser goes on after `fun ( {`, with a function whose name is null, and Joern's passes stop at that. */
@@ -122,11 +179,17 @@ private class Names(cpg: Cpg) extends CpgPass(cpg) {
 
 /** The files that are being worked on, and since when. A step can't be stopped from outside, only the process. */
 object Watch {
-  val started = new java.util.concurrent.ConcurrentHashMap[String, Long]
+  private val started = new java.util.concurrent.ConcurrentHashMap[Thread, (String, Long)]
+
+  def apply(file: String)(step: => Unit): Unit = {
+    started.put(Thread.currentThread, (file, System.nanoTime))
+    try step
+    finally started.remove(Thread.currentThread)
+  }
 
   def longerThan(nanos: Long): List[String] = {
     val now = System.nanoTime
-    started.asScala.collect { case (f, t) if now - t > nanos => f }.toList.sorted
+    started.values.asScala.collect { case (f, t) if now - t > nanos => f }.toList.distinct.sorted
   }
 }
 

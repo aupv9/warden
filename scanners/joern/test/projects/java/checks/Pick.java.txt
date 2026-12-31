@@ -1,0 +1,16 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+interface Pick { String fixed(String x); String same(String x); }
+class Picker implements Pick {
+  public String fixed(String x) { return x.isEmpty() ? "a" : "b"; }
+  public String same(String x) { return x; }
+}
+interface Remote { String get(String x); }
+class PickWeb {
+  Pick pick;
+  Remote remote;
+  void fixed(@RequestParam String p) throws Exception { Runtime.getRuntime().exec(pick.fixed(p)); }
+  void same(@RequestParam String p) throws Exception { Runtime.getRuntime().exec(pick.same(p)); } // flow: run
+  // No code for it in the project: it may return what it gets.
+  void remote(@RequestParam String p) throws Exception { Runtime.getRuntime().exec(remote.get(p)); } // flow: run
+}
