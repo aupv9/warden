@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"cmp"
 	"context"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/aupv9/warden/backend/internal/domain/codecontext"
+	"github.com/aupv9/warden/backend/internal/intel"
 )
 
 // CVEs that nobody has worked on (-mode cve-select): benchmarks/README.md has
@@ -38,9 +38,7 @@ const (
 	freshMaxFiles    = 10 // a commit that changes more isn't only a fix
 	freshTries       = 3
 
-	maxOSVFile    = 1 << 30
-	maxOSVEntries = 1_000_000
-	maxOSVEntry   = 8 << 20
+	maxOSVFile = 1 << 30
 )
 
 // freshLang is one of the sets: an ecosystem of OSV and its language.
@@ -204,29 +202,15 @@ func (a osvAdvisory) cwes() []string {
 // readAdvisories reads a dump in memory; nothing is extracted. An advisory that
 // can't be read is left out: the dump has tens of thousands.
 func readAdvisories(r io.ReaderAt, size int64) ([]osvAdvisory, error) {
-	zr, err := zip.NewReader(r, size)
+	var out []osvAdvisory
+	err := intel.EachOSVRecord(r, size, func(body []byte) {
+		var a osvAdvisory
+		if json.Unmarshal(body, &a) == nil {
+			out = append(out, a)
+		}
+	})
 	if err != nil {
 		return nil, err
-	}
-	if len(zr.File) > maxOSVEntries {
-		return nil, fmt.Errorf("more than %d entries", maxOSVEntries)
-	}
-	var out []osvAdvisory
-	for _, f := range zr.File {
-		if !strings.HasSuffix(f.Name, ".json") {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			continue
-		}
-		b, err := io.ReadAll(io.LimitReader(rc, maxOSVEntry+1))
-		rc.Close()
-		var a osvAdvisory
-		if err != nil || len(b) > maxOSVEntry || json.Unmarshal(b, &a) != nil {
-			continue
-		}
-		out = append(out, a)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("no advisory in the dump")

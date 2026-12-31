@@ -159,24 +159,11 @@ func parseOSV(r io.ReaderAt, size int64, eco string, lim osvLimits) (OSVResult, 
 	if !ecosystem.IsOSV(eco) {
 		return out, fmt.Errorf("OSV: unknown ecosystem %q", trunc(eco))
 	}
-	budget := &budgetReaderAt{r: r, max: lim.directory}
-	zr, err := zip.NewReader(budget, size)
+	zr, err := openOSV(r, size, lim)
 	if err != nil {
-		if errors.Is(err, ErrTooLarge) {
-			return out, fmt.Errorf("OSV: zip central directory exceeds %d bytes: %w", lim.directory, ErrTooLarge)
-		}
-		return out, fmt.Errorf("OSV: %w", err)
+		return out, err
 	}
-	// Entries are read through the file itself; the budget only guards
-	// the directory.
-	budget.max = 1<<63 - 1
-	if len(zr.File) > lim.entries {
-		return out, fmt.Errorf("OSV: more than %d archive entries: %w", lim.entries, ErrTooLarge)
-	}
-	if len(zr.File) == 0 {
-		return out, errors.New("OSV: empty archive")
-	}
-	p := osvParser{eco: eco, lim: lim, out: &out, byKey: map[[2]string]int{}, seen: map[string]bool{}}
+	p := osvParser{osvReader: osvReader{lim: lim}, eco: eco, out: &out, byKey: map[[2]string]int{}, seen: map[string]bool{}}
 	for _, f := range zr.File {
 		m := osvEntryName.FindStringSubmatch(f.Name)
 		if m == nil {
@@ -203,14 +190,71 @@ func parseOSV(r io.ReaderAt, size int64, eco string, lim osvLimits) (OSVResult, 
 	return out, nil
 }
 
-type osvParser struct {
-	eco   string
+// openOSV reads the archive's directory under the limits.
+func openOSV(r io.ReaderAt, size int64, lim osvLimits) (*zip.Reader, error) {
+	budget := &budgetReaderAt{r: r, max: lim.directory}
+	zr, err := zip.NewReader(budget, size)
+	if err != nil {
+		if errors.Is(err, ErrTooLarge) {
+			return nil, fmt.Errorf("OSV: zip central directory exceeds %d bytes: %w", lim.directory, ErrTooLarge)
+		}
+		return nil, fmt.Errorf("OSV: %w", err)
+	}
+	// Entries are read through the file itself; the budget only guards
+	// the directory.
+	budget.max = 1<<63 - 1
+	if len(zr.File) > lim.entries {
+		return nil, fmt.Errorf("OSV: more than %d archive entries: %w", lim.entries, ErrTooLarge)
+	}
+	if len(zr.File) == 0 {
+		return nil, errors.New("OSV: empty archive")
+	}
+	return zr, nil
+}
+
+// EachOSVRecord calls use with every .json entry of an OSV all.zip, in the
+// archive's order, under the limits of ParseOSVMalicious. An entry that can't be
+// read or is too large is left out. body is valid only during the call, and it is
+// as hostile as the archive. Names aren't passed on: nothing may be written by them.
+// For tools that need more than the malicious packages (cmd/warden-bench).
+func EachOSVRecord(r io.ReaderAt, size int64, use func(body []byte)) error {
+	return eachOSVRecord(r, size, defaultOSVLimits, use)
+}
+
+func eachOSVRecord(r io.ReaderAt, size int64, lim osvLimits, use func(body []byte)) error {
+	zr, err := openOSV(r, size, lim)
+	if err != nil {
+		return err
+	}
+	or := osvReader{lim: lim}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, ".json") {
+			continue
+		}
+		body, why, err := or.read(f, "entry")
+		if err != nil {
+			return err
+		}
+		if why == "" {
+			use(body)
+		}
+	}
+	return nil
+}
+
+// osvReader reads entries under the limits, which hold for all of them together.
+type osvReader struct {
 	lim   osvLimits
-	out   *OSVResult
 	total int64
+	buf   bytes.Buffer
+}
+
+type osvParser struct {
+	osvReader
+	eco   string
+	out   *OSVResult
 	byKey map[[2]string]int // (id, match name) → index in out.Packages
 	seen  map[string]bool
-	buf   bytes.Buffer
 }
 
 func (p *osvParser) invalid(id, why string) {
@@ -249,41 +293,49 @@ type osvEvent struct {
 	Limit        *string `json:"limit"`
 }
 
-func (p *osvParser) entry(f *zip.File, id string) error {
+// read returns the body of one entry, valid until the next call. why says what is
+// wrong with this entry alone; err is for the whole archive.
+func (p *osvReader) read(f *zip.File, id string) (body []byte, why string, err error) {
 	if !f.Mode().IsRegular() {
-		p.invalid(id, "not a regular file")
-		return nil
+		return nil, "not a regular file", nil
 	}
 	if f.UncompressedSize64 > uint64(p.lim.entry) {
-		p.invalid(id, fmt.Sprintf("larger than %d bytes", p.lim.entry))
-		return nil
+		return nil, fmt.Sprintf("larger than %d bytes", p.lim.entry), nil
 	}
 	if f.CompressedSize64 > 0 && f.UncompressedSize64/f.CompressedSize64 > maxOSVRatio {
-		p.invalid(id, "compression ratio too high")
-		return nil
+		return nil, "compression ratio too high", nil
 	}
 	// The declared size is the attacker's; the cap below is ours (and
 	// archive/zip also fails a body longer than declared).
 	if p.total+int64(f.UncompressedSize64) > p.lim.total {
-		return fmt.Errorf("OSV: advisories exceed %d bytes decompressed: %w", p.lim.total, ErrTooLarge)
+		return nil, "", fmt.Errorf("OSV: advisories exceed %d bytes decompressed: %w", p.lim.total, ErrTooLarge)
 	}
 	rc, err := f.Open()
 	if err != nil {
-		p.invalid(id, err.Error())
-		return nil
+		return nil, err.Error(), nil
 	}
 	cr := capped(rc, p.lim.entry, id)
 	// One buffer for every entry: the bodies are garbage right after decoding.
 	p.buf.Reset()
 	_, err = p.buf.ReadFrom(cr)
-	body := p.buf.Bytes()
 	rc.Close()
 	p.total += cr.read
 	if p.total > p.lim.total {
-		return fmt.Errorf("OSV: advisories exceed %d bytes decompressed: %w", p.lim.total, ErrTooLarge)
+		return nil, "", fmt.Errorf("OSV: advisories exceed %d bytes decompressed: %w", p.lim.total, ErrTooLarge)
 	}
 	if err != nil {
-		p.invalid(id, err.Error())
+		return nil, err.Error(), nil
+	}
+	return p.buf.Bytes(), "", nil
+}
+
+func (p *osvParser) entry(f *zip.File, id string) error {
+	body, why, err := p.read(f, id)
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		p.invalid(id, why)
 		return nil
 	}
 	var e osvEntry
@@ -345,7 +397,11 @@ func (p *osvParser) entry(f *zip.File, id string) error {
 				if v = strings.TrimSpace(v); v == "" || len(v) > maxOSVVersion || !printableName(v) {
 					continue
 				}
-				versions = append(versions, ecosystem.MatchVersion(p.eco, v))
+				// A Go "v" is empty once normalized, which would match a component
+				// without a version.
+				if v = ecosystem.MatchVersion(p.eco, v); v != "" {
+					versions = append(versions, v)
+				}
 			}
 		}
 		switch {

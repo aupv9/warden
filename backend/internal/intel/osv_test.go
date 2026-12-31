@@ -253,6 +253,38 @@ func TestParseOSVZipBomb(t *testing.T) {
 	}
 }
 
+func TestEachOSVRecord(t *testing.T) {
+	bomb := deflated(t, 50<<20)
+	raw := func(name string, declared int) zipEntry {
+		return zipEntry{raw: &zip.FileHeader{Name: name, Method: zip.Deflate,
+			CompressedSize64: uint64(len(bomb)), UncompressedSize64: uint64(declared)}, data: bomb}
+	}
+	z := buildZip(t, zipEntry{name: "../../GHSA-1.json", body: "a"}, zipEntry{name: "x.txt", body: "no"},
+		zipEntry{name: "link.json", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777},
+		raw("honest.json", 50<<20), raw("lying.json", len(bomb)*2), corrupt("corrupt.json"),
+		zipEntry{name: "PYSEC-1.json", body: "b"})
+	var got []string
+	use := func(b []byte) { got = append(got, string(b)) }
+	if err := EachOSVRecord(bytes.NewReader(z), int64(len(z)), use); err != nil || strings.Join(got, ",") != "a,b" {
+		t.Fatalf("%.100q %v", got, err)
+	}
+	lim := defaultOSVLimits
+	lim.total = 1
+	if err := eachOSVRecord(bytes.NewReader(z), int64(len(z)), lim, use); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("total: %v", err)
+	}
+	lim = defaultOSVLimits
+	lim.entries = 3
+	if err := eachOSVRecord(bytes.NewReader(z), int64(len(z)), lim, use); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("entries: %v", err)
+	}
+	for name, b := range map[string][]byte{"empty": buildZip(t), "not a zip": []byte("not a zip")} {
+		if EachOSVRecord(bytes.NewReader(b), int64(len(b)), use) == nil {
+			t.Errorf("%s is accepted", name)
+		}
+	}
+}
+
 func TestParseOSVOversizedEntry(t *testing.T) {
 	lim := defaultOSVLimits
 	lim.entry = 4 << 10
@@ -338,6 +370,11 @@ func TestParseOSVMalformedEntries(t *testing.T) {
 func TestParseOSVVersionsDropHostileValues(t *testing.T) {
 	res, err := parseZip(t, "npm", defaultOSVLimits, mal("MAL-2026-1", listed("npm", "x", "1.0.0", "1.0.0\u202e", " 2.0.0 ", "")))
 	if err != nil || len(res.Packages) != 1 || strings.Join(res.Packages[0].Versions, ",") != "1.0.0,2.0.0" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	// "v" alone would match every Go component without a version.
+	res, err = parseZip(t, "Go", defaultOSVLimits, mal("MAL-2026-1", listed("Go", "github.com/a/b", "v", "v1.0.0")))
+	if err != nil || len(res.Packages) != 1 || strings.Join(res.Packages[0].Versions, ",") != "1.0.0" {
 		t.Fatalf("%+v %v", res, err)
 	}
 }

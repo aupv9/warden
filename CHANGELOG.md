@@ -103,6 +103,8 @@ Compose and Helm mirror images must be rebuilt from this release.
 
 ### Fixed
 
+- A malicious-package advisory for Go whose version list held only "v" was stored as an empty version, which
+  matched components without a version. Found by fuzzing.
 - When Opengrep's engine was killed (out of memory, say), the scan counted as complete with no findings,
   and could pass the gate. Its files are now tried again, and the scan is partial if that fails too.
 - Issues were auto-fixed when their rule was removed from the rule mirror, or when Opengrep timed out

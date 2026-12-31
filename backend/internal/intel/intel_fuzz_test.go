@@ -207,5 +207,12 @@ func FuzzParseOSVRaw(f *testing.F) {
 			return
 		}
 		checkOSV(t, ecosystem.Npm, r, err, fuzzOSVLimits)
+		// The same bytes, every record: no body and no sum over its cap.
+		var total int64
+		_ = eachOSVRecord(bytes.NewReader(data), int64(len(data)), fuzzOSVLimits, func(b []byte) {
+			if total += int64(len(b)); int64(len(b)) > fuzzOSVLimits.entry || total > fuzzOSVLimits.total {
+				t.Fatalf("record of %d bytes, %d in all", len(b), total)
+			}
+		})
 	})
 }

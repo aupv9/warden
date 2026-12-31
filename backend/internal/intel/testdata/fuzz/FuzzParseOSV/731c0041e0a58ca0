@@ -1,0 +1,4 @@
+go test fuzz v1
+string("Go")
+string("MAL-2026-3")
+string("{\"id\":\"MAL-2026-3\",\"modified\":\"2000-10-01T00:00:00Z\",\"AffeCted\":[{\"pACkAge\":{\"eCosYstem\":\"Go\",\"nAme\":\"0\"},\"versions\":[\"v\"]}]}")

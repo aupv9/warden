@@ -15,6 +15,7 @@ import (
 
 	"github.com/aupv9/warden/backend/internal/domain/codecontext"
 	"github.com/aupv9/warden/backend/internal/domain/severity"
+	"github.com/aupv9/warden/backend/internal/intel"
 	"github.com/aupv9/warden/backend/internal/scan/sarif"
 )
 
@@ -158,7 +159,7 @@ func TestReadAdvisories(t *testing.T) {
 	// Nothing is written, whatever the entries are called, and one bad entry
 	// doesn't cost the others.
 	z := zipOf(t, entry{"../../x.json", advisory("2024-1111", "2024-02-01T00:00:00Z", `"CWE-22"`)}, entry{"bad.json", "{"},
-		entry{"huge.json", `{"id":"` + strings.Repeat("a", maxOSVEntry) + `"}`}, entry{"x.txt", "{}"}, entry{"list.json", "[1]"})
+		entry{"huge.json", `{"id":"` + strings.Repeat("a", intel.MaxOSVEntryBytes) + `"}`}, entry{"x.txt", "{}"}, entry{"list.json", "[1]"})
 	got, err := readAdvisories(z, z.Size())
 	if err != nil || len(got) != 1 || got[0].ID != "GHSA-2024-1111" {
 		t.Fatalf("%v %v", got, err)
