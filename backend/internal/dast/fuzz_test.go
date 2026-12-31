@@ -29,6 +29,7 @@ func FuzzScopePath(f *testing.F) {
 		"/shop/%61dmin%3fx", "/shop/ADMIN", "/shop/%5c..%5cadmin", "/shop/admin%20", "//shop/admin",
 		"/shop/%u0061dmin", "/shop/%25U0061dmin", "/shop/%u002e%u002e/x", "/shop%u002f..%u002fadmin", "/shop/%c0%ae%c0%ae/admin", "/shop/%f8%80%80%80%ae./x",
 		"/shop/a%e0%80%afb/%c0%ae./%c0%ae./x", "/shop/a%c0%afb/%e0%80%ae./%e0%80%ae./x", "/shop/%c1/..%c0%af../x", "/shop/a%c0%a52fb/%252e%252e/%252e%252e/x", "/shop/%c1%CE%CE%c1",
+		`/shop/a\b/%2e%2e/%2e%2e/x`, "/shop/y/%2e%2e/admin//%2e%2e/x",
 	} {
 		f.Add(s)
 	}
@@ -67,6 +68,10 @@ func FuzzScopePath(f *testing.F) {
 		return regexp.MustCompile(`\x{E0}[\x{80}\x{81}][\x{80}-\x{BF}]`).ReplaceAllStringFunc(latin(s), func(e string) string { r := []rune(e); return string(r[1]&1<<6 | r[2]&0x3f) })
 	}
 	params := regexp.MustCompile(`;[^/]*`)
+	// Dot segments go as the standard says, without making one of two slashes.
+	rfc3986 := func(s string) string {
+		return (&url.URL{Scheme: "http", Host: "h", Path: "/"}).ResolveReference(&url.URL{Path: s}).Path
+	}
 	servers := []func(string) string{
 		path.Clean,
 		func(s string) string { return path.Clean(lenient(s)) },
@@ -83,6 +88,11 @@ func FuzzScopePath(f *testing.F) {
 		func(s string) string { return path.Clean(three(lenient(s))) },
 		func(s string) string { return path.Clean(three(lenient(lenient(s)))) },
 		func(s string) string { return path.Clean(two(lenient(two(lenient(s))))) },
+		rfc3986,
+		func(s string) string { return rfc3986(lenient(s)) },
+		func(s string) string { return path.Clean(rfc3986(lenient(s))) },
+		func(s string) string { return path.Clean(rfc3986(strings.ReplaceAll(lenient(s), `\`, "/"))) },
+		func(s string) string { return path.Clean(rfc3986(params.ReplaceAllString(lenient(s), ""))) },
 		func(s string) string {
 			u, err := url.Parse("http://h" + s)
 			if err != nil {

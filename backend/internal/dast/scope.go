@@ -170,19 +170,22 @@ func readings(escaped string) (out []string, ok bool) {
 	return out, true
 }
 
-// read adds what a server makes of a path that it doesn't decode any more.
+// read adds what a server makes of a path that it doesn't decode any more. To
+// most servers "\" is a character like any other, to some it is a "/": then
+// "/a\b/../../x" goes up to another place.
 func read(p string, add func(string)) {
 	add(p)
-	p = strings.ReplaceAll(p, `\`, "/")
-	resolved(p, add)
-	// A decoded "?" or "#" ends the path for a server that parses twice.
-	if i := strings.IndexAny(p, "?#"); i > 0 {
-		resolved(p[:i], add)
-	}
-	// "//host/path" is a path to most servers, a URL to some.
-	if rest, found := strings.CutPrefix(p, "//"); found {
-		if i := strings.IndexByte(rest, '/'); i >= 0 {
-			resolved(rest[i:], add)
+	for _, p := range []string{p, strings.ReplaceAll(p, `\`, "/")} {
+		resolved(p, add)
+		// A decoded "?" or "#" ends the path for a server that parses twice.
+		if i := strings.IndexAny(p, "?#"); i > 0 {
+			resolved(p[:i], add)
+		}
+		// "//host/path" is a path to most servers, a URL to some.
+		if rest, found := strings.CutPrefix(p, "//"); found {
+			if i := strings.IndexByte(rest, '/'); i >= 0 {
+				resolved(rest[i:], add)
+			}
 		}
 	}
 }
@@ -190,12 +193,12 @@ func read(p string, add func(string)) {
 // resolved adds p without dot segments: as it is, with each segment's ;params
 // dropped, and as Windows opens it, without trailing dots and spaces.
 func resolved(p string, add func(string)) {
-	add(path.Clean(p))
 	segs := strings.Split(p, "/")
+	climb(segs, add)
 	for i, s := range segs {
 		segs[i], _, _ = strings.Cut(s, ";")
 	}
-	add(path.Clean(strings.Join(segs, "/")))
+	climb(segs, add)
 	for i, s := range segs {
 		s = strings.TrimRight(s, " \t\r\n")
 		if strings.Trim(s, ".") != "" {
@@ -203,7 +206,26 @@ func resolved(p string, add func(string)) {
 		}
 		segs[i] = s
 	}
+	climb(segs, add)
+}
+
+// climb adds the path of these segments, the first of which is empty, without
+// "." and "..". Most servers make one "/" of two first; by RFC 3986, 5.2.4, ".."
+// removes the empty segment between them, so "/a//../x" is "/a/x" and not "/x".
+func climb(segs []string, add func(string)) {
 	add(path.Clean(strings.Join(segs, "/")))
+	out := make([]string, 0, len(segs))
+	for i, s := range segs {
+		switch {
+		case s == "..":
+			out = out[:max(1, len(out)-1)]
+		case s != "." || i == 0:
+			out = append(out, s)
+		}
+	}
+	rfc := "/" + strings.Join(out[1:], "/")
+	add(rfc)
+	add(path.Clean(rfc))
 }
 
 // unescape decodes the valid %-escapes and keeps the others as they are, as

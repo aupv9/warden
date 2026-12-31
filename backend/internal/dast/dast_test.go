@@ -50,6 +50,10 @@ func TestScope(t *testing.T) {
 		"/shop/%u0061dmin", "/shop/%U0061dmin", "/shop/%25u0061dmin", "/shop/%u002e%u002e/x", "/shop%u002f..%u002fadmin",
 		"/shop/%c0%ae%c0%ae/x", "/shop/%25c0%25ae./x", "/shop/%c1%a1dmin", "/shop/%c0%2f../x", "/shop/%e0%80%ae./x", "/shop/%f0%80%80%ae./x", "/shop/%fc%80%80%80%80%ae./x",
 		"/shop/%c1%81dmin", "/shop/%c1!dmin", "/shop/admin%c0%80x", "/shop/%c0%a5%36%31dmin", "/shop/%c0%a5c0%ae./x",
+		// "\\" is a character to most servers, so these go up further than they seem to.
+		`/shop/a\b/../../x`, `/shop/a\b/%2e%2e/%2e%2e/x`, `/shop/a%5cb/%2e%2e/%2e%2e/x`, `/shop/a\b/c/../../admin`, `/shop/%2e%2e/shop\`,
+		// By RFC 3986, ".." removes the empty segment between two slashes.
+		"/shop/y/../admin//../x", "/shop/y/%2e%2e/admin//%2e%2e/x", "/shop/y/../admin//..;/x",
 		// What one decoder takes for "/", and so another level, is two odd bytes to another.
 		"/shop/a%c0%af/%e0%80%ae%e0%80%ae/%e0%80%ae./x", "/shop/a%e0%80%afb/%c0%ae./%c0%ae./x", "/shop/%c1/..%c0%af../x", "/shop/a%c0%a52fb/%252e%252e/%252e%252e/x",
 	} {
