@@ -21,8 +21,10 @@ import (
 )
 
 // A target in dast.allow_private_cidrs must not turn out to be Warden's own
-// database, object store or identity provider. dast.deny_cidrs can say so by
-// hand; this adds what the worker's settings resolve to when a scan starts.
+// database, object store or identity provider, nor the machine or cluster the
+// scans run on. dast.deny_cidrs can say so by hand; this adds what is known when
+// a scan starts: what the worker's settings resolve to, the worker's own
+// addresses, and the sandbox backend's (sandbox.EgressBackend.Reserved).
 
 type ownHost struct {
 	setting, host string
@@ -37,14 +39,17 @@ type ownHost struct {
 type ownAddresses struct {
 	hosts  []ownHost
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
-	log    *slog.Logger
+	// interfaces are the worker's: a health port and metrics listen there.
+	interfaces func() ([]net.Addr, error)
+	reserved   func(ctx context.Context) ([]netip.Addr, error)
+	log        *slog.Logger
 
 	mu   sync.Mutex
 	last map[string][]netip.Addr // the last good answers
 }
 
 func newOwnAddresses(cfg *config.Config, log *slog.Logger) *ownAddresses {
-	o := &ownAddresses{log: log, last: map[string][]netip.Addr{},
+	o := &ownAddresses{log: log, last: map[string][]netip.Addr{}, interfaces: net.InterfaceAddrs,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		}}
@@ -74,7 +79,6 @@ func newOwnAddresses(cfg *config.Config, log *slog.Logger) *ownAddresses {
 	addURL("oidc.issuer", cfg.OIDC.Issuer, false, false)
 	addURL("oidc.jwks_url", cfg.OIDC.JWKSURL, false, false)
 	add("smtp.host", cfg.SMTP.Host, false, false)
-	add("the Kubernetes API", os.Getenv("KUBERNETES_SERVICE_HOST"), false, false)
 	addURL("smtp.public_base_url", cfg.SMTP.PublicBaseURL, false, true)
 	addURL("storage.public_endpoint", cfg.Storage.PublicEndpoint, false, true)
 	return o
@@ -83,6 +87,32 @@ func newOwnAddresses(cfg *config.Config, log *slog.Logger) *ownAddresses {
 // resolve returns the addresses as Deny ranges.
 func (o *ownAddresses) resolve(ctx context.Context) (dast.AddressPolicy, error) {
 	var out dast.AddressPolicy
+	deny := func(ip netip.Addr) {
+		ip = ip.Unmap().WithZone("")
+		if p := netip.PrefixFrom(ip, ip.BitLen()); !slices.Contains(out.Deny, p) {
+			out.Deny = append(out.Deny, p)
+		}
+	}
+	as, err := o.interfaces()
+	if err != nil {
+		return out, fmt.Errorf("the worker's own addresses are unknown: %w", err)
+	}
+	for _, a := range as {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok {
+				deny(ip)
+			}
+		}
+	}
+	if o.reserved != nil {
+		ips, err := o.reserved(ctx)
+		if err != nil {
+			return dast.AddressPolicy{}, err
+		}
+		for _, ip := range ips {
+			deny(ip)
+		}
+	}
 	for _, h := range o.hosts {
 		var ips []netip.Addr
 		if ip, err := netip.ParseAddr(h.host); err == nil {
@@ -104,13 +134,10 @@ func (o *ownAddresses) resolve(ctx context.Context) (dast.AddressPolicy, error) 
 			}
 		}
 		for _, ip := range ips {
-			ip = ip.Unmap().WithZone("")
-			if h.privateOnly && !webhook.Blocked(ip) {
+			if h.privateOnly && !webhook.Blocked(ip.Unmap().WithZone("")) {
 				continue
 			}
-			if p := netip.PrefixFrom(ip, ip.BitLen()); !slices.Contains(out.Deny, p) {
-				out.Deny = append(out.Deny, p)
-			}
+			deny(ip)
 		}
 	}
 	return out, nil
@@ -118,23 +145,37 @@ func (o *ownAddresses) resolve(ctx context.Context) (dast.AddressPolicy, error) 
 
 // systemResolvers are the worker's own DNS servers, for the proxy: gVisor
 // can't use Docker's embedded one. A loopback server (Docker's 127.0.0.11,
-// systemd-resolved) means nothing inside another container; with no other,
-// the proxy uses its container's.
+// systemd-resolved) means nothing inside another container. In a container
+// whose only server is Docker's, the file's comment names the ones that forwards
+// to ("# ExtServers: [10.0.0.53 host(203.0.113.53)]"). Without any, the proxy
+// falls back to its container's, and the preflight complains.
 func systemResolvers(path string) []string {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	var out []string
+	var out, forwards []string
+	usable := func(to []string, s string) []string {
+		if ip, err := netip.ParseAddr(s); err == nil && !ip.IsLoopback() && ip.Zone() == "" {
+			return append(to, netip.AddrPortFrom(ip, 53).String())
+		}
+		return to
+	}
 	for sc := bufio.NewScanner(f); sc.Scan(); {
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 2 || fields[0] != "nameserver" {
-			continue
+		if list, ok := strings.CutPrefix(sc.Text(), "# ExtServers: ["); ok {
+			for _, s := range strings.Fields(strings.TrimSuffix(list, "]")) {
+				// host(…): asked from the host's network. From a bridge that works
+				// too, unless it is the host's loopback.
+				forwards = usable(forwards, strings.TrimSuffix(strings.TrimPrefix(s, "host("), ")"))
+			}
 		}
-		if ip, err := netip.ParseAddr(fields[1]); err == nil && !ip.IsLoopback() && ip.Zone() == "" {
-			out = append(out, netip.AddrPortFrom(ip, 53).String())
+		if fields := strings.Fields(sc.Text()); len(fields) > 1 && fields[0] == "nameserver" {
+			out = usable(out, fields[1])
 		}
+	}
+	if len(out) == 0 {
+		return forwards
 	}
 	return out
 }

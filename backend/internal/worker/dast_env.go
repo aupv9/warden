@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -42,7 +43,8 @@ type DASTSettings struct {
 	Images  map[string]string // dast.images
 	Caps    dast.Caps         // ceilings, applied again: they may have been lowered since a target was saved
 	Address dast.AddressPolicy
-	// Own resolves Warden's own services, which no scan may reach.
+	// Own are the addresses of Warden's own services and of what runs the scans,
+	// which no scan may reach.
 	Own       func(ctx context.Context) (dast.AddressPolicy, error)
 	Resolvers []string
 	Network   string // dast.docker_network
@@ -97,7 +99,9 @@ func newDASTSettings(cfg *config.Config, keys *secretbox.Keyring, sb Sandbox, lo
 		return s, errors.New("dast.enabled: the sandbox backend can't start an egress proxy")
 	}
 	s.Egress = egress
-	s.Own = newOwnAddresses(cfg, log).resolve
+	own := newOwnAddresses(cfg, log)
+	own.reserved = func(ctx context.Context) ([]netip.Addr, error) { return egress.Reserved(ctx, c.DockerNetwork) }
+	s.Own = own.resolve
 	if len(s.Resolvers) == 0 {
 		s.Resolvers = systemResolvers("/etc/resolv.conf")
 	}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -17,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/aupv9/warden/backend/internal/dast"
 )
@@ -154,6 +155,96 @@ func EnsureEgressNetwork(ctx context.Context, r Runner, name string) (icc bool, 
 
 var errNotBridge = errors.New("dast.docker_network must be a bridge network")
 
+// Reserved is the docker backend's EgressBackend.Reserved: the gateways of
+// every bridge network. Each is an address of the host on which its services
+// answer, from any other bridge as well.
+func Reserved(ctx context.Context, network string) ([]netip.Addr, error) {
+	return reserved(ctx, ExecRunner{}, network)
+}
+
+func reserved(ctx context.Context, r Runner, network string) ([]netip.Addr, error) {
+	// It may be a scan's first use of the network.
+	if _, err := EnsureEgressNetwork(ctx, r, network); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var last error
+	for range 5 {
+		out, err := r.Run(ctx, "docker", "network", "ls", "--no-trunc", "--quiet", "--filter", "driver=bridge")
+		if err != nil {
+			return nil, err
+		}
+		ids := strings.Fields(string(out))
+		if out, last = r.Run(ctx, append([]string{"docker", "network", "inspect", "--format", "{{json .}}", "--"}, ids...)...); last == nil {
+			return gateways(out, network)
+		}
+		if !notFound(last) { // another scan's network went away in between
+			break
+		}
+	}
+	return nil, last
+}
+
+// gateways reads "docker network inspect"'s lines. A scan's network has no
+// gateway; the network the proxies use must show one, or something is amiss.
+func gateways(lines []byte, network string) ([]netip.Addr, error) {
+	var out []netip.Addr
+	known := false
+	for _, line := range bytes.Split(bytes.TrimSpace(lines), []byte("\n")) {
+		var n struct {
+			Name string
+			IPAM struct{ Config []struct{ Gateway string } }
+		}
+		if err := json.Unmarshal(line, &n); err != nil {
+			return nil, errors.New("docker network inspect: unexpected output")
+		}
+		for _, c := range n.IPAM.Config {
+			if c.Gateway == "" {
+				continue
+			}
+			ip, err := netip.ParseAddr(c.Gateway)
+			if err != nil {
+				return nil, errors.New("docker network inspect: unexpected gateway")
+			}
+			out, known = append(out, ip.Unmap()), known || n.Name == network
+		}
+	}
+	if !known {
+		return nil, fmt.Errorf("dast.docker_network: the gateway of %q, which is the host's address, is unknown", network)
+	}
+	return out, nil
+}
+
+// ProbeIsolation makes a scan's network and looks whether the daemon left the
+// host out of it. CheckIsolatedNetworks believes the version a daemon states.
+func ProbeIsolation(ctx context.Context, r Runner) (err error) {
+	id := uuid.NewString()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := r.Run(ctx, scanNetworkArgv(id)...); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, RemoveScanNetwork(context.WithoutCancel(ctx), r, ScanNetwork(id))) }()
+	out, err := r.Run(ctx, "docker", "network", "inspect", "--format", "{{json .}}", "--", ScanNetwork(id))
+	if err != nil {
+		return err
+	}
+	var n struct {
+		Internal bool
+		IPAM     struct{ Config []struct{ Gateway string } }
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &n); err != nil || len(n.IPAM.Config) == 0 {
+		return errors.New("docker network inspect: unexpected output")
+	}
+	for _, c := range n.IPAM.Config {
+		if !n.Internal || c.Gateway != "" {
+			return errors.New("dynamic scans need networks without the host in them, and this docker daemon puts it there (gateway mode \"isolated\")")
+		}
+	}
+	return nil
+}
+
 func scanNetworkArgv(scanID string) []string {
 	return []string{
 		"docker", "network", "create", "--driver", "bridge", "--internal", "--ipv6=false",
@@ -251,7 +342,7 @@ func startEgress(ctx context.Context, r Runner, spec EgressSpec) (_ EgressProc, 
 	if err != nil {
 		return nil, err
 	}
-	p.ref = EgressRef{Addr: addr, Network: net}
+	p.ref = EgressRef{Addr: netip.AddrPortFrom(addr.Addr(), dast.EgressPort).String(), Network: net, Subnet: addr.Masked()}
 	p.timer = time.AfterFunc(spec.Timeout, func() { _ = p.Close() })
 	return p, nil
 }
@@ -302,25 +393,25 @@ func (p *dockerEgress) start(name string) error {
 	return nil
 }
 
-// address waits until the proxy runs and returns where it listens on net.
-func (p *dockerEgress) address(ctx context.Context, name, network string) (string, error) {
-	format := `{{.State.Running}} {{with index .NetworkSettings.Networks "` + network + `"}}{{.IPAddress}}{{end}}`
+// address waits until the proxy runs and returns its address on network.
+func (p *dockerEgress) address(ctx context.Context, name, network string) (none netip.Prefix, err error) {
+	format := `{{.State.Running}} {{with index .NetworkSettings.Networks "` + network + `"}}{{.IPAddress}}/{{.IPPrefixLen}}{{end}}`
 	for {
 		out, err := p.r.Run(ctx, "docker", "container", "inspect", "--format", format, "--", name)
 		if err == nil {
 			running, ip, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
-			if a, err := netip.ParseAddr(ip); running == "true" && err == nil {
-				return net.JoinHostPort(a.String(), strconv.Itoa(dast.EgressPort)), nil
+			if a, err := netip.ParsePrefix(ip); running == "true" && err == nil {
+				return a, nil
 			}
 		}
 		select {
 		case <-p.done:
 			if p.err != nil {
-				return "", p.err
+				return none, p.err
 			}
-			return "", errors.New("egress proxy ended at once")
+			return none, errors.New("egress proxy ended at once")
 		case <-ctx.Done():
-			return "", fmt.Errorf("egress proxy didn't start: %w", ctx.Err())
+			return none, fmt.Errorf("egress proxy didn't start: %w", ctx.Err())
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

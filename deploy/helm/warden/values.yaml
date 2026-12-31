@@ -279,7 +279,9 @@ dast:
     scratch:
       sizeLimit: 8Gi
     # A stopping worker doesn't wait for a scan that takes hours: the scan ends
-    # as failed, and its traffic with the worker.
+    # as failed, and its traffic with the worker. A business scenario first
+    # removes its test data from the target (30 s) and its results are stored;
+    # below 90 s that would be cut short.
     terminationGracePeriodSeconds: 120
     podAnnotations: {}
     nodeSelector: {}

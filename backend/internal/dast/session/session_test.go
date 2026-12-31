@@ -190,6 +190,45 @@ func TestStartFails(t *testing.T) {
 	}
 }
 
+// The certificate that kept a scan from starting is told, once the proxy's
+// report passed the checks every report must pass.
+func TestStartTellsTLS(t *testing.T) {
+	old := haltReport
+	haltReport = 300 * time.Millisecond
+	defer func() { haltReport = old }()
+	halted := dast.Event{Type: dast.EventHalted, Reason: dast.ErrTargetTLS}
+	rep := func(mutate func(*dast.EgressReport)) dast.Event {
+		r := &dast.EgressReport{Halted: dast.ErrTargetTLS, Auth: map[string]dast.AuthState{"alice": dast.AuthFailed, "bob": dast.AuthFailed},
+			TLS: &dast.TLSInfo{VerifyError: "expired", Subject: "CN=a\x1b[31m"}}
+		mutate(r)
+		return dast.Event{Type: dast.EventReport, Report: r}
+	}
+	for name, c := range map[string]struct {
+		say  []any
+		told bool
+	}{
+		"expired":     {[]any{halted, rep(func(*dast.EgressReport) {})}, true},
+		"no report":   {[]any{halted}, false},
+		"no TLS":      {[]any{halted, rep(func(r *dast.EgressReport) { r.TLS = nil })}, false},
+		"nonsense":    {[]any{halted, rep(func(r *dast.EgressReport) { r.TLS.VerifyError = "<b>" })}, false},
+		"other cause": {[]any{dast.Event{Type: dast.EventHalted, Reason: dast.ErrUnreachable}, rep(func(r *dast.EgressReport) { r.Halted = dast.ErrUnreachable })}, false},
+	} {
+		p := newProc(false)
+		_, err := start(t, p, c.say...)
+		var e *Error
+		if !errors.As(err, &e) || (e.TLS != nil) != c.told {
+			t.Errorf("%s: %v %+v", name, err, e)
+			continue
+		}
+		if c.told && (e.Code != dast.ErrTargetTLS || e.TLS.VerifyError != "expired" || e.TLS.Subject != "CN=a[31m") {
+			t.Errorf("%+v %+v", e, e.TLS)
+		}
+		if !p.closed() {
+			t.Errorf("%s: the proxy lives", name)
+		}
+	}
+}
+
 func TestHaltAndLoss(t *testing.T) {
 	p := newProc(false)
 	s, err := start(t, p, ready, auth("alice", dast.AuthOK), auth("bob", dast.AuthOK))

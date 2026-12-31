@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -69,6 +70,9 @@ func (DockerSandbox) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.R
 func (DockerSandbox) Kill(scanID, tool string) { sandbox.Kill(scanID, tool) }
 func (DockerSandbox) StartEgress(ctx context.Context, spec sandbox.EgressSpec) (sandbox.EgressProc, error) {
 	return sandbox.StartEgress(ctx, spec)
+}
+func (DockerSandbox) Reserved(ctx context.Context, network string) ([]netip.Addr, error) {
+	return sandbox.Reserved(ctx, network)
 }
 
 type Settings struct {

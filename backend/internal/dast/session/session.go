@@ -78,9 +78,13 @@ func Start(ctx context.Context, proc sandbox.EgressProc, policy dast.EgressPolic
 	select {
 	case <-s.ready:
 		if s.authFailed() {
-			err = &Error{dast.ErrAuthFailed}
+			err = &Error{Code: dast.ErrAuthFailed}
 		}
 	case <-s.halted:
+		var seen *dast.TLSInfo
+		if s.Reason() == dast.ErrTargetTLS {
+			seen = s.lastTLS(ctx)
+		}
 		s.mu.Lock()
 		switch {
 		case s.refuse != "":
@@ -88,11 +92,11 @@ func Start(ctx context.Context, proc sandbox.EgressProc, policy dast.EgressPolic
 		case s.reason == dast.ErrEgress:
 			err = errors.New("session: the egress proxy ended")
 		case s.reason == dast.CutAuthLost:
-			err = &Error{dast.ErrAuthFailed}
+			err = &Error{Code: dast.ErrAuthFailed}
 		case s.reason == dast.CutTime || s.reason == dast.CutRequests:
 			err = errors.New("session: the scan's limits were used up before it began")
 		default:
-			err = &Error{s.reason}
+			err = &Error{Code: s.reason, TLS: seen}
 		}
 		s.mu.Unlock()
 	case <-ctx.Done():
@@ -115,9 +119,29 @@ func (s *Session) authFailed() bool {
 }
 
 // Error carries a dast.Err* code.
-type Error struct{ Code string }
+type Error struct {
+	Code string
+	// TLS is what the proxy saw of a target whose TLS it doesn't accept
+	// (dast.ErrTargetTLS); nil if it didn't tell.
+	TLS *dast.TLSInfo
+}
 
 func (e *Error) Error() string { return e.Code }
+
+// lastTLS waits for the report a proxy sends as it halts.
+func (s *Session) lastTLS(ctx context.Context) *dast.TLSInfo {
+	ctx, cancel := context.WithTimeout(ctx, haltReport)
+	defer cancel()
+	select {
+	case <-s.reported:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.report.TLS
+	case <-s.gone:
+	case <-ctx.Done():
+	}
+	return nil
+}
 
 func (s *Session) CA() []byte {
 	s.mu.Lock()

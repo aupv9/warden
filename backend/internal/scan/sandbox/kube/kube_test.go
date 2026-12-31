@@ -68,7 +68,9 @@ type cluster struct {
 	// egress plays warden-egress, run in a proxy's Pod.
 	egress func(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error
 	// probe answers warden-sandbox-io probe, run in the canary proxy's Pod.
-	probe  func(cmd []string, stdout io.Writer) error
+	probe func(cmd []string, stdout io.Writer) error
+	// stop answers a command run in the scanner's container.
+	stop   func(pod string, cmd []string) error
 	pods   map[string]string // pod name -> its directory
 	execs  []string
 	podUID map[string]types.UID
@@ -160,6 +162,9 @@ func (c *cluster) Exec(ctx context.Context, namespace, pod, container string, cm
 		case cmd[0] == ioBinary && cmd[1] == "probe" && c.probe != nil:
 			return c.probe(cmd, stdout)
 		}
+	}
+	if container == containerScanner && namespace == podNS && c.stop != nil {
+		return c.stop(pod, cmd)
 	}
 	if namespace != podNS || dir == "" || cmd[0] != ioBinary {
 		return fmt.Errorf("exec into %s/%s: %v", namespace, pod, cmd)

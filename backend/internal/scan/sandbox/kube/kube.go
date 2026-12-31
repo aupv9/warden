@@ -175,7 +175,7 @@ func (b *Backend) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.RunC
 		return result(failed("%v", err))
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, spec.Timeout+workerGrace)
+	runCtx, cancel := context.WithTimeout(ctx, spec.Timeout+spec.StopGrace+workerGrace)
 	defer cancel()
 	uid, err := b.create(runCtx, pod)
 	if err != nil {
@@ -183,7 +183,7 @@ func (b *Backend) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.RunC
 	}
 	defer b.remove(pod.Name, uid)
 
-	term, err := b.drive(runCtx, spec, pod.Name, uid, in, c.ScanDir, outDir)
+	term, err := b.drive(runCtx, spec, pod.Name, uid, in, c, outDir, started)
 	if err != nil {
 		_ = zipcheck.RemoveAll(outDir) // nothing of a failed fetch is read
 		_ = os.MkdirAll(outDir, 0o700)
@@ -208,22 +208,54 @@ func (b *Backend) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.RunC
 }
 
 // drive is steps 2 to 4; it returns the scanner's terminated state, with
-// /out fetched when the exit code is one the tool succeeds with.
-func (b *Backend) drive(ctx context.Context, spec sandbox.ToolSpec, name string, uid types.UID, in input, scanDir, outDir string) (*corev1.ContainerStateTerminated, error) {
-	if _, err := b.waitFor(ctx, name, uid, inputReady); err != nil {
-		return nil, err
+// /out fetched when the exit code is one the tool succeeds with. began is when
+// the run did, before the Pod's deadline started to count.
+func (b *Backend) drive(ctx context.Context, spec sandbox.ToolSpec, name string, uid types.UID, in input, c sandbox.RunConfig, outDir string, began time.Time) (*corev1.ContainerStateTerminated, error) {
+	// Until its input is complete the tool hasn't started, so a stop just
+	// ends the run.
+	start, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if spec.StopGrace > 0 {
+		go func() {
+			select {
+			case <-c.Stop:
+				cancel()
+			case <-start.Done():
+			}
+		}()
 	}
-	if err := b.sendInput(ctx, name, in, scanDir); err != nil {
+	_, err := b.waitFor(start, name, uid, inputReady)
+	if err == nil {
+		err = b.sendInput(start, name, in, c.ScanDir)
+	}
+	if err != nil {
+		if start.Err() != nil && ctx.Err() == nil {
+			return nil, failed("cancelled")
+		}
 		return nil, err
 	}
 	// A failed tool's /out isn't read, as with docker.
 	fetch := func(t *corev1.ContainerStateTerminated) bool {
 		return t.Reason != "OOMKilled" && spec.OKExit(int(t.ExitCode))
 	}
-	pod, err := b.waitFor(ctx, name, uid, scannerDone(fetch))
+	running, kill := context.WithCancelCause(ctx)
+	defer kill(nil)
+	if spec.StopGrace > 0 {
+		go sandbox.WindDown(running, c.Stop, spec.Timeout-time.Since(began), spec.StopGrace, func(ctx context.Context) error {
+			return b.Exec.Exec(ctx, b.Namespace, name, containerScanner, []string{spec.Command[0], "stop"}, nil, io.Discard, io.Discard)
+		}, kill)
+	}
+	pod, err := b.waitFor(running, name, uid, scannerDone(fetch))
 	if err != nil {
+		if running.Err() != nil && ctx.Err() == nil {
+			if errors.Is(context.Cause(running), context.DeadlineExceeded) {
+				return nil, &runError{status: sandbox.Timeout, msg: "timeout"}
+			}
+			return nil, failed("cancelled")
+		}
 		return nil, err
 	}
+	kill(nil) // it ended: nothing to stop any more
 	term := containerStatus(pod.Status.ContainerStatuses, containerScanner).State.Terminated
 	if !fetch(term) {
 		return term, nil

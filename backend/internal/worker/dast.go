@@ -23,6 +23,7 @@ import (
 	"github.com/aupv9/warden/backend/internal/dast/apispec"
 	"github.com/aupv9/warden/backend/internal/dast/engine"
 	"github.com/aupv9/warden/backend/internal/dast/launch"
+	"github.com/aupv9/warden/backend/internal/dast/scenario"
 	"github.com/aupv9/warden/backend/internal/dast/session"
 	"github.com/aupv9/warden/backend/internal/dast/verify"
 	"github.com/aupv9/warden/backend/internal/ids"
@@ -124,10 +125,12 @@ type dastRun struct {
 	spec      *apispec.API
 	scenarios []engine.Scenario
 	outcomes  []dast.ScenarioOutcome // of scenarios that can't run
-	// actorsOf names the actors of each scenario that runs.
-	actorsOf map[string][]string
-	warnings []string
-	guard    *dastGuard
+	// actorsOf and requestsOf tell of each scenario that runs what its result
+	// depends on.
+	actorsOf   map[string][]string
+	requestsOf map[string][]scenario.Request
+	warnings   []string
+	guard      *dastGuard
 }
 
 // dastFailure ends a scan as failed.
@@ -148,7 +151,7 @@ func (e *Env) RunDAST(ctx context.Context, args RunDASTArgs) error {
 	if e.dastStopping() {
 		return river.JobSnooze(30 * time.Second) // for a worker that stays
 	}
-	r := &dastRun{e: e, org: args.OrgID, scan: args.ScanID, started: time.Now(), actorsOf: map[string][]string{},
+	r := &dastRun{e: e, org: args.OrgID, scan: args.ScanID, started: time.Now(), actorsOf: map[string][]string{}, requestsOf: map[string][]scenario.Request{},
 		log: e.Log.With("scan_id", args.ScanID, "org_id", args.OrgID, "kind", dast.Kind)}
 	status, err := r.claim(ctx)
 	switch {
@@ -165,7 +168,7 @@ func (e *Env) RunDAST(ctx context.Context, args RunDASTArgs) error {
 		// Another job of this scan began it and is gone.
 		return r.finishFailed(ctx, dast.ErrInterrupted, nil)
 	case orchestrator.Cancelled:
-		return r.finishCancelled(ctx)
+		return r.finishCancelled(ctx, nil)
 	default:
 		return nil
 	}
@@ -191,12 +194,12 @@ func (r *dastRun) settle(ctx context.Context, out *dastTraffic, err error) error
 	}
 	if stop := r.guard.stopped(); stop != nil && !errors.Is(err, errDASTStored) {
 		if stop.cancelled {
-			return r.finishCancelled(ctx)
+			return r.finishCancelled(ctx, r.remains(ctx, out))
 		}
 		err = failDAST(stop.code, stop)
 	}
 	if errors.Is(err, results.ErrScanNotRunning) || errors.Is(err, errDASTCancelled) {
-		return r.finishCancelled(ctx)
+		return r.finishCancelled(ctx, nil)
 	}
 	code := CodeInternal
 	var f *dastFailure
@@ -204,8 +207,18 @@ func (r *dastRun) settle(ctx context.Context, out *dastTraffic, err error) error
 		code = f.code
 	}
 	r.log.Warn("dynamic scan failed", "code", code, "err", err)
-	var sum *dast.Summary
-	if out != nil && out.session {
+	if code == dast.ErrTargetTLS && out != nil && r.wantsTLS() {
+		switch stored, err := r.storeTLS(ctx, out); {
+		case stored:
+			return nil
+		case errors.Is(err, results.ErrScanNotRunning) || errors.Is(err, errDASTCancelled):
+			return r.finishCancelled(ctx, nil)
+		case err != nil:
+			r.log.Warn("the target's TLS findings aren't stored", "err", err)
+		}
+	}
+	sum := r.remains(ctx, out)
+	if sum == nil && out != nil && out.session {
 		s := out.summary(r)
 		s.Warnings, s.Scenarios = nil, nil // unscreened
 		sum = &s
@@ -325,6 +338,7 @@ func (r *dastRun) traffic(scenarioKeys []string) (*dastTraffic, error) {
 	unhook := context.AfterFunc(ctx, func() { _ = proc.Close() })
 	defer unhook()
 
+	policy.Address = denyScanNetwork(policy.Address, proc.Ref())
 	opened := time.Now()
 	sess, err := d.Start(setup, proc, policy)
 	if err != nil {
@@ -332,6 +346,9 @@ func (r *dastRun) traffic(scenarioKeys []string) (*dastTraffic, error) {
 		if errors.As(err, &se) {
 			r.credentialError(se.Code, policy.Actors)
 			metrics.DASTHalted(se.Code)
+			if se.TLS != nil {
+				return &dastTraffic{report: dast.EgressReport{TLS: se.TLS}, outputs: map[string]engine.Output{}}, failDAST(se.Code, err)
+			}
 			return nil, failDAST(se.Code, err)
 		}
 		return nil, failDAST(dast.ErrEgress, err)
@@ -363,6 +380,10 @@ func (r *dastRun) traffic(scenarioKeys []string) (*dastTraffic, error) {
 	}
 	metrics.DASTTraffic(out.report.Requests, out.report.Blocked, time.Since(opened).Seconds())
 	r.credentialStates(out.report.Auth, out.actors)
+	if s := r.guard.stopped(); s != nil { // wound down
+		metrics.DASTHalted(s.code)
+		return out, s
+	}
 	return out, r.judge(out, policy)
 }
 
@@ -489,7 +510,7 @@ func (r *dastRun) pickScenarios(keys []string) error {
 			continue
 		}
 		r.scenarios = append(r.scenarios, engine.Scenario{Key: s.Key, Version: s.Version, Body: s.Body})
-		r.actorsOf[s.Key] = info.Actors
+		r.actorsOf[s.Key], r.requestsOf[s.Key] = info.Actors, info.Requests
 	}
 	for _, k := range keys {
 		if !have[k] {
@@ -583,6 +604,14 @@ func (r *dastRun) policy(ctx context.Context) (dast.EgressPolicy, error) {
 		p.AuthCheck = r.config.AuthCheck
 	}
 	return p, nil
+}
+
+// denyScanNetwork: only the scanner is there, and it isn't the target.
+func denyScanNetwork(a dast.AddressPolicy, ref sandbox.EgressRef) dast.AddressPolicy {
+	if ref.Subnet.IsValid() {
+		a.Deny = append(slices.Clone(a.Deny), ref.Subnet)
+	}
+	return a
 }
 
 // actor opens a credential for the proxy, the only one that ever gets it.
@@ -724,8 +753,11 @@ func (r *dastRun) runTools(sess DASTSession, ref sandbox.EgressRef, p dast.Egres
 		if name == dast.ToolScenario {
 			in.Scenarios, out.asked = r.scenarios, r.scenarios
 		}
-		run, output := r.runTool(sess, ref, r.e.DAST.Engines[name], name, in, share)
+		run, output, late := r.runTool(sess, ref, r.e.DAST.Engines[name], name, in, share, p.Deadline)
 		out.runs = append(out.runs, run)
+		if late {
+			out.cut = dast.CutTime
+		}
 		if run.Status == sandbox.Succeeded {
 			out.outputs[name] = output
 		}
@@ -763,13 +795,14 @@ func (r *dastRun) setTool(run sandbox.ToolRun) {
 }
 
 // runTool runs one tool and reads its report. Each has a directory of its own:
-// it holds the tool's proxy token, which another tool must not see.
-func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool, name string, in engine.Input, share time.Duration) (sandbox.ToolRun, engine.Output) {
-	failed := func(why string, err error) (sandbox.ToolRun, engine.Output) {
+// it holds the tool's proxy token, which another tool must not see. late: it
+// was stopped before the proxy's deadline, to clean up.
+func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool, name string, in engine.Input, share time.Duration, deadline time.Time) (_ sandbox.ToolRun, _ engine.Output, late bool) {
+	failed := func(why string, err error) (sandbox.ToolRun, engine.Output, bool) {
 		r.log.Warn("dynamic scan tool didn't run", "tool", name, "why", why, "err", err)
 		run := sandbox.ToolRun{Tool: name, Status: sandbox.Failed, Error: why}
 		r.setTool(run)
-		return run, engine.Output{}
+		return run, engine.Output{}, false
 	}
 	image := r.e.DAST.image(name)
 	if t == nil || image == "" {
@@ -784,22 +817,39 @@ func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool
 		return failed("its input can't be written", err)
 	}
 	spec := t.Spec(in)
-	if !spec.Network || spec.Name != name || spec.NeedsHMACKey || spec.OrgRules != "" {
+	if !spec.Network || spec.Name != name || spec.NeedsHMACKey || spec.OrgRules != "" || spec.StopGrace > 0 && name != dast.ToolScenario {
 		return failed("unexpected tool specification", nil)
+	}
+	if spec.StopGrace > 0 && time.Until(deadline) <= spec.StopGrace {
+		run, output, _ := failed("no time was left for it", nil)
+		return run, output, true
 	}
 	if limit := share + toolGrace; spec.Timeout <= 0 || spec.Timeout > limit {
 		spec.Timeout = limit
 	}
 	r.setTool(sandbox.ToolRun{Tool: name, Status: sandbox.Running})
 
-	ctx, cancel := context.WithCancel(r.guard.soft)
+	// A tool that cleans up outlives soft, and is told to stop while the proxy
+	// still has time for it: the teardown belongs inside the window too.
+	alive, stop := r.guard.soft, context.Context(nil)
+	if spec.StopGrace > 0 {
+		var cancel context.CancelFunc
+		stop, cancel = context.WithDeadline(r.guard.soft, deadline.Add(-spec.StopGrace))
+		defer cancel()
+		alive = r.guard.ctx
+		r.guard.cleansUp()
+	}
+	ctx, cancel := context.WithCancel(alive)
 	defer cancel()
 	kill := func() { r.e.Sandbox.Kill(r.scan.String(), name) }
-	defer context.AfterFunc(r.guard.soft, kill)()
+	defer context.AfterFunc(alive, kill)()
+	cfg := sandbox.RunConfig{ScanID: r.scan.String(), ScanDir: dir, Image: image, Runtime: r.e.Runtime, MirrorDir: r.e.MirrorDir, Egress: ref}
+	if stop != nil {
+		cfg.Stop = stop.Done()
+	}
 	done := make(chan sandbox.ToolRun, 1)
 	go func() {
-		done <- r.e.Sandbox.Run(ctx, spec, sandbox.RunConfig{ScanID: r.scan.String(), ScanDir: dir, Image: image, Runtime: r.e.Runtime,
-			MirrorDir: r.e.MirrorDir, Egress: ref})
+		done <- r.e.Sandbox.Run(ctx, spec, cfg)
 	}()
 	var run sandbox.ToolRun
 	halted, grace := sess.Halted(), (<-chan time.Time)(nil)
@@ -823,6 +873,10 @@ func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool
 		}
 	}
 	run.Tool = name
+	late = stop != nil && errors.Is(stop.Err(), context.DeadlineExceeded)
+	if spec.StopGrace > 0 && run.Status != sandbox.Succeeded {
+		r.warnings = append(r.warnings, name+": it was removed before it had cleaned up; test data may be left on the target")
+	}
 	var output engine.Output
 	if run.Status == sandbox.Succeeded {
 		if output, err = parseDAST(t, run.Sarif, in); err != nil {
@@ -835,7 +889,7 @@ func (r *dastRun) runTool(sess DASTSession, ref sandbox.EgressRef, t engine.Tool
 		r.log.Warn("dynamic scan tool did not succeed", "tool", name, "status", run.Status, "exit_code", run.ExitCode)
 	}
 	r.setTool(run)
-	return run, output
+	return run, output, late
 }
 
 // parseDAST reads a tool's report, which the target shaped: a parser's panic
@@ -941,11 +995,19 @@ func failDASTScan(ctx context.Context, db DB, org, scan uuid.UUID, tools []strin
 	return skipUnfinishedTools(ctx, db, org, scan, tools, images)
 }
 
-func (r *dastRun) finishCancelled(ctx context.Context) error {
+// finishCancelled: the scan was marked when somebody cancelled it.
+func (r *dastRun) finishCancelled(ctx context.Context, sum *dast.Summary) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
 	defer cancel()
+	var raw []byte
+	if sum != nil {
+		var err error
+		if raw, err = json.Marshal(sum); err != nil {
+			return err
+		}
+	}
 	if err := r.tx(ctx, func(db DB) error {
-		if _, err := db.Exec(ctx, `UPDATE scan SET finished_at = coalesce(finished_at, now()) WHERE id = $1 AND status = 'cancelled'`, r.scan); err != nil {
+		if _, err := db.Exec(ctx, `UPDATE scan SET finished_at = coalesce(finished_at, now()), dast_summary = $2 WHERE id = $1 AND status = 'cancelled'`, r.scan, raw); err != nil {
 			return err
 		}
 		return skipUnfinishedTools(ctx, db, r.org, r.scan, r.row.Tools, r.e.DAST.toolImages())

@@ -86,6 +86,7 @@ must_fail "dast to IPv6 metadata" "cloud metadata" "${D[@]}" --set 'dast.allowPr
 must_fail "dast to a host name" "dast/allowPrivateCIDRs" "${D[@]}" --set 'dast.allowPrivateCIDRs={intranet.example.com}'
 must_fail "dast resolver by name" "dast/resolvers" "${D[@]}" --set 'dast.resolvers={dns.example.com:53}'
 must_fail "dast without API server addresses" "kubeAPI.cidrs is required" "${D[@]}" --set networkPolicy.enabled=false --set networkPolicy.egress.kubeAPI.cidrs=null
+must_fail "dast worker without time to clean up" "dast/worker/terminationGracePeriodSeconds" "${D[@]}" --set dast.worker.terminationGracePeriodSeconds=60
 must_fail "unchecked dast namespace" "dast.podSecurityConfirmed=true" "${D[@]}" --set dast.createNamespace=false
 must_fail "dast setting in extraEnv" "can't be set" "${R[@]}" --set-string extraEnv.WARDEN_DAST__ENABLED=true
 must_fail "dast ranges in extraEnv" "set by the chart" "${D[@]}" --set extraEnv.WARDEN_DAST__ALLOW_PRIVATE_CIDRS=0.0.0.0/0

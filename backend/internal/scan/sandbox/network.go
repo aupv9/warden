@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"io"
+	"net/netip"
 	"time"
 )
 
@@ -20,6 +21,9 @@ type EgressRef struct {
 	// (internal, without a gateway to the host); empty on kubernetes, where
 	// the namespace's NetworkPolicy does the same.
 	Network string
+	// Subnet is Network's: only the proxy and scanners are in it, so no target
+	// is. Invalid on kubernetes.
+	Subnet netip.Prefix
 }
 
 // EgressSpec starts one scan's egress proxy.
@@ -50,4 +54,9 @@ type EgressProc interface {
 // EgressBackend is the part of a sandbox backend dynamic scans need besides Run.
 type EgressBackend interface {
 	StartEgress(ctx context.Context, spec EgressSpec) (EgressProc, error)
+	// Reserved are addresses a proxy could reach that belong to what runs the
+	// scans, never to a target: the docker host's, the API server's. They are
+	// denied whatever dast.allow_private_cidrs says. network is
+	// EgressSpec.Network.
+	Reserved(ctx context.Context, network string) ([]netip.Addr, error)
 }

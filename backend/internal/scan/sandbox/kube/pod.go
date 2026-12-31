@@ -282,7 +282,7 @@ func scannerPod(spec sandbox.ToolSpec, c sandbox.RunConfig, cfg Config, in input
 
 	p := podShell(cfg, name, map[string]string{
 		LabelScan: c.ScanID, LabelTool: spec.Name, LabelRole: role, labelManagedBy: managedBy,
-	}, spec.Timeout)
+	}, spec.Timeout+spec.StopGrace)
 
 	vols := []corev1.Volume{
 		{Name: "src", VolumeSource: emptyDir(srcSize, false)},

@@ -41,6 +41,12 @@ func (e *Env) preflightDASTDocker(ctx context.Context, docker sandbox.Runner, pr
 	}
 	if err := sandbox.CheckIsolatedNetworks(ctx, docker); err != nil {
 		problem(err)
+	} else if err := sandbox.ProbeIsolation(ctx, docker); err != nil {
+		problem(err)
+	}
+	if len(e.DAST.Resolvers) == 0 {
+		problem(errors.New("dynamic scans have no DNS server to use: the worker's /etc/resolv.conf names none that another container can reach " +
+			"(only loopback ones, such as Docker's 127.0.0.11); set WARDEN_DAST__RESOLVERS to ip:port"))
 	}
 	for _, name := range config.DASTImages {
 		ref := d.Images[name]

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func unitRun(t *testing.T) *dastRun {
 	e.DAST.TLS = func(dast.Origin, *dast.TLSInfo, time.Time) engine.Output {
 		return engine.Output{Rules: map[string]bool{"expired": true}}
 	}
-	r := &dastRun{e: e, org: uuid.New(), scan: uuid.New(), log: quietLog(), actorsOf: map[string][]string{}, config: dast.DefaultConfig(),
+	r := &dastRun{e: e, org: uuid.New(), scan: uuid.New(), log: quietLog(), actorsOf: map[string][]string{}, requestsOf: map[string][]scenario.Request{}, config: dast.DefaultConfig(),
 		origin: dast.Origin{Scheme: "https", Host: "shop.example.com", Port: 443}}
 	r.row.Target, r.row.Tools, r.row.Profile = "(dast) shop", []string{"zap", "nuclei", "tls"}, dast.Full
 	r.guard = newDASTGuard(t.Context(), e, r.org, r.scan, r.log)
@@ -104,6 +105,10 @@ func TestDASTScenarioProof(t *testing.T) {
 		r := unitRun(t)
 		r.row.Profile, r.row.Tools = dast.Scenario, []string{"scenario"}
 		r.actorsOf = map[string][]string{"orders": {"alice", "bob"}, "refund": {"carol"}}
+		r.requestsOf = map[string][]scenario.Request{
+			"orders": {{Step: "make", Method: "POST", Path: "/orders"}, {Step: "read", Method: "GET", Path: "/orders/{o}"}},
+			"refund": {{Step: "ask", Method: "POST", Path: "/refunds"}},
+		}
 		asked := []engine.Scenario{{Key: "orders", Version: 3}, {Key: "refund", Version: 1}}
 		pass := func(k string) dast.ScenarioOutcome {
 			return dast.ScenarioOutcome{Key: k, Version: 99, Result: dast.Passed}
@@ -113,7 +118,10 @@ func TestDASTScenarioProof(t *testing.T) {
 			outputs: map[string]engine.Output{"scenario": {Outcomes: []dast.ScenarioOutcome{pass("orders"), pass("refund"), pass("intruder")},
 				Passed:   map[[2]string]bool{{"biz.orders", "a1"}: true, {"biz.refund", "a1"}: true, {"biz.intruder", "a1"}: true},
 				Findings: []dast.Finding{{Tool: "scenario", RuleID: "biz.intruder", Method: "GET", Path: "/", Severity: severity.Low}}}},
-			report: dast.EgressReport{Auth: map[string]dast.AuthState{"alice": "ok", "bob": "ok", "carol": "ok"}}}
+			report: dast.EgressReport{Auth: map[string]dast.AuthState{"alice": "ok", "bob": "ok", "carol": "ok"}, Endpoints: []dast.Endpoint{
+				{Client: "scenario", Method: "POST", Path: "/orders", Requests: 1, Last: 201, Normal: true},
+				{Client: "scenario", Method: "GET", Path: "/orders/{id}", Requests: 1, Last: 403},
+				{Client: "scenario", Method: "POST", Path: "/refunds", Requests: 1, Last: 422, Normal: true}}}}
 	}
 	fixed := func(c collected, key string) bool { return c.proof.Fixed("scenario", "biz."+key, "GET", "/", "a1") }
 
@@ -126,6 +134,31 @@ func TestDASTScenarioProof(t *testing.T) {
 	tr.report.Auth["bob"] = dast.AuthLost
 	if c := r.collect(tr); fixed(c, "orders") || !fixed(c, "refund") || c.outcomes[0].Result != dast.Inconclusive {
 		t.Error("a signed-out actor's scenario counts, or takes another one with it")
+	}
+	// The runner's word alone doesn't count, for the asserted step or another;
+	// nor when the scenario was violated elsewhere.
+	for name, hide := range map[string]func(*dastTraffic){
+		"never sent":     func(tr *dastTraffic) { tr.report.Endpoints = tr.report.Endpoints[:1:1] },
+		"never answered": func(tr *dastTraffic) { tr.report.Endpoints[1].Last = 0 },
+		"another tool's": func(tr *dastTraffic) { tr.report.Endpoints[1].Client = "zap" },
+		"setup unseen":   func(tr *dastTraffic) { tr.report.Endpoints = tr.report.Endpoints[1:] },
+		"signed out":     func(tr *dastTraffic) { tr.report.Auth["bob"] = dast.AuthLost },
+	} {
+		r, tr = setup()
+		hide(tr)
+		tr.outputs["scenario"].Outcomes[0].Asserts = []dast.AssertOutcome{{ID: "a1", Result: dast.Passed}}
+		if c := r.collect(tr); fixed(c, "orders") || c.outcomes[0].Result != dast.Inconclusive || c.outcomes[0].Reason == nil || c.outcomes[0].Asserts[0].Result != dast.Inconclusive {
+			t.Errorf("%s: %+v", name, c.outcomes[0])
+		}
+		tr.outputs["scenario"].Outcomes[0].Result = dast.Violated
+		if c := r.collect(tr); fixed(c, "orders") || c.outcomes[0].Result != dast.Violated {
+			t.Errorf("%s, violated: %+v", name, c.outcomes[0])
+		}
+	}
+	r, tr = setup()
+	delete(r.requestsOf, "orders")
+	if c := r.collect(tr); fixed(c, "orders") {
+		t.Error("a scenario nobody knows proves something")
 	}
 	r, tr = setup()
 	tr.cut = dast.CutRequests
@@ -206,7 +239,7 @@ func fakeParseScenario(body []byte) (scenario.Info, []scenario.Problem) {
 	if len(f) == 0 {
 		return scenario.Info{}, []scenario.Problem{{Message: "empty"}}
 	}
-	return scenario.Info{Key: f[0], Actors: f[1:]}, nil
+	return scenario.Info{Key: f[0], Actors: f[1:], Requests: []scenario.Request{{Step: "s", Method: "GET", Path: "/orders/{o}"}}}, nil
 }
 
 func screenedSample(secret string) *collected {
@@ -396,6 +429,13 @@ func TestOwnAddresses(t *testing.T) {
 	cfg.OIDC.Issuer, cfg.SMTP.Host, cfg.SMTP.PublicBaseURL = "https://id.example.com/realms/x", "10.0.0.25", "https://warden.internal"
 	var logs bytes.Buffer
 	o := newOwnAddresses(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+	o.interfaces = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.IPv4(172, 19, 0, 7), Mask: net.CIDRMask(16, 32)}}, nil
+	}
+	reserved := func(context.Context) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("172.19.0.1"), netip.MustParseAddr("10.0.0.5")}, nil
+	}
+	o.reserved = reserved
 	hosts := map[string]string{"db.internal": "10.0.0.5", "s3.internal": "fd12::8", "id.example.com": "203.0.113.7", "warden.internal": "10.0.0.9", "files.example.com": "8.8.4.4"}
 	o.lookup = func(_ context.Context, h string) ([]netip.Addr, error) {
 		ip, ok := hosts[h]
@@ -416,7 +456,7 @@ func TestOwnAddresses(t *testing.T) {
 		slices.Sort(out)
 		return strings.Join(out, " ")
 	}
-	want := "10.0.0.25/32 10.0.0.5/32 10.0.0.9/32 203.0.113.7/32 fd12::8/128"
+	want := "10.0.0.25/32 10.0.0.5/32 10.0.0.9/32 172.19.0.1/32 172.19.0.7/32 203.0.113.7/32 fd12::8/128"
 	if got := denied(); got != want {
 		t.Fatalf("%s, want %s", got, want)
 	}
@@ -425,6 +465,11 @@ func TestOwnAddresses(t *testing.T) {
 	if got := denied(); got != want {
 		t.Fatal(got)
 	}
+	o.reserved = func(context.Context) ([]netip.Addr, error) { return nil, errors.New("docker is away") }
+	if got := denied(); got != "docker is away" {
+		t.Fatal("started without the host's address:", got)
+	}
+	o.reserved = reserved
 	o.last = map[string][]netip.Addr{}
 	if got := denied(); !strings.Contains(got, "database doesn't resolve") || strings.Contains(got, pw) || strings.Contains(logs.String(), pw) {
 		t.Fatal("started without the database's address:", got)
@@ -434,6 +479,20 @@ func TestOwnAddresses(t *testing.T) {
 	_ = os.WriteFile(file, []byte("# x\nnameserver 127.0.0.11\nnameserver 10.1.1.1\nnameserver fd00::53\nnameserver fe80::1%eth0\nnameserver\noptions x\n"), 0o600)
 	if got := systemResolvers(file); !slices.Equal(got, []string{"10.1.1.1:53", "[fd00::53]:53"}) {
 		t.Error(got)
+	}
+	// In a container of a user-defined network, Docker's is the only one; its
+	// comment tells where that forwards to.
+	const embedded = "# Generated by Docker Engine.\n\nnameserver 127.0.0.11\noptions ndots:0\n\n# Based on host file: '/etc/resolv.conf' (internal resolver)\n"
+	for comment, want := range map[string]string{
+		"# ExtServers: [host(203.0.113.53) 10.9.9.9 fd00::53]\n# Overrides: []": "[203.0.113.53:53 10.9.9.9:53 [fd00::53]:53]",
+		"# ExtServers: [host(127.0.0.53)]":                                      "[]", // systemd-resolved
+		"# ExtServers: [x host( )]":                                             "[]",
+		"":                                                                      "[]",
+	} {
+		_ = os.WriteFile(file, []byte(embedded+comment+"\n"), 0o600)
+		if got := systemResolvers(file); fmt.Sprint(got) != want {
+			t.Errorf("%q: %v", comment, got)
+		}
 	}
 }
 
