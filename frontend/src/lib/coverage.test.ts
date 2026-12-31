@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Scan, ScanCoverage } from "../api/types";
-import { coverageGaps, groupSkips, incompleteText, incompleteTools, reasonText, scanHealth, sortLanguages } from "./coverage";
+import { coverageGaps, flowFilesText, flowGapNote, groupSkips, incompleteText, incompleteTools, reasonText, scanHealth, sortLanguages } from "./coverage";
 
 const clean: ScanCoverage = { files: 10, skipped: [], languages: [{ name: "Go", files: 10, rules: 5 }], rule_errors: 0 };
 const run = (tool: "gitleaks" | "opengrep" | "trivy", status: "succeeded" | "failed" | "timeout" | "skipped") => ({ tool, tool_version: "1", status, findings_count: 0, duration_ms: 1, error: null });
@@ -36,6 +36,16 @@ describe("coverage in words", () => {
     const c = { ...clean, languages: [{ name: "Go", files: 3, rules: 0 }] };
     expect(coverageGaps({ kind: "source", tools: ["gitleaks"] }, c)).toEqual([]);
     expect(coverageGaps({ kind: "source", tools: ["opengrep"] }, c)).toEqual(["1 language without SAST rules"]);
+  });
+
+  it("says how far Joern got, and that a file it didn't read matters beyond itself", () => {
+    expect(flowFilesText({ name: "Java", files: 1200, rules: 9, flow_files: 1200 })).toBe("1,200");
+    expect(flowFilesText({ name: "Kotlin", files: 3, rules: 9 })).toBe("None");
+    expect(flowFilesText({ name: "Python", files: 3, rules: 9, flow_files: 0 })).toBe("None");
+    expect(flowFilesText({ name: "Go", files: 3, rules: 9, flow_files: 0 })).toBe("not read");
+    const skip = (tool: string, reason: string, count = 1) => ({ ...clean, skipped: [{ tool, reason: reason as never, count, examples: [] }] });
+    expect(flowGapNote(skip("joern", "timeout"))).toBe(true);
+    for (const c of [clean, skip("opengrep", "timeout"), skip("joern", "timeout", 0), skip("joern", "excluded_dir")]) expect(flowGapNote(c)).toBe(false);
   });
 
   it("names the scanners that didn't finish", () => {

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../client";
 import { qk } from "../keys";
-import type { AssignRule, CreateProjectBody, ItemList, Project, ProjectMember, ProjectRole } from "../types";
+import type { AssignRule, CreateProjectBody, ItemList, Project, ProjectMember, ProjectRole, UpdateProjectBody } from "../types";
 
 const base = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}/projects`;
 const one = (orgId: string, projectId: string) => `${base(orgId)}/${encodeURIComponent(projectId)}`;
@@ -33,6 +33,17 @@ export function useCreateProject(orgId: string) {
         qc.invalidateQueries({ queryKey: qk.projects(orgId) }),
         qc.invalidateQueries({ queryKey: qk.summary(orgId) }),
       ]),
+  });
+}
+
+export function useUpdateProject(orgId: string, projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateProjectBody) => api<Project>(one(orgId, projectId), { method: "PATCH", body }),
+    onSuccess: (p) => {
+      qc.setQueryData(qk.project(orgId, projectId), p);
+      return qc.invalidateQueries({ queryKey: qk.projects(orgId) });
+    },
   });
 }
 

@@ -155,6 +155,28 @@ export function ranSast(s: Pick<Scan, "kind" | "tools">): boolean {
   return s.kind === "source" && s.tools.includes("opengrep");
 }
 
+/** The languages Joern reads, by Opengrep's names for them. */
+const FLOW_LANGUAGES = ["Java", "Kotlin", "Python"];
+
+/** Whether Joern was selected: then the page says how far it followed the data. */
+export function ranFlow(s: Pick<Scan, "kind" | "tools">): boolean {
+  return s.kind === "source" && s.tools.includes("joern");
+}
+
+/** What Joern did with a language's files: how many it followed data through, or that it doesn't
+ *  read the language. */
+export function flowFilesText(l: CoverageLanguage): string {
+  const n = l.flow_files ?? 0;
+  if (n > 0) return n.toLocaleString("en-US");
+  return FLOW_LANGUAGES.some((x) => x.toLowerCase() === l.name.toLowerCase()) ? "None" : "not read";
+}
+
+/** Joern didn't read some files to the end. That matters beyond them: a path that passes through
+ *  one is lost wherever it starts or ends. */
+export function flowGapNote(c: ScanCoverage): boolean {
+  return groupSkips(c.skipped).some((g) => g.text.gap && g.tools.some((t) => t.tool === "joern"));
+}
+
 /** Every gap in words. Empty when none was recorded (or no coverage: see the caller). */
 export function coverageGaps(s: Pick<Scan, "kind" | "tools">, c: ScanCoverage): string[] {
   const gaps: string[] = [];

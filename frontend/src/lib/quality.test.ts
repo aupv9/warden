@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { categoryHref, parseProjectParam, parseStandard } from "./compliance";
 import { DEFAULT_FILTERS, applyView, describeFilters, parseIssueFilters, qualityQuery, toggleConfidence } from "./issueFilters";
 import { isOwaspId, owaspLabel } from "./owasp";
-import { contextLabel, dependencyTag, foldedSteps } from "./quality";
+import { contextLabel, dependencyTag, flowGaps, flowRuns } from "./quality";
 import { visibleText } from "./text";
 
 describe("v0.8 wave 2 issue filters", () => {
@@ -57,10 +57,41 @@ describe("quality helpers", () => {
       long: "Indirect dependency, not imported in code",
     });
   });
+  // "a a b" is a path of three steps: two in file a, then one in b.
+  const path = (s: string) => s.split(" ").map((file_path, i, all) => ({ kind: i === 0 ? ("source" as const) : i === all.length - 1 ? ("sink" as const) : ("step" as const), file_path, line: i + 1 }));
+  const times = (f: string, n: number) => Array.from({ length: n }, () => f).join(" ");
+
+  it("a data flow is cut where it moves to another file, also when it comes back", () => {
+    expect(flowRuns([])).toEqual([]);
+    expect(flowRuns(path("a a b a"))).toEqual([
+      { path: "a", start: 0, end: 2, back: false },
+      { path: "b", start: 2, end: 3, back: false },
+      { path: "a", start: 3, end: 4, back: true },
+    ]);
+  });
   it("folds only long paths, and never by one step", () => {
-    expect(foldedSteps(0)).toBe(0);
-    expect(foldedSteps(10)).toBe(0);
-    expect(foldedSteps(14)).toBe(7);
+    expect(flowGaps([])).toEqual([]);
+    expect(flowGaps(path(times("a", 10)))).toEqual([]);
+    expect(flowGaps(path(times("a", 14)))).toEqual([{ from: 4, to: 11, files: 0 }]);
+    expect(flowGaps(path(`${times("a", 3)} ${times("b", 3)} ${times("c", 3)} ${times("d", 3)}`))).toEqual([]);
+  });
+  it("50 steps: where the path enters and leaves a file always shows, or the gap counts the file", () => {
+    // Four files, 50 steps: the middle of each folds.
+    expect(flowGaps(path(`${times("a", 2)} ${times("b", 20)} ${times("a", 20)} ${times("c", 8)}`))).toEqual([
+      { from: 3, to: 21, files: 0 },
+      { from: 23, to: 41, files: 0 },
+      { from: 43, to: 49, files: 0 },
+    ]);
+    // Back and forth between two files: whole files fold, each counted once.
+    expect(flowGaps(path(times("a b", 25)))).toEqual([{ from: 3, to: 48, files: 2 }]);
+    for (const p of [times("a", 50), times("a b", 25), `${times("a", 25)} ${times("b", 25)}`, times("a a a a a b b b b c c", 4)]) {
+      const flow = path(p);
+      const gaps = flowGaps(flow);
+      const hidden = gaps.reduce((n, g) => n + g.to - g.from, 0);
+      expect(flow.length - hidden + gaps.length).toBeLessThanOrEqual(18);
+      expect(gaps.every((g, i) => g.from > 0 && g.to < flow.length && g.to - g.from > 1 && (i === 0 || g.from >= gaps[i - 1]!.to))).toBe(true);
+      for (const g of gaps.filter((x) => x.files === 0)) expect(new Set(flow.slice(g.from - 1, g.to + 1).map((f) => f.file_path)).size).toBe(1);
+    }
   });
   it("visibleText shows direction overrides, zero-width and control characters", () => {
     expect(visibleText("a\u202Eb\u200Bc\u0007d\u2066e\u2028f")).toBe("a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf");

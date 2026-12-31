@@ -1585,7 +1585,7 @@ export interface components {
          * @description Warden's scanners, and external for issues and scans imported from another tool (POST …/scans/import); external is never accepted where a scan's tools are chosen.
          * @enum {string}
          */
-        Tool: "gitleaks" | "opengrep" | "trivy" | "checkov" | "external";
+        Tool: "gitleaks" | "opengrep" | "trivy" | "checkov" | "joern" | "external";
         SeverityCounts: {
             critical: number;
             high: number;

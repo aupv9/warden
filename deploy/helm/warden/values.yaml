@@ -37,14 +37,18 @@ imagePullSecrets: []
 
 # Scanner images, each a registry reference pinned by @sha256 digest (a tag may
 # precede the digest). Trivy and Checkov are the upstream pins of
-# scanners/images.lock.json for this release; Gitleaks and Opengrep are built
-# from scanners/ (scripts/scanner-images.sh builds them locally) and must be
-# pushed to a registry the cluster pulls from. They run in the sandbox
+# scanners/images.lock.json for this release; Gitleaks, Opengrep and Joern are
+# built from scanners/ (scripts/scanner-images.sh builds them locally) and must
+# be pushed to a registry the cluster pulls from. They run in the sandbox
 # namespace (see sandbox.namespace for pull credentials).
 scannerImages:
   gitleaks: ""
   opengrep: ""
   trivy: docker.io/aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
+  # Optional: follows data across files in Java, Kotlin and Python. Empty: a
+  # scan that asks for Joern ends incomplete; other scans are not affected.
+  # When you set it, raise sandbox.resourceQuota (see there).
+  joern: ""
   checkov: docker.io/bridgecrew/checkov:3.3.22@sha256:617c76e3f9b1f7907ebca9abb6b9d746844edcb48e9bd775e4692c69c1c6ac47
 
 # Public host name of the web UI and API. Email links are https://<domain>.
@@ -221,7 +225,9 @@ sandbox:
     hard:
       # Sized for scan.slots_per_node 7 on one worker: a source scan's Pods take
       # about 4.25 CPU and 8.75 GiB (Opengrep 2 CPU / 4 GiB, Checkov 1 / 3; 0.1 CPU
-      # and 64 MiB per Pod for its io container), requests = limits.
+      # and 64 MiB per Pod for its io container), requests = limits. A scan that
+      # also runs Joern (scannerImages.joern) takes one Pod, 2.1 CPU and 4.1 GiB
+      # more: add that for every such scan that may run at the same time.
       pods: "64"
       requests.cpu: "32"
       limits.cpu: "40"

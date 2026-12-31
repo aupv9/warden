@@ -106,7 +106,11 @@ describe("scan page: coverage", () => {
       "No SAST rules for Dart , Lua .",
       "no findings doesn't mean it is safe",
       "1 rule didn't load.",
-      "Only partly analyzed · 7 files (Opengrep), 1 file (Checkov)",
+      "Only partly analyzed · 7 files (Opengrep), 1 file (Checkov), 2 files (Joern)",
+      "Language Files SAST rules Files Joern read",
+      "Python 97 163 95",
+      "Go 288 131 not read",
+      "a path that passes through a file it couldn't fully read is missed",
       "Ran out of time",
       "Too large for the scanner",
       "No lockfile · 1 manifest (Trivy)",
@@ -168,7 +172,8 @@ describe("issue page: confidence, data flow, OWASP and dependency", () => {
     const i = db.issues.find((x) => x.rule_id === "go.lang.security.sqli")!;
     const html = await render(`${org()}/issues/${i.id}`);
     const t = text(html);
-    expect(t).toMatch(/Source\s+internal\/http\/orders\.go\s*:41\s+Step\s+internal\/http\/orders\.go\s*:44\s+Step\s+\S+\s*:112\s+Sink\s+internal\/order\/repo\.go\s*:88/);
+    // Each file once, then its steps.
+    expect(t).toMatch(/internal\/http\/ orders\.go Source line 41 Step line 44 internal\/order\/ service\.go Step line 112 internal\/order\/ repo\.go Sink line 88/);
     expect(t).toContain("4 locations in 3 files");
     expect(t).toContain("Confidence High");
     expect(html).toContain(`href="${org()}/issues?owasp=A03%3A2021"`);
@@ -178,8 +183,20 @@ describe("issue page: confidence, data flow, OWASP and dependency", () => {
   it("a long path opens folded", async () => {
     const t = text(await render(`${org()}/issues/${db.LONG_FLOW_ISSUE.id}`));
     expect(t).toContain("14 locations in 14 files");
-    expect(t).toContain("Show 7 more steps");
+    expect(t).toContain("Show 9 more steps in 9 files");
     expect(t).not.toContain("stage_6.js");
+  });
+
+  it("Joern: a flow through several files, and one of 50 steps", async () => {
+    const t = text(await render(`${org()}/issues/${db.CROSS_FILE_ISSUE.id}`));
+    expect(t).toContain("Scanner Joern Rule wdn.flow.python.sql-injection");
+    expect(t).toContain("6 locations in 3 files");
+    expect(t).toMatch(/report_controller\.py Source line 31 Step line 34 api\/reports\/ service\.py Step line 18 Step line 27 api\/reports\/ repository\.py Step line 58 Sink line 63/);
+    expect(db.MAX_FLOW_ISSUE.data_flow).toHaveLength(50);
+    const long = text(await render(`${org()}/issues/${db.MAX_FLOW_ISSUE.id}`));
+    expect(long).toContain("50 locations in 5 files");
+    // Every file shows with the step that enters it; coming back to one is said.
+    expect(long).toMatch(/options\.py Step line 9 Show 15 more steps in this file Step line 57 .*service\.py .* Back in api\/exports\/ options\.py Step line 88 Step line 91 .*quoting\.py .*runner\.py .* Sink line 141/);
   });
 
   it("an indirect, not imported package: the chain, and that it only ranks", async () => {
@@ -202,10 +219,11 @@ describe("issue page: confidence, data flow, OWASP and dependency", () => {
   });
 
   it("hostile paths, packages and categories are text, never links", async () => {
-    const i = { ...db.INDIRECT_ISSUE, owasp: [HOSTILE], dependency_path: [HOSTILE, "lodash"], data_flow: [{ kind: "source" as const, file_path: HOSTILE, line: 0 }] };
+    const i = { ...db.INDIRECT_ISSUE, owasp: [HOSTILE], dependency_path: [HOSTILE, "lodash"], data_flow: [{ kind: "source" as const, file_path: HOSTILE, line: 0 }, { kind: "sink" as const, file_path: `src/${HOSTILE}`, line: 3 }] };
     const html = await render(`${org()}/issues/${i.id}`, (qc) => qc.setQueryData(qk.issue(db.ORG_ID, i.id), i));
     expectSafe(html);
     expect(html).not.toContain("owasp=%3C");
+    expect(text(html)).toContain("line not known");
   });
 });
 

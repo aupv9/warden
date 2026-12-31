@@ -1120,6 +1120,9 @@ table.table {
   display: grid;
   gap: 14px;
 }
+.tool-note {
+  margin-top: 8px;
+}
 .checks-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -5229,34 +5232,62 @@ dialog.dialog.rule-test-dialog {
   font-size: var(--text-sm);
 }
 
-/* Issue page: Data flow, a line from source to sink. */
-.flow {
+/* Issue page: Data flow. Files in the order the data passes them, each with its steps on a line
+   that runs through all of them, from source to sink. */
+.flow,
+.flow ol {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.flow-step {
+.flow-file {
   position: relative;
-  display: grid;
-  grid-template-columns: 10px 48px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 0 10px;
-  padding: 5px 0;
+  padding-bottom: 10px;
 }
+.flow-file:last-child {
+  padding-bottom: 0;
+}
+.flow-file:not(:last-child)::before,
 .flow-step:not(:last-child)::before {
   content: "";
   position: absolute;
-  top: 16px;
-  bottom: -10px;
-  left: 4.5px;
+  left: 6.5px;
   width: 1px;
   background: var(--control-line-strong);
 }
+.flow-file:not(:last-child)::before {
+  top: 24px;
+  bottom: -2px;
+}
+.flow-step:not(:last-child)::before {
+  top: 15px;
+  bottom: -9px;
+}
+.flow-path {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: start;
+  gap: 0 10px;
+  padding: 2px 0;
+}
+.flow-path svg {
+  margin-top: 3px;
+  color: var(--muted);
+}
+.flow-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  padding: 3px 0;
+  font-size: var(--text-sm);
+}
 .flow-dot {
   position: relative;
+  justify-self: center;
   width: 7px;
   height: 7px;
-  margin-left: 1.5px;
   border-radius: 50%;
   background: var(--st-closed);
 }
@@ -5264,7 +5295,6 @@ dialog.dialog.rule-test-dialog {
 .flow-sink .flow-dot {
   width: 10px;
   height: 10px;
-  margin-left: 0;
 }
 .flow-source .flow-dot {
   border: 2px solid var(--accent);
@@ -5274,7 +5304,6 @@ dialog.dialog.rule-test-dialog {
   background: var(--danger);
 }
 .flow-kind {
-  font-size: var(--text-sm);
   color: var(--muted);
 }
 .flow-source .flow-kind,
@@ -5288,6 +5317,12 @@ dialog.dialog.rule-test-dialog {
 .flow-more .btn-link {
   grid-column: 2 / -1;
   justify-self: start;
+}
+.flow-more-files {
+  padding-left: 24px;
+}
+.flow-more-files::before {
+  top: 0 !important;
 }
 
 /* Issue page: Dependency */

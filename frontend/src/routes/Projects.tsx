@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { fieldErrors, leftoverFieldErrors } from "../api/errors";
 import { useOrgSummary } from "../api/hooks/orgs";
 import { useCreateProject, useProjects } from "../api/hooks/projects";
-import { SEVERITIES, TOOLS } from "../api/types";
+import { DEFAULT_TOOLS, SEVERITIES } from "../api/types";
 import type { Project, ScannerTool } from "../api/types";
 import { ProjectDot } from "../components/Avatar";
 import { Pill, SeverityMark } from "../components/Badges";
@@ -15,9 +15,10 @@ import { focusFirstInvalid, TextArea, TextField } from "../components/Field";
 import { PlusIcon, SearchIcon } from "../components/Icons";
 import { PageHeader } from "../components/PageHeader";
 import { ActionError, EmptyState, ErrorState, Skeleton, SkeletonCards } from "../components/States";
+import { ToolChecks } from "../components/ToolChecks";
 import { showToast } from "../lib/toast";
 import { useOrgCtx } from "../layout/OrgLayout";
-import { relativeTime, SCAN_STATUS_LABELS, TOOL_KIND, TOOL_LABELS } from "../lib/format";
+import { relativeTime, SCAN_STATUS_LABELS } from "../lib/format";
 import { can, PROJECT_ROLE_LABELS } from "../lib/permissions";
 import { usePageTitle } from "../lib/usePageTitle";
 
@@ -201,7 +202,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [tools, setTools] = useState<ScannerTool[]>([...TOOLS]);
+  const [tools, setTools] = useState<ScannerTool[]>(DEFAULT_TOOLS);
   const [touched, setTouched] = useState(false);
 
   const server = fieldErrors(create.error);
@@ -268,30 +269,16 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
         onChange={(e) => setDescription(e.target.value)}
         maxLength={2000}
       />
-      <fieldset>
-        <legend>
-          Default scanners <span className="muted" style={{ fontWeight: 400 }}>(at least one; can be changed per scan)</span>
-        </legend>
-        <div className="checks-grid">
-          {TOOLS.map((t) => (
-            <label key={t} className="checkbox-card">
-              <input
-                type="checkbox"
-                checked={tools.includes(t)}
-                onChange={(e) => setTools(e.target.checked ? TOOLS.filter((x) => x === t || tools.includes(x)) : tools.filter((x) => x !== t))}
-              />
-              <span>
-                <strong>{TOOL_LABELS[t]}</strong> <span className="muted">{TOOL_KIND[t]}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {toolsError && (
-          <p className="field" style={{ marginTop: 8 }}>
-            <span className="error">{toolsError}</span>
-          </p>
-        )}
-      </fieldset>
+      <ToolChecks
+        tools={tools}
+        setTools={setTools}
+        legend={
+          <>
+            Default scanners <span className="muted" style={{ fontWeight: 400 }}>(at least one; can be changed per scan)</span>
+          </>
+        }
+        error={toolsError}
+      />
       <div className="dialog-actions">
         <Button onClick={onDone}>Cancel</Button>
         <Button type="submit" variant="primary" busy={create.isPending}>

@@ -129,7 +129,11 @@
         "gitleaks": { "$ref": "#/definitions/digestRef" },
         "opengrep": { "$ref": "#/definitions/digestRef" },
         "trivy": { "$ref": "#/definitions/digestRef" },
-        "checkov": { "$ref": "#/definitions/digestRef" }
+        "checkov": { "$ref": "#/definitions/digestRef" },
+        "joern": {
+          "$ref": "#/definitions/digestRef",
+          "description": "Optional: empty leaves Joern out."
+        }
       }
     },
     "domain": {

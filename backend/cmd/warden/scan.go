@@ -58,6 +58,14 @@ type issue struct {
 	PackageVersion *string `json:"package_version"`
 	KEV            bool    `json:"kev"`
 	CodeContext    string  `json:"code_context"`
+	// FlowFrom is where the data comes in, when that is in another file than
+	// the issue's own; nil otherwise, and from a server before it.
+	FlowFrom *place `json:"flow_from"`
+}
+
+type place struct {
+	FilePath string `json:"file_path"`
+	Line     int    `json:"line"` // 0: unknown
 }
 
 type gate struct {

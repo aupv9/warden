@@ -4,7 +4,7 @@ import { DotMark } from "../components/Badges";
 import { AlertIcon } from "../components/Icons";
 import { PathText } from "../components/PathText";
 import { TOOL_LABELS } from "../lib/format";
-import { coverageGaps, groupSkips, incompleteText, incompleteTools, isFinished, ranSast, skipCountText, sortLanguages } from "../lib/coverage";
+import { coverageGaps, flowFilesText, flowGapNote, groupSkips, incompleteText, incompleteTools, isFinished, ranFlow, ranSast, skipCountText, sortLanguages } from "../lib/coverage";
 import type { SkipGroup } from "../lib/coverage";
 import { plural } from "../lib/text";
 
@@ -64,15 +64,20 @@ function CoverageBody({ scan: s, coverage: c }: { scan: Scan; coverage: ScanCove
   const gaps = groups.filter((g) => g.text.gap);
   const notes = groups.filter((g) => !g.text.gap);
   const sast = ranSast(s);
+  const flow = ranFlow(s);
   return (
     <>
       <p className={c.files === 0 ? "warn-text" : undefined}>
         <strong className="num">{c.files.toLocaleString("en-US")}</strong> {c.files === 1 ? "file scanned" : "files scanned"}
       </p>
       {s.kind === "source" && !sast && (
-        <p className="warn-text small">Opengrep wasn't selected for this scan, so none of the code got static analysis (SAST).</p>
+        <p className="warn-text small">
+          {flow
+            ? "Opengrep wasn't selected for this scan. Joern looks for fewer flaws, and only in Java, Kotlin and Python: any other code got no static analysis (SAST)."
+            : "Opengrep wasn't selected for this scan, so none of the code got static analysis (SAST)."}
+        </p>
       )}
-      {c.languages.length > 0 && <Languages coverage={c} sast={sast} />}
+      {c.languages.length > 0 && <Languages coverage={c} sast={sast} flow={flow} />}
       {c.rule_errors > 0 && (
         <p className="warn-text small">
           <strong>{plural(c.rule_errors, "rule")} didn't load.</strong> What {c.rule_errors === 1 ? "it looks" : "they look"} for wasn't checked. Tell your operator:
@@ -80,13 +85,18 @@ function CoverageBody({ scan: s, coverage: c }: { scan: Scan; coverage: ScanCove
         </p>
       )}
       {gaps.length > 0 && <Skips title="Not fully scanned" groups={gaps} />}
+      {flowGapNote(c) && (
+        <p className="muted small">
+          Joern follows data from file to file, so a path that passes through a file it couldn't fully read is missed, wherever that path ends.
+        </p>
+      )}
       {notes.length > 0 && <Skips title="Left out on purpose" groups={notes} />}
       {groups.length === 0 && <p className="muted small">No files were left out.</p>}
     </>
   );
 }
 
-function Languages({ coverage: c, sast }: { coverage: ScanCoverage; sast: boolean }) {
+function Languages({ coverage: c, sast, flow }: { coverage: ScanCoverage; sast: boolean; flow: boolean }) {
   const [all, setAll] = useState(false);
   const languages = sortLanguages(c.languages);
   const without = sast ? languages.filter((l) => l.rules === 0) : [];
@@ -106,6 +116,11 @@ function Languages({ coverage: c, sast }: { coverage: ScanCoverage; sast: boolea
             <th scope="col" className="num">
               SAST rules
             </th>
+            {flow && (
+              <th scope="col" className="num">
+                Files Joern read
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -118,6 +133,7 @@ function Languages({ coverage: c, sast }: { coverage: ScanCoverage; sast: boolea
               <td className="num">
                 {!sast ? <span className="faint">not run</span> : l.rules === 0 ? <strong className="warn-text">None</strong> : l.rules.toLocaleString("en-US")}
               </td>
+              {flow && <td className={l.flow_files ? "num" : "num faint"}>{flowFilesText(l)}</td>}
             </tr>
           ))}
         </tbody>

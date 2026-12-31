@@ -287,7 +287,7 @@ function scan(p: Project, partial: Partial<Scan>, createdAgo: number): Scan {
     finished_at: new Date(Date.parse(created) + 400_000).toISOString(),
     tool_runs: p.default_tools.map((tool) => ({
       tool,
-      tool_version: tool === "gitleaks" ? "8.28.0" : tool === "trivy" ? "0.67.2" : tool === "opengrep" ? "1.10.0" : "3.2.480",
+      tool_version: tool === "gitleaks" ? "8.28.0" : tool === "trivy" ? "0.67.2" : tool === "opengrep" ? "1.10.0" : tool === "joern" ? "4.0.708" : "3.2.480",
       status: "succeeded" as const,
       findings_count: 3,
       duration_ms: 12_000 + tool.length * 4000,
@@ -1931,6 +1931,7 @@ const coverageWithGaps: ScanCoverage = {
     { tool: "opengrep", reason: "too_large", count: 2, examples: ["web/src/generated/schema.ts", "internal/geo/tables.go"] },
     { tool: "opengrep", reason: "parse_error", count: 7, examples: ["web/src/legacy/cart.jsx", "web/src/legacy/coupon.jsx", "api/reports.py", "api/templates/mail.py", "internal/http/routes_gen.go"] },
     { tool: "checkov", reason: "parse_error", count: 1, examples: ["deploy/chart/templates/ingress.yaml"] },
+    { tool: "joern", reason: "parse_error", count: 2, examples: ["api/legacy/exports.py", "api/legacy/py2_shim.py"] },
     { tool: "opengrep", reason: "limited", count: 3, examples: ["web/public/legacy/cart.min.js", "web/src/generated/schema.ts", "internal/geo/tables.go"] },
     { tool: "opengrep", reason: "timeout", count: 1, examples: ["web/src/vendor-shim/editor.js"] },
     { tool: "trivy", reason: "unresolved_dependencies", count: 1, examples: ["tools/notify/package.json"] },
@@ -1938,7 +1939,7 @@ const coverageWithGaps: ScanCoverage = {
   languages: [
     { name: "TypeScript", files: 612, rules: 214 },
     { name: "Go", files: 288, rules: 131 },
-    { name: "Python", files: 97, rules: 163 },
+    { name: "Python", files: 97, rules: 163, flow_files: 95 },
     { name: "JavaScript", files: 41, rules: 198 },
     { name: "Dart", files: 38, rules: 0 },
     { name: "YAML", files: 30, rules: 46 },
@@ -1955,6 +1956,9 @@ const coverageWithGaps: ScanCoverage = {
 export const GAPS_SCAN = scans[0]!;
 export const PARTIAL_SCAN = scans[1]!;
 export const CLEAN_SCAN = scans[6]!;
+// This run asked for Joern on top of the project's defaults (`--tools`).
+GAPS_SCAN.tools = [...GAPS_SCAN.tools, "joern"];
+GAPS_SCAN.tool_runs!.push({ tool: "joern", tool_version: "4.0.708", status: "succeeded", findings_count: 2, duration_ms: 58_000, error: null });
 export const NO_COVERAGE_SCAN = scans[5]!;
 GAPS_SCAN.coverage = coverageWithGaps;
 PARTIAL_SCAN.coverage = { ...sourceCoverage(PARTIAL_SCAN.tools), files: 1311 };
@@ -2138,3 +2142,69 @@ events[DUPLICATE_ISSUE.id]!.unshift({
 });
 events[MERGED_ISSUE.id]!.unshift({ id: uuid(), type: "merged", actor: null, from_value: "", to_value: MERGED_ISSUE.also_rules.join(" "), note: null, created_at: ago(2 * H) });
 GAPS_SCAN.stats.merged = 1;
+
+// ---- Joern: data followed from file to file ----
+
+issues.push(
+  issue({
+    p: WEB,
+    title: "SQL query built from request data",
+    severity: "high",
+    status: "open",
+    tool: "joern",
+    rule_id: "wdn.flow.python.sql-injection",
+    file_path: "api/reports/repository.py",
+    start_line: 63,
+    snippet: 'cursor.execute(f"SELECT id, total FROM report WHERE region = \'{region}\'")',
+    dueIn: 28 * DAY,
+    cwe: ["CWE-89"],
+    description: "Data from an HTTP request reaches a SQL query without being bound as a parameter.",
+    remediation: "Bind the value as a query parameter instead of putting it into the SQL text.",
+  }),
+  issue({
+    p: WEB,
+    title: "Shell command built from request data",
+    severity: "high",
+    status: "open",
+    tool: "joern",
+    rule_id: "wdn.flow.python.command-injection",
+    file_path: "api/exports/runner.py",
+    start_line: 141,
+    snippet: "subprocess.run(command, shell=True, check=True)",
+    dueIn: 29 * DAY,
+    cwe: ["CWE-78"],
+    description: "Data from an HTTP request reaches a shell command.",
+    remediation: "Pass the arguments as a list and leave shell=True out.",
+  }),
+);
+/** From the controller through a service into the repository. */
+export const CROSS_FILE_ISSUE = issues.at(-2)!;
+/** The most steps an issue keeps (50), over five files, one of them twice. */
+export const MAX_FLOW_ISSUE = issues.at(-1)!;
+Object.assign(CROSS_FILE_ISSUE, {
+  confidence: "high",
+  data_flow: flow(
+    "api/reports/controllers/report_controller.py:31",
+    "api/reports/controllers/report_controller.py:34",
+    "api/reports/service.py:18",
+    "api/reports/service.py:27",
+    "api/reports/repository.py:58",
+    "api/reports/repository.py:63",
+  ),
+} satisfies Partial<Issue>);
+const steps = (file: string, from: number, n: number) => Array.from({ length: n }, (_, i) => `${file}:${from + i * 3}`);
+Object.assign(MAX_FLOW_ISSUE, {
+  confidence: "medium",
+  data_flow: flow(
+    ...steps("api/exports/routes.py", 22, 4),
+    ...steps("api/exports/options.py", 9, 17),
+    ...steps("api/exports/service.py", 40, 12),
+    ...steps("api/exports/options.py", 88, 2),
+    ...steps("api/common/quoting.py", 12, 6),
+    ...steps("api/exports/runner.py", 117, 9),
+  ),
+} satisfies Partial<Issue>);
+for (const i of issues.slice(-2)) {
+  comments[i.id] = [];
+  events[i.id] = [{ id: uuid(), type: "created", actor: null, from_value: null, to_value: "open", note: null, created_at: ago(2 * H) }];
+}

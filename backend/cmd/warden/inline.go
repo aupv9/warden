@@ -32,7 +32,9 @@ import (
 // line must be the diff's. The diff is against the head commit, while CI may
 // have checked out a merge with the target branch (GitHub Actions' default)
 // or the branch may have moved since, so the number alone can name another
-// line. Issues without such a line stay in the summary.
+// line. When the data comes in in another file (flow_from) and only that line
+// is among the added ones, the comment goes there: it is the changed code that
+// made the issue. Issues without such a line stay in the summary.
 
 const (
 	// maxInline new comments per run.
@@ -130,8 +132,18 @@ func (c client) inlineBody(i issue, id uuid.UUID, scope string) string {
 	if key == "" {
 		key = "Issue"
 	}
-	return fmt.Sprintf("%s\n**Warden: %s**%s · [%s](<%s>)\n\n%s\n\nRule: %s\n", inlineMarker(c.o.project, id, scope),
-		sev, kev, key, c.issueLink(id), mdText(i.Title, maxTitle), mdCode(i.RuleID, maxRule))
+	// The same text wherever the comment stands (on the source or on the sink):
+	// updateInline compares it and doesn't know where that is.
+	flow := ""
+	if from := i.flowFrom(); from != "-" && i.FilePath != nil && *i.FilePath != "" {
+		line := 0
+		if i.StartLine != nil {
+			line = *i.StartLine
+		}
+		flow = "\n\nThe data comes in at " + from + " and is used at " + mdPlace(*i.FilePath, line)
+	}
+	return fmt.Sprintf("%s\n**Warden: %s**%s · [%s](<%s>)\n\n%s%s\n\nRule: %s\n", inlineMarker(c.o.project, id, scope),
+		sev, kev, key, c.issueLink(id), mdText(i.Title, maxTitle), flow, mdCode(i.RuleID, maxRule))
 }
 
 // inlineGoneBody replaces the comment of an issue that no longer blocks. Only
@@ -172,8 +184,7 @@ type forge interface {
 type placed struct {
 	id    uuid.UUID
 	issue issue
-	path  string // in the repository
-	line  int
+	at    []place // in the repository, best first: the issue's line, then where its data comes in
 }
 
 // commentLines posts and updates the inline comments of one gate.
@@ -293,11 +304,23 @@ func newInline(g gate, own []inlineComment, prefix string) (todo []placed, elsew
 			continue
 		}
 		done[id] = true
-		if i.FilePath == nil || !filepath.IsLocal(*i.FilePath) || i.StartLine == nil || *i.StartLine <= 0 {
+		var at []place
+		add := func(path string, line int) {
+			if filepath.IsLocal(path) && line > 0 {
+				at = append(at, place{prefix + path, line})
+			}
+		}
+		if i.FilePath != nil && i.StartLine != nil {
+			add(*i.FilePath, *i.StartLine)
+		}
+		if i.FlowFrom != nil {
+			add(i.FlowFrom.FilePath, i.FlowFrom.Line)
+		}
+		if len(at) == 0 {
 			elsewhere++
 			continue
 		}
-		todo = append(todo, placed{id: id, issue: i, path: prefix + *i.FilePath, line: *i.StartLine})
+		todo = append(todo, placed{id: id, issue: i, at: at})
 	}
 	return todo, elsewhere
 }
@@ -307,7 +330,9 @@ func newInline(g gate, own []inlineComment, prefix string) (todo []placed, elsew
 func (c client) postInline(ctx context.Context, f forge, dir, prefix string, todo []placed, scope string) (posted, unplaced int, err error) {
 	paths := map[string]bool{}
 	for _, p := range todo {
-		paths[p.path] = true
+		for _, a := range p.at {
+			paths[a.FilePath] = true
+		}
 	}
 	diff, err := f.diff(ctx, paths)
 	if err != nil {
@@ -319,25 +344,30 @@ func (c client) postInline(ctx context.Context, f forge, dir, prefix string, tod
 	}
 	defer src.Close()
 	files := map[string][]string{}
+	// added: the diff adds the line, and the scanned file has the diff's text there.
+	added := func(a place) bool {
+		text, ok := diff[a.FilePath][a.Line]
+		if !ok {
+			return false
+		}
+		lines, read := files[a.FilePath]
+		if !read {
+			lines = sourceLines(src, strings.TrimPrefix(a.FilePath, prefix))
+			files[a.FilePath] = lines
+		}
+		return a.Line <= len(lines) && strings.TrimSuffix(lines[a.Line-1], "\r") == strings.TrimSuffix(text, "\r")
+	}
 	tried := 0
 	var firstErr error
 	for _, p := range todo {
-		text, added := diff[p.path][p.line]
-		if !added {
+		n := slices.IndexFunc(p.at, added)
+		if n < 0 {
 			continue
-		}
-		lines, read := files[p.path]
-		if !read {
-			lines = sourceLines(src, strings.TrimPrefix(p.path, prefix))
-			files[p.path] = lines
-		}
-		if p.line > len(lines) || strings.TrimSuffix(lines[p.line-1], "\r") != strings.TrimSuffix(text, "\r") {
-			continue // the scanned file isn't the diff's version
 		}
 		if tried++; tried > maxInline {
 			break
 		}
-		if err := f.post(ctx, p.path, p.line, c.inlineBody(p.issue, p.id, scope)); err != nil {
+		if err := f.post(ctx, p.at[n].FilePath, p.at[n].Line, c.inlineBody(p.issue, p.id, scope)); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}

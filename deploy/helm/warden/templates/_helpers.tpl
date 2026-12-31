@@ -190,6 +190,10 @@ WARDEN_SCAN__SLOTS_PER_NODE: {{ .Values.scan.slotsPerNode | quote }}
 {{- range $t := list "gitleaks" "opengrep" "trivy" "checkov" }}
 WARDEN_SCAN__IMAGES__{{ upper $t }}: {{ include "warden.scannerImage" (dict "ctx" $ "tool" $t) | quote }}
 {{- end }}
+{{- /* Optional: without an image, only scans that ask for Joern notice. */}}
+{{- with .Values.scannerImages.joern }}
+WARDEN_SCAN__IMAGES__JOERN: {{ . | quote }}
+{{- end }}
 {{- end -}}
 
 {{/* extraEnv, after refusing what the chart manages or what is secret. */}}
@@ -198,6 +202,9 @@ WARDEN_SCAN__IMAGES__{{ upper $t }}: {{ include "warden.scannerImage" (dict "ctx
 {{- range $k, $val := .Values.extraEnv -}}
 {{- if hasKey $managed $k -}}
 {{- fail (printf "extraEnv.%s: set by the chart; use its value instead" $k) -}}
+{{- end -}}
+{{- if hasPrefix "WARDEN_SCAN__IMAGES__" $k -}}
+{{- fail (printf "extraEnv.%s: set scannerImages instead" $k) -}}
 {{- end -}}
 {{- if regexMatch "(DSN|PASSWORD|SECRET|_KEY|_KEYS|TOKEN)" $k -}}
 {{- fail (printf "extraEnv.%s looks like a secret: put it in existingSecret, never in values" $k) -}}

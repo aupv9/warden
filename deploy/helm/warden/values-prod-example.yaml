@@ -25,6 +25,9 @@ scannerImages:
   # Built from scanners/ and pushed to your registry.
   gitleaks: registry.example.com/warden/gitleaks:v8.30.1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   opengrep: registry.example.com/warden/opengrep:v1.30.2@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  # Optional (data flow across files): built like the two above. Raise the
+  # resource quota below when you set it.
+  # joern: registry.example.com/warden/joern:4.0.708@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
   # trivy and checkov: the chart's defaults (scanners/images.lock.json).
 
 domain: warden.example.com
@@ -79,6 +82,7 @@ sandbox:
   runtimeClassName: gvisor
   resourceQuota:
     # Two workers with 4 slots each: 8 source scans of 4.25 CPU and 8.75 GiB.
+    # With Joern in all of them: 8 more Pods, 17 CPU and 33 GiB.
     hard:
       pods: "40"
       requests.cpu: "36"

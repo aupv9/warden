@@ -245,6 +245,23 @@ func (c client) commentBody(g gate, scanID string) string {
 	return head.String() + table(rows) + more(len(rows)) + foot.String()
 }
 
+// mdPlace renders a hostile path and a line (0: unknown) as one code span.
+func mdPlace(path string, line int) string {
+	if line > 0 {
+		path = truncate(cleanText(path, maxLocation), maxLocation-12) + ":" + strconv.Itoa(line)
+	}
+	return mdCode(path, maxLocation)
+}
+
+// flowFrom renders where the data of a flow through several files comes in;
+// "-" if the issue has none.
+func (i issue) flowFrom() string {
+	if i.FlowFrom == nil || i.FlowFrom.FilePath == "" {
+		return "-"
+	}
+	return mdPlace(i.FlowFrom.FilePath, i.FlowFrom.Line)
+}
+
 func (c client) commentRow(i issue, isNew bool, server, org string) string {
 	var mark []string
 	if isNew {
@@ -267,11 +284,14 @@ func (c client) commentRow(i issue, isNew bool, server, org string) string {
 	loc := "-"
 	switch {
 	case i.FilePath != nil && *i.FilePath != "":
-		l := *i.FilePath
-		if i.StartLine != nil && *i.StartLine > 0 {
-			l = truncate(cleanText(l, maxLocation), maxLocation-12) + ":" + strconv.Itoa(*i.StartLine)
+		line := 0
+		if i.StartLine != nil {
+			line = *i.StartLine
 		}
-		loc = mdCode(l, maxLocation)
+		loc = mdPlace(*i.FilePath, line)
+		if i.flowFrom() != "-" {
+			loc += " (from " + i.flowFrom() + ")"
+		}
 	case i.PackageName != nil && *i.PackageName != "":
 		l := *i.PackageName
 		if i.PackageVersion != nil && *i.PackageVersion != "" {

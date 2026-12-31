@@ -1,4 +1,4 @@
-import type { ExceptionType, IssueStatus, ScanStatus, Severity, Tool, ToolStatus } from "../api/types";
+import type { ExceptionType, IssueStatus, ScannerTool, ScanStatus, Severity, Tool, ToolStatus } from "../api/types";
 
 export const SEVERITY_LABELS: Record<Severity, string> = {
   critical: "Critical",
@@ -24,6 +24,7 @@ export const TOOL_LABELS: Record<Tool, string> = {
   opengrep: "Opengrep",
   trivy: "Trivy",
   checkov: "Checkov",
+  joern: "Joern",
   // v0.8: imported from another tool. Screens name that tool instead where they know it
   // (issueToolLabel, scanToolLabel in lib/imports.ts).
   external: "Imported",
@@ -34,8 +35,22 @@ export const TOOL_KIND: Record<Tool, string> = {
   opengrep: "code",
   trivy: "dependencies",
   checkov: "IaC",
+  joern: "data flow across files",
   external: "imported",
 };
+
+/** Beside every choice of scanners that has Joern in it: what it adds and what it costs. */
+export const JOERN_NOTE =
+  "Joern follows request data from file to file in Java, Kotlin and Python code; Opengrep stays inside one file. It needs its image set up on the server, and takes more memory and time.";
+/** Added while it is chosen: the API can't tell whether the worker has the image. */
+export const JOERN_ON_NOTE = "Without that image, scans end incomplete and the CI gate fails.";
+
+/** An issue is fixed only by a scan that looked for it, so switching its scanner off closes nothing. */
+export function switchedOffText(tools: readonly ScannerTool[]): string {
+  const names = tools.map((t) => TOOL_LABELS[t]);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+  return `You are switching ${list} off: ${names.length > 1 ? "their" : "its"} open issues stay open and are no longer checked.`;
+}
 
 export const SCAN_STATUS_LABELS: Record<ScanStatus, string> = {
   pending_upload: "Uploading",
