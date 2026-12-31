@@ -1256,8 +1256,8 @@ Changes that weaken one of these need an explicit discussion in the pull request
 - Active dynamic scans need proof of control of the host, checked again before each scan, and an
   approval of exactly that version by a security lead who didn't ask for it. The worker checks all
   of it again. Production targets never run business scenarios.
-- Credentials of dynamic targets are stored only AES-256-GCM-encrypted, bound to their org, row
-  and column, and never returned. Only the proxy gets them: it signs in and removes them and
+- Secrets of dynamic targets' credentials are stored only AES-256-GCM-encrypted, bound to their org,
+  row and column, and never returned. Only the proxy gets them: it signs in and removes them and
   session cookies from what scanners see. Evidence is stored only after Gitleaks screened it in the
   sandbox; without a screening it is dropped.
 - Business scenarios are data, parsed into a bounded subset and rendered again; nothing a user
