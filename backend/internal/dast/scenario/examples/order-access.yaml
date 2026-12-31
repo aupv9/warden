@@ -1,0 +1,38 @@
+# Access to another's object (BOLA): one customer must not read another's order.
+key: order-access
+title: A customer can't read another customer's order
+description: Order ids can be guessed or leak; knowing one must not be enough to read the order.
+severity: high
+cwe: CWE-639
+actors: [customer_a, customer_b]
+variables:
+  note: {generate: id}
+setup:
+  - id: order
+    as: customer_a
+    request:
+      method: POST
+      path: /orders
+      json: {sku: MUG-1, quantity: 1, note: "{note}"}
+    capture: {order_id: /id}
+  # The premise: the order can be read by the one it belongs to.
+  - id: own-order
+    as: customer_a
+    request: {method: GET, path: "/orders/{order_id}"}
+    require:
+      status: [200]
+      json: {path: /note, equals: "{note}"}
+steps:
+  - id: foreign-order
+    as: customer_b
+    request: {method: GET, path: "/orders/{order_id}"}
+assert:
+  - id: refused
+    step: foreign-order
+    status: [403, 404]
+  - id: note-not-shown
+    step: foreign-order
+    body_excludes: "{note}"
+teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/orders/{order_id}"}

@@ -1,0 +1,35 @@
+# Reuse: a voucher works once per cart.
+key: voucher-once
+title: A voucher can be used only once
+severity: high
+cwe: CWE-841
+actors: [customer_a]
+variables:
+  code: TEST10
+setup:
+  - id: cart
+    as: customer_a
+    request: {method: POST, path: /carts, json: {}}
+    capture: {cart_id: /id}
+steps:
+  - id: first
+    as: customer_a
+    request:
+      method: POST
+      path: /carts/{cart_id}/voucher
+      json: {code: "{code}"}
+    # The premise: the voucher is valid. If not, the result is inconclusive.
+    require: {status: [200]}
+  - id: second
+    as: customer_a
+    request:
+      method: POST
+      path: /carts/{cart_id}/voucher
+      json: {code: "{code}"}
+assert:
+  - id: rejected
+    step: second
+    status: [400, 409, 422]
+teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/carts/{cart_id}"}

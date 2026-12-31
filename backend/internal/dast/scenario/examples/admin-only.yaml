@@ -1,0 +1,39 @@
+# Access by role (BFLA): only an administrator may create vouchers.
+key: admin-only
+title: A customer can't create vouchers
+severity: critical
+cwe: CWE-862
+actors: [admin, customer_a]
+variables:
+  allowed_code: {generate: id}
+  attempted_code: {generate: id}
+setup:
+  # The premise: the request is right, and works for an administrator.
+  - id: as-admin
+    as: admin
+    request:
+      method: POST
+      path: /admin/vouchers
+      json: {code: "{allowed_code}", percent: 10}
+steps:
+  - id: as-customer
+    as: customer_a
+    request:
+      method: POST
+      path: /admin/vouchers
+      json: {code: "{attempted_code}", percent: 10}
+  - id: look-up
+    as: admin
+    request: {method: GET, path: "/admin/vouchers/{attempted_code}"}
+assert:
+  - id: refused
+    step: as-customer
+    status: [403]
+  - id: not-created
+    step: look-up
+    status: [404]
+teardown:
+  - as: admin
+    request: {method: DELETE, path: "/admin/vouchers/{allowed_code}"}
+  - as: admin
+    request: {method: DELETE, path: "/admin/vouchers/{attempted_code}"}
