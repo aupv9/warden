@@ -1,0 +1,7 @@
+package a
+class Service {
+  fun run(x: String) {
+    Runtime.getRuntime().exec("sh " + x) // flow: run
+  }
+  fun fine(x: String) { Runtime.getRuntime().exec(x) }
+}

@@ -1,0 +1,6 @@
+package a;
+class Allowed {
+  static java.util.List<String> LIST;
+  static void check(String v) { if (!v.matches("[a-z]+")) { throw new IllegalArgumentException(v); } }
+  static boolean good(String v) { return v.matches("[a-z]+"); }
+}

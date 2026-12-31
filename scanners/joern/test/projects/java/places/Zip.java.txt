@@ -1,0 +1,8 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+class Zip {
+  void entry(java.util.zip.ZipEntry e, @RequestParam String p) {
+    ext.Os.write(e.getName()); // flow: own-source
+    ext.Os.write(p);
+  }
+}

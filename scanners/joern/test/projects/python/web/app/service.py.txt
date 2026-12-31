@@ -1,0 +1,7 @@
+import os
+
+def run_it(cmd):
+    os.system("sh " + cmd)  # flow: run
+
+def fine(cmd):
+    os.system(cmd)

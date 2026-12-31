@@ -1,0 +1,5 @@
+package a;
+class Service {
+  void run(String x) throws Exception { new Runner().go(x); }
+  void fine(String x) throws Exception { Runtime.getRuntime().exec(x); }
+}

@@ -1,0 +1,44 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+class Web {
+  Service s;
+  void plain(@RequestParam String p) { s.run(p); }
+  void sanitized(@RequestParam String p) { s.fine(Esc.escapeEverything(p)); }
+  void checked(@RequestParam String p) {
+    if (!p.matches("[a-z]+")) return;
+    s.fine(p);
+  }
+  void outcome(@RequestParam String p) {
+    boolean ok = Allowed.LIST.contains(p);
+    if (!ok) throw new IllegalArgumentException();
+    s.fine(p);
+  }
+  void elsewhere(@RequestParam String p, @RequestParam String q) throws Exception {
+    if (!q.matches("[a-z]+")) return;
+    Runtime.getRuntime().exec(p); // flow: run
+  }
+  void before(@RequestParam String p) throws Exception {
+    Runtime.getRuntime().exec(p); // flow: run
+    if (!p.matches("[a-z]+")) return;
+  }
+  void helper(@RequestParam String p) { Allowed.check(p); s.fine(p); }
+  void helperOutcome(@RequestParam String p) { if (!Allowed.good(p)) return; s.fine(p); }
+  void statement(@RequestParam String p) { ext.Lib.requireSafe(p); s.fine(p); }
+  void exits(@RequestParam String p) { if (!p.matches("[a-z]+")) { ext.Lib.halt(); } s.fine(p); }
+  void again(@RequestParam String p, @RequestParam String q) throws Exception {
+    if (!p.matches("[a-z]+")) return;
+    p = q;
+    Runtime.getRuntime().exec(p); // flow: run
+  }
+  void fallback(@RequestParam String p) throws Exception {
+    String q = p;
+    if (!p.matches("[a-z]+")) { p = "x"; }
+    Runtime.getRuntime().exec(p);
+    Runtime.getRuntime().exec(q); // flow: run
+  }
+  void type(@RequestParam int n, @RequestParam java.util.UUID u) { s.fine("a" + n + u); }
+  void otherWay(@RequestParam String p) throws Exception {
+    String c = Math.random() > 1 ? Esc.escapeEverything(p) : p;
+    Runtime.getRuntime().exec(c); // flow: run
+  }
+}

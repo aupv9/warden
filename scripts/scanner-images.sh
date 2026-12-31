@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Prepares the scanner images on the host that runs warden-worker and prints
 # the WARDEN_SCAN__IMAGES__* settings for them:
-#   scripts/scanner-images.sh [ENV_FILE]   (with ENV_FILE, also writes them there)
+#   scripts/scanner-images.sh [--with-joern] [ENV_FILE]   (with ENV_FILE, also writes them there)
 #
 # Gitleaks and Opengrep are built from scanners/ (pinned bases, checksummed
 # downloads) and referenced by their content-addressed image ID; Trivy and
-# Checkov are pulled at the digests in scanners/images.lock.json. Run it again
-# after upgrading Warden: the lock file may have moved.
+# Checkov are pulled at the digests in scanners/images.lock.json. --with-joern
+# also builds the flow analysis (about 150 MB from Maven Central); without it
+# that setting stays as it is. Run it again after upgrading Warden: the lock
+# files may have moved.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOCK="$ROOT/scanners/images.lock.json"
+built=(gitleaks opengrep)
+if [ "${1:-}" = --with-joern ]; then built+=(joern); shift; fi
+[[ "${1:-}" != -* ]] || { echo "usage: scanner-images.sh [--with-joern] [ENV_FILE]" >&2; exit 2; }
 ENV_FILE="${1:-}"
 command -v jq >/dev/null || { echo "scanner-images: needs jq" >&2; exit 1; }
 
-for t in gitleaks opengrep; do
+for t in "${built[@]}"; do
   echo "==> building $t" >&2
   docker build -q -f "$ROOT/scanners/$t/Dockerfile" -t "warden/$t:local" "$ROOT" >/dev/null
   printf -v "img_$t" "%s" "$(docker image inspect -f "{{.Id}}" "warden/$t:local")"
@@ -26,7 +31,7 @@ for t in trivy checkov; do
   printf -v "img_$t" "%s" "$ref"
 done
 
-for t in gitleaks opengrep trivy checkov; do
+for t in "${built[@]}" trivy checkov; do
   var="img_$t"; img="${!var}"
   key="WARDEN_SCAN__IMAGES__$(tr '[:lower:]' '[:upper:]' <<<"$t")"
   echo "$key=${img}"

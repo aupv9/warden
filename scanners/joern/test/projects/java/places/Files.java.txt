@@ -1,0 +1,28 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+class Files {
+  java.nio.file.Path base;
+  void plain(@RequestParam String n) { ext.Io.open(base.resolve(n)); // flow: read
+  }
+  void checked(@RequestParam String n) {
+    java.nio.file.Path f = base.resolve(n).normalize();
+    if (!f.startsWith(base)) throw new SecurityException();
+    ext.Io.open(f);
+  }
+  void useless(@RequestParam String n) {
+    java.nio.file.Path f = base.resolve(n);
+    if (!f.startsWith(base)) throw new SecurityException();
+    ext.Io.open(f); // flow: read
+  }
+  void derived(@RequestParam String n) {
+    java.io.File f = new java.io.File(n);
+    String c = ext.Lib.canonical(f);
+    if (!c.startsWith("/srv/")) throw new SecurityException();
+    ext.Io.open(f);
+  }
+  void sinkGuard(@RequestParam String n) {
+    if (!ext.Lib.noDots(n)) return;
+    ext.Lib.join(n);
+    ext.Lib.path(n); // flow: two-sinks
+  }
+}

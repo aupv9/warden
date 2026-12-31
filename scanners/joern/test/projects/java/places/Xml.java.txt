@@ -1,0 +1,7 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+class Xml { void a(@RequestParam String p) { ext.Dom.parse(p); } } // flow: parse
+class SafeXml {
+  SafeXml() { ext.Dom.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true); }
+  void a(@RequestParam String p) { ext.Dom.parse(p); }
+}

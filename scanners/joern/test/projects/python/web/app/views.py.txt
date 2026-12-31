@@ -1,0 +1,81 @@
+from flask import request, abort
+import os
+from .service import run_it, fine
+from .views_helper import checked
+bp = object()
+
+def plain():
+    run_it(request.args["a"])
+
+def converted():
+    fine(int(request.args["a"]))
+
+def allowed():
+    a = request.args["a"]
+    if a not in ("x", "y"):
+        return
+    fine(a)
+
+def aborts():
+    a = request.args["a"]
+    if a not in ("x", "y"):
+        abort(400)
+    fine(a)
+
+def statement():
+    a = request.args["a"]
+    validate(a)
+    fine(a)
+
+def helper():
+    a = request.args["a"]
+    checked(a)
+    fine(a)
+
+@bp.route("/<name>/<int:n>")
+def decorated(name, n):
+    os.system(name)  # flow: run
+    os.system(n)
+
+class Page(View):
+    def get(self, pk, other):
+        os.system(cmd=pk)  # flow: run
+        os.system(other)
+
+def view(request, slug):
+    os.system(slug)  # flow: run
+
+def no_view(slug):
+    os.system(slug)
+
+def header(h: str | None = Header(), other=1):
+    os.system(h)  # flow: run
+    os.system(other)
+
+def path():
+    p = os.path.realpath(os.path.join("/srv", request.args["p"]))
+    if not p.startswith("/srv/"):
+        return
+    fine(p)
+
+def fallback():
+    a = request.args["a"]
+    if a not in ("x", "y"):
+        a = settings.get(HOME)
+    os.system(a)
+
+def other_value(other=Header()):
+    a = request.args["a"]
+    if a not in ("x", "y"):
+        a = other
+    os.system(a)  # flow: run
+
+def useless():
+    p = os.path.join("/srv", request.args["p"])
+    if not p.startswith("/srv/"):
+        return
+    os.system(p)  # flow: run
+
+def shell():
+    popen(request.args["a"], shell=True)  # flow: shell
+    popen(request.args["a"], shell=False)

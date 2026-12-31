@@ -1,0 +1,12 @@
+package a;
+import org.springframework.web.bind.annotation.*;
+class Net {
+  String api;
+  static final String BASE = "https://api.example";
+  void whole(@RequestParam String u) { ext.Http.fetch(u); } // flow: fetch
+  void host(@RequestParam String u) { ext.Http.fetch("https://" + u + "/x"); } // flow: fetch
+  void path(@RequestParam String u) { ext.Http.fetch("https://api.example/x/" + u); }
+  void constant(@RequestParam String u) { ext.Http.fetch(BASE + "/x/" + u); }
+  void field(@RequestParam String u) { ext.Http.fetch(api + "/x/" + u); }
+  void format(@RequestParam String u) { ext.Http.fetch(String.format("https://api.example/x/%s", u)); }
+}

@@ -1,0 +1,51 @@
+# The jars of the flow engine, from Maven Central (https://repo1.maven.org/maven2/<path>): <sha256>  <path>, and
+# "build" for those that only compile it and aren't in the image. Checked at every build. These are not all of
+# Joern's dependencies: the other languages' frontends, its shell and what starts build tools are left out.
+#
+# Licenses, as their POMs state them: Apache License 2.0, except MIT (scopt, geny, ujson, upickle-core, slf4j-api),
+# BSD (zstd-jni, protobuf-java, asm); javaparser (LGPL or Apache) and javassist (MPL, LGPL or Apache) are used under
+# the Apache License.
+d3852d78461c02602eb9bfc15e9fc21ad7c765e6013a1b6d5809a5d0e7db5309  com/github/javaparser/javaparser-core/3.28.0/javaparser-core-3.28.0.jar
+f7bd9d75c66977d8888851f75dc031397274e73f96e5352472edd4cd3a56a790  com/github/javaparser/javaparser-symbol-solver-core/3.28.0/javaparser-symbol-solver-core-3.28.0.jar
+e45c18832293934924e4f2f1dd97ee2083a74def46caeeea1346cf817a37cea4  com/github/luben/zstd-jni/1.5.7-11/zstd-jni-1.5.7-11.jar
+f7affeb6d24ea8ddb2535965e218572d960d829d7dc96b75bd67cc299aaf09d7  com/github/scopt/scopt_3/4.0.1/scopt_3-4.0.1.jar
+a56e782b5b50811ac204073a355a21d915a2107fce13ec711331ad036f660fcc  com/google/errorprone/error_prone_annotations/2.41.0/error_prone_annotations-2.41.0.jar
+cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb  com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.jar
+1e301f0c52ac248b0b14fdc3d12283c77252d4d6f48521d572e7d8c4c2cc4ac7  com/google/guava/guava/33.5.0-jre/guava-33.5.0-jre.jar
+84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b  com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.jar
+dcbc32c81c8689c39e6672896258f76e660d781bb2526c6c069d5c91055ef153  com/google/protobuf/protobuf-java/3.20.1/protobuf-java-3.20.1.jar
+00dc3df229fc09c20d5f4f71b3886a15bdd22e3b444354b6f41ae0b4056191a0  com/lihaoyi/geny_3/1.0.0/geny_3-1.0.0.jar
+2fd8083aabc7fb4252c299909b19b2881326a03502eba8859d39d4b2ceb7a8b2  com/lihaoyi/ujson_3/4.4.3/ujson_3-4.4.3.jar
+9b9be4b677ab6fbc6b82fe5486908a39664f51e9344d1903ada1c6766d251ce2  com/lihaoyi/upickle-core_3/4.4.3/upickle-core_3-4.4.3.jar
+029c7cccd824e447d053943e3bf0961228661abd6a37eb3d09edbfc7acdea757  io/joern/dataflowengineoss_3/4.0.708/dataflowengineoss_3-4.0.708.jar
+e73417800e5e423aa149daa6a3ec7c81d48955d0dd38a3f24945c3e4661bf934  io/joern/flatgraph-core_3/0.1.36/flatgraph-core_3-0.1.36.jar
+c6913df75b5d6b79215477617f599269aead9a8e2208a2a9e63d6533a462bde5  io/joern/flatgraph-help_3/0.1.36/flatgraph-help_3-0.1.36.jar
+f3553914c7824114923b0a73919f375dbaac9051c0739e90322294e8588091b7  io/joern/javasrc2cpg_3/4.0.708/javasrc2cpg_3-4.0.708.jar
+c09f06e02056d394f45826f35f2dc3564420bef047a8c913fbc51f2f10e2b6e9  io/joern/kotlin2cpg_3/4.0.708/kotlin2cpg_3-4.0.708.jar
+72cb4a439cb46448e698e7dd3337821cb255fb903ee24d1af5eb8bfa30258fb7  io/joern/pysrc2cpg_3/4.0.708/pysrc2cpg_3-4.0.708.jar
+5a1262c146b0a0935d98107750406ad61cf1a3b1671b8c6a0bd59d24fa3b89c1  io/joern/semanticcpg_3/4.0.708/semanticcpg_3-4.0.708.jar
+177b5e68215fc237a9b133977cd8b69eb334812c4c894a116fc2d3d1274a795b  io/joern/x2cpg_3/4.0.708/x2cpg_3-4.0.708.jar
+c052098b3ec4eeb4d83571c01ac4e0e05db801398c82f5f8060fb96550447771  io/shiftleft/codepropertygraph-domain-classes_3/1.7.79/codepropertygraph-domain-classes_3-1.7.79.jar
+0ed69fdf2b3a0ce81130a17f9035cd06d9d03dbf5f00038972000b5607c8c391  io/shiftleft/codepropertygraph_3/1.7.79/codepropertygraph_3-1.7.79.jar
+7b96bf3ee68949abb5bc465559ac270e0551596fa34523fddf890ec418dde13c  org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar
+eba37290994b5e4868f3af98ff113f6244a6b099385d9ad46881307d3cb01aaf  org/javassist/javassist/3.30.2-GA/javassist-3.30.2-GA.jar
+ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478  org/jetbrains/annotations/13.0/annotations-13.0.jar
+d3e70fb011675e77ef00f1a68918d3cd91eed26058977d1e3ea2a37a293233af  org/jetbrains/kotlin/kotlin-compiler-embeddable/2.3.21/kotlin-compiler-embeddable-2.3.21.jar
+222fc10a3c22e74d30369bf8a0ca6c4f9372eac7d4a0081e290c256fa4d30fb2  org/jetbrains/kotlin/kotlin-daemon-embeddable/2.3.21/kotlin-daemon-embeddable-2.3.21.jar
+080e8b3ceeeb2efce51d02384f5e22ff0d8df1a9bba94ae9015e30ac21a17490  org/jetbrains/kotlin/kotlin-native-utils/2.3.21/kotlin-native-utils-2.3.21.jar
+3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203  org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.jar
+ec61bf1229c837fa9f4255f34ca69816138b73158e7ae9b8d964cf92ca6dfd2e  org/jetbrains/kotlin/kotlin-script-runtime/2.3.21/kotlin-script-runtime-2.3.21.jar
+6f64eac736db9434dd6925b4a518b9d1d17177652320c37916cf9ba3ce7d7d7a  org/jetbrains/kotlin/kotlin-stdlib/2.3.21/kotlin-stdlib-2.3.21.jar
+b768405cb843bc300ece1a5e80323e70f11bde12f0d91506d0cc99011be2f2d7  org/jetbrains/kotlin/kotlin-util-io/2.3.21/kotlin-util-io-2.3.21.jar
+9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5  org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0/kotlinx-coroutines-core-jvm-1.8.0.jar
+1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab  org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar
+6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd  org/ow2/asm/asm/9.9.1/asm-9.9.1.jar
+b844bf6fb3080c73df6b9c523b7a69b9ef4a980bb15e5c37c35443d1d0b0e0cd  org/scala-lang/scala-library/3.9.0/scala-library-3.9.0.jar
+9343f9651453945fc6a9b75bb4fd230418ee28a1f88ea28ee429f3ebe0511aba  org/scala-lang/scala3-library_3/3.9.0/scala3-library_3-3.9.0.jar
+5d6298b93a1905c32cda6478808ac14c2d4a47e91535e53c41f7feeb85d946f4  org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar
+75ac366e8ecb691e06a7e85041eed0f67919a646e5262fa0901225698c104375  org/scala-lang/modules/scala-asm/9.9.0-scala-1/scala-asm-9.9.0-scala-1.jar  build
+3e2c09a5ca6cef17a55f2f66e123815f9c4ea061fce20d0e9d2371989405a61a  org/scala-lang/scala3-compiler_3/3.9.0/scala3-compiler_3-3.9.0.jar  build
+64dfde1d2c6309d65a01c5f3ea836137eb84338dcadeb16f85764561ef4e10db  org/scala-lang/scala3-interfaces/3.9.0/scala3-interfaces-3.9.0.jar  build
+66e12dda98bb23e864f3a31f8527c8338bf47bce9b85cc380b368c69c1ba8d0f  org/scala-lang/tasty-core_3/3.9.0/tasty-core_3-3.9.0.jar  build
+92f487a505eafdd0a033e4ff4f38a81509a655c76257c64e6808dd873cc145c3  org/scala-sbt/compiler-interface/1.12.0/compiler-interface-1.12.0.jar  build
+1fc950a9e1a35385e79316e23c120d4fd184f6a7af0274e00a703b0dc76376af  org/scala-sbt/util-interface/1.11.5/util-interface-1.11.5.jar  build

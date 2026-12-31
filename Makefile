@@ -8,7 +8,7 @@ LDFLAGS := -s -w -X $(HEALTH).Version=$(VERSION) -X $(HEALTH).Commit=$(shell git
 # Colima: testcontainers needs the VM-side socket path for its reaper container.
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ?= /var/run/docker.sock
 
-.PHONY: help setup env up idp down migrate api worker web test test-int test-rules lint vulncheck build web-dist build-webui image image-smoke mirror selfscan selfscan-release e2e backup-drill fuzz bench clean
+.PHONY: help setup env up idp down migrate api worker web test test-int test-rules test-flow flow-image lint vulncheck build web-dist build-webui image image-smoke mirror selfscan selfscan-release e2e backup-drill fuzz bench clean
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -50,6 +50,14 @@ test-int:  ## Integration tests (Docker: real Postgres, RLS, River)
 
 test-rules:  ## Warden's own Opengrep rules on their fixtures, with the pinned Opengrep (scripts/test-rules.sh)
 	./scripts/test-rules.sh
+
+test-flow:  ## The flow engine's tests and its rules on their fixtures (Java 21; scripts/flow-test.sh)
+	./scripts/flow-test.sh engine
+	./scripts/flow-test.sh
+
+flow-image:  ## Build warden/joern:local and try it in the sandbox's limits (Docker, jq; scripts/flow-image-smoke.sh)
+	docker build -f scanners/joern/Dockerfile $(if $(wildcard .cache/joern/lib),--build-context jars=.cache/joern/lib) -t warden/joern:local .
+	./scripts/flow-image-smoke.sh warden/joern:local
 
 lint:  ## gofmt + go vet + staticcheck + tsc
 	@test -z "$$(gofmt -l backend)" || { gofmt -l backend; echo "run gofmt -w backend"; exit 1; }

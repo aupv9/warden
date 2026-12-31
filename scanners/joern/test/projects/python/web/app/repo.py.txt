@@ -1,0 +1,66 @@
+import os
+from flask import request
+
+class Job:
+    def __init__(self, cmd, other):
+        self.cmd = cmd
+        self.other = other
+        self.a = self.b
+        self.b = self.a
+
+    def go(self):
+        os.system(self.cmd)  # flow: run
+        os.system(self.other)
+        os.system(self.a)
+
+def job():
+    Job(request.args["x"], "ls").go()
+
+class Repo:
+    def find(self, x):
+        os.system(x)  # flow: run
+
+class Other:
+    def same(self, state):
+        return state == self.state
+
+def compared(other):
+    x = request.args["x"]
+    if other.same(x) or x == other.url:
+        os.system(other.url)
+    os.system(request.path)
+
+def counted():
+    for i, x in enumerate([request.args["x"]]):
+        os.system(f"ls {i}")
+        os.system(x)  # flow: run
+
+class Base:
+    def __init__(self, v):
+        self.v = v
+
+    def start(self, v):
+        os.system(v)  # flow: run
+
+    def tail(self):
+        os.system(self.v)  # flow: run
+
+class Middle(Base):
+    pass
+
+class Leaf(Middle):
+    def __init__(self, a, b):
+        super().__init__(b)
+        self.a = a
+
+    def fine(self):
+        os.system(self.a)
+
+    def start(self, v):
+        super().start("ls")
+
+def inherited():
+    x = request.args["x"]
+    Middle("ls").start(x)
+    Leaf("ls", x).tail()
+    Leaf("ls", "ls").start(x)
