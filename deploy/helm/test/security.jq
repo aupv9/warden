@@ -9,21 +9,25 @@ def podspec:
   else null end;
 def id: "\(.kind)/\(.metadata.name)";
 def component: .metadata.labels["app.kubernetes.io/component"];
-def is_worker: .kind == "Deployment" and component == "worker";
-def env($k): [.[] | select(is_worker) | podspec.containers[0].env[]? | select(.name == $k) | .value][0];
+# worker-dast exists only with dast.enabled.
+def is_worker: .kind == "Deployment" and (component | IN("worker", "worker-dast"));
+def env_of($c; $k): [.[] | select(.kind == "Deployment" and component == $c) | podspec.containers[0].env[]? | select(.name == $k) | .value][0];
+def env($k): env_of("worker"; $k);
+def config($k): [.[] | select(.kind == "ConfigMap") | .data[$k] // empty][0];
+def list_of: (. // "") | split(",") | map(select(. != ""));
 
-# CIDRs: IPv4 exactly; IPv6 by its first 16 bits, enough for the private
-# ranges below (/7, /10) and anything that could contain them.
+# CIDRs as 16-bit groups: 2 for IPv4, 8 for IPv6.
 def hex: ascii_downcase | explode | map(if . >= 97 then . - 87 else . - 48 end) | reduce .[] as $d (0; . * 16 + $d);
 def cidr: split("/") as $p | ($p[0] | contains(":")) as $v6 |
   { v6: $v6, bits: (($p[1] // (if $v6 then "128" else "32" end)) | tonumber),
-    key: (if $v6 then ($p[0] | if startswith(":") then 0 else (split(":")[0] | hex) end)
-          else ($p[0] | split(".") | map(tonumber) | .[0] * 16777216 + .[1] * 65536 + .[2] * 256 + .[3]) end) };
+    key: (if $v6 then ($p[0] | split("::") | map(split(":") | map(select(. != "") | hex)) |
+                      .[0] + (if length > 1 then [range(8 - (.[0] | length) - (.[1] | length)) | 0] + .[1] else [] end))
+          else ($p[0] | split(".") | map(tonumber) | [.[0] * 256 + .[1], .[2] * 256 + .[3]]) end) };
 # $outer contains $inner (both from cidr).
 def covers($outer; $inner):
   ($outer.v6 == $inner.v6) and ($outer.bits <= $inner.bits) and
-  ((if $outer.v6 then 16 else 32 end) as $w | ([$outer.bits, $w] | min) as $b | pow(2; $w - $b) as $d |
-    (($outer.key / $d) | floor) == (($inner.key / $d) | floor));
+  all(range($outer.key | length); . as $i | ($outer.bits - 16 * $i) as $b | $b <= 0 or
+    (pow(2; 16 - ([$b, 16] | min)) as $d | (($outer.key[$i] / $d) | floor) == (($inner.key[$i] / $d) | floor)));
 def private_ranges: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "fc00::/7", "fe80::/10"];
 # What a NetworkPolicy peer lets through of the private ranges, one per line.
 def leaks:
@@ -32,6 +36,13 @@ def leaks:
     private_ranges[] | . as $r | cidr as $rc | select(covers($c; $rc) and (any($ex[]; covers(.; $rc)) | not)) | $r
   elif (.namespaceSelector == {}) and ((.podSelector // {}) == {}) then "every Pod in the cluster"
   else empty end;
+# What a rule for the targets of dynamic scans gets wrong: a block that is
+# neither "anywhere but private" nor one of $allow, or that holds some of $deny.
+def target_leaks($allow; $deny):
+  if .ipBlock == null then "Pods, not addresses"
+  else .ipBlock.cidr as $cidr | ($cidr | cidr) as $c | [(.ipBlock.except // [])[] | cidr] as $ex |
+    (if ($cidr | IN("0.0.0.0/0", "::/0")) then leaks elif ($cidr | IN($allow[]) | not) then $cidr else empty end),
+    ($deny[] | . as $d | cidr as $dc | select((covers($c; $dc) or covers($dc; $c)) and (any($ex[]; covers(.; $dc)) | not)) | $d) end;
 def https_port: (.port | type) == "string" or .port == 443 or .port == 6443
   or ((.endPort != null) and ((.port <= 443 and .endPort >= 443) or (.port <= 6443 and .endPort >= 6443)));
 
@@ -39,6 +50,13 @@ def https_port: (.port | type) == "string" or .port == 443 or .port == 6443
 | ($all | env("WARDEN_SCAN__KUBE__NAMESPACE")) as $sandbox
 | ($all | env("WARDEN_SCAN__KUBE__RUNTIME_CLASS")) as $rc
 | ($all | env("WARDEN_SCAN__SANDBOX_BACKEND")) as $backend
+| ($all | config("WARDEN_DAST__KUBE_NAMESPACE")) as $dast
+| ($all | config("WARDEN_DAST__ALLOW_PRIVATE_CIDRS") | list_of) as $allow
+# What targets never include: the operator's list, metadata, and the API
+# server's addresses (known from the worker's own rule).
+| (($all | config("WARDEN_DAST__DENY_CIDRS") | list_of) + ["169.254.169.254/32", "168.63.129.16/32"]
+   + [$all[] | select(.kind == "NetworkPolicy" and component == "worker") | .spec.egress[]? | select(any(.ports[]?; .port == 6443)) | .to[]?.ipBlock.cidr // empty]) as $deny
+| ([$sandbox, $dast] | map(select(. != null))) as $scanning
 | (
     # The chart never renders secret values.
     ($all[] | select(.kind == "Secret") | "\(id): the chart must not render Secrets"),
@@ -89,7 +107,7 @@ def https_port: (.port | type) == "string" or .port == 443 or .port == 6443
     # RBAC: exactly the worker's Role in the sandbox namespace, and at most a
     # get on the one RuntimeClass.
     ($all[] | select(.kind == "Role") | id as $n |
-      (if .metadata.namespace != $sandbox then "\($n): Role outside the sandbox namespace (\(.metadata.namespace))" else empty end),
+      (if (.metadata.namespace | IN($scanning[]) | not) then "\($n): Role outside the scanner namespaces (\(.metadata.namespace))" else empty end),
       (if .rules != [
           {apiGroups: [""], resources: ["pods"], verbs: ["create", "get", "list", "watch", "delete"]},
           {apiGroups: [""], resources: ["pods/exec"], verbs: ["create"]}
@@ -100,14 +118,49 @@ def https_port: (.port | type) == "string" or .port == 443 or .port == 6443
       then "\($n): a ClusterRole may only get the RuntimeClass \($rc): \(.rules)" else empty end
     ),
     ($all[] | select(.kind == "RoleBinding" or .kind == "ClusterRoleBinding") | id as $n |
-      (if (.subjects | length) != 1 or .subjects[0].kind != "ServiceAccount" or (.subjects[0].name | endswith("-worker") | not)
+      (if (.subjects | length) != 1 or .subjects[0].kind != "ServiceAccount" or (.subjects[0].name | test(if $dast == null then "-worker$" else "-worker(-dast)?$" end) | not)
        then "\($n): binds something other than the worker's ServiceAccount" else empty end),
+      # The worker that reads uploads has no rights where there is a network.
+      (if $dast != null and .metadata.namespace == $dast and (.subjects[0].name | endswith("-worker-dast") | not)
+       then "\($n): binds \(.subjects[0].name) in the DAST namespace" else empty end),
       (if (.roleRef.kind == "ClusterRole" and .kind == "RoleBinding") then "\($n): binds a ClusterRole" else empty end)
     ),
-    (if ([$all[] | select(.kind == "Role")] | length) != 1 then "want exactly one Role" else empty end),
+    (if ([$all[] | select(.kind == "Role") | .metadata.namespace] | sort) != ($scanning | sort) then "want exactly one Role per scanner namespace" else empty end),
 
-    # The sandbox namespace: restricted Pod Security, deny-all both ways.
-    ($all[] | select(.kind == "Namespace" and .metadata.name == $sandbox) | id as $n |
+    # Uploads and dynamic scans never share a worker.
+    (if $dast != null then
+      (if ($all | env("WARDEN_WORKER__QUEUES")) != "scan,default" then "worker: takes jobs of dynamic scans" else empty end),
+      (if ($all | env_of("worker-dast"; "WARDEN_WORKER__QUEUES")) != "dast" then "worker-dast: must take the dast queue only" else empty end)
+     else empty end),
+
+    # The DAST namespace: nothing passes but scanner -> proxy:3128, and proxy ->
+    # DNS and targets.
+    (if $dast != null then
+      (if $dast == $sandbox then "DAST and sandbox namespaces are the same" else empty end),
+      ([$all[] | select(.kind == "NetworkPolicy" and .metadata.namespace == $dast)] as $nps |
+        (if ([$nps[] | select(.spec.podSelector == {} and (.spec.policyTypes | sort) == ["Egress", "Ingress"]
+              and .spec.ingress == null and .spec.egress == null)] | length) != 1
+         then "DAST namespace \($dast): no deny-all NetworkPolicy (ingress and egress)" else empty end),
+        [{port: 3128, protocol: "TCP"}] as $proxy |
+        ($nps[] | select(.spec.ingress != null or .spec.egress != null) | id as $n |
+          if .spec.podSelector == {matchLabels: {"warden.role": "dast-scanner"}} then
+            (if .spec.ingress != null or .spec.egress != [{ports: $proxy, to: [{podSelector: {matchLabels: {"warden.role": "dast-egress"}}}]}]
+             then "\($n): a scanner may reach the proxies' port only" else empty end)
+          elif .spec.podSelector == {matchLabels: {"warden.role": "dast-egress"}} then
+            (if .spec.ingress != [{ports: $proxy, from: [{podSelector: {matchLabels: {"warden.role": "dast-scanner"}}}]}]
+             then "\($n): a proxy is reached by scanners only" else empty end)
+          else "\($n): allows traffic for \(.spec.podSelector)" end)),
+      # The rule without a port number is the one for targets; the others name
+      # DNS ports, database and so on.
+      ($all[] | select(.kind == "NetworkPolicy" and (.metadata.namespace == $dast or (component | IN("api", "worker-dast")))) | id as $n |
+        .spec.egress[]? | select(((.ports // []) | length == 0) or any(.ports[]; .port == null)) |
+        if ((.to // []) | length) == 0 then "\($n): an egress rule is open to every address"
+        else (.to[] | target_leaks($allow; $deny) | "\($n): the targets' egress rule reaches \(.)") end)
+     else empty end),
+
+    # The scanners' namespaces: restricted Pod Security, a quota, no workload of
+    # the chart's; the sandbox's denies all both ways.
+    ($all[] | select(.kind == "Namespace" and (.metadata.name | IN($scanning[]))) | id as $n |
       if .metadata.labels["pod-security.kubernetes.io/enforce"] != "restricted"
       then "\($n): Pod Security enforce is not restricted" else empty end
     ),
@@ -117,10 +170,10 @@ def https_port: (.port | type) == "string" or .port == 443 or .port == 6443
      then "sandbox namespace \($sandbox): no deny-all NetworkPolicy (ingress and egress)" else empty end),
     ($all[] | select(.kind == "NetworkPolicy" and .metadata.namespace == $sandbox and ((.spec.ingress != null) or (.spec.egress != null)))
       | "\(id): allows traffic in the sandbox namespace"),
-    ($all[] | select(.kind != "Namespace" and .metadata.namespace == $sandbox and podspec != null)
-      | "\(id): the chart runs a workload in the sandbox namespace"),
-    (if ([$all[] | select(.kind == "ResourceQuota" and .metadata.namespace == $sandbox)] | length) != 1 then "sandbox namespace: no ResourceQuota" else empty end),
-    (if ([$all[] | select(.kind == "LimitRange" and .metadata.namespace == $sandbox)] | length) != 1 then "sandbox namespace: no LimitRange" else empty end),
+    ($all[] | select(.kind != "Namespace" and podspec != null) | .metadata.namespace as $ns | select($ns | IN($scanning[]))
+      | "\(id): the chart runs a workload in namespace \($ns)"),
+    ($scanning[] as $ns | ("ResourceQuota", "LimitRange") as $k |
+      if ([$all[] | select(.kind == $k and .metadata.namespace == $ns)] | length) != 1 then "namespace \($ns): no \($k)" else empty end),
 
     # The worker calls user-given webhook URLs and registries: none of its egress rules may
     # reach private addresses on 443/6443 (the API server's own addresses are

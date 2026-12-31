@@ -11,7 +11,7 @@
 #   WARDEN_STORAGE__ACCESS_KEY    api, worker   object read/write/delete on the bucket only
 #   WARDEN_STORAGE__SECRET_KEY    api, worker
 #   WARDEN_SECRETS__KEY           api, worker   <key id>:<base64 of 32 bytes>
-#   WARDEN_SCAN__HMAC_KEY         worker        at least 32 bytes (openssl rand -hex 32)
+#   WARDEN_SCAN__HMAC_KEY         workers       at least 32 bytes (openssl rand -hex 32)
 #   WARDEN_SMTP__PASSWORD         api, worker   only with existingSecretOptional.smtpPassword
 #   WARDEN_SECRETS__OLD_KEYS      api, worker   only with existingSecretOptional.secretsOldKeys
 #
@@ -235,15 +235,85 @@ sandbox:
     defaultRequest: { cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi }
     max: { cpu: "4", memory: 8Gi, ephemeral-storage: 16Gi }
 
+# Dynamic scans (DAST): Warden attacks running applications whose ownership was
+# proven. Off by default. Each scan has an egress proxy, the only Pod with a way
+# out, and scanners that reach only the proxy. They run in a namespace of their
+# own, from a worker Deployment of their own (queue dast).
+dast:
+  enabled: false
+  namespace: warden-dast
+  # As for sandbox.namespace.
+  createNamespace: true
+  podSecurityConfirmed: false
+  # Registry references pinned by @sha256 digest. egress: warden-egress and
+  # warden-scenario; empty: the Warden image above.
+  images:
+    egress: ""
+    zap: ""
+    nuclei: ""
+  # Scans one worker runs at once.
+  slotsPerNode: 1
+  # Ceilings on every target's own limits.
+  maxRps: 50
+  maxConnections: 20
+  maxRequests: 200000
+  maxMinutes: 240
+  # Dynamic scans one user may start.
+  rateLimitPerHour: 10
+  # Internal networks targets may be in, e.g. [10.20.0.0/16]; public addresses
+  # need no entry. They become part of the proxies' NetworkPolicy. A CNI that
+  # applies policy after Service translation sees a Service's Pod addresses.
+  allowPrivateCIDRs: []
+  # Never reached, whatever the above says: Warden's database, object store,
+  # identity provider and API, and Pod, Service or node ranges that aren't
+  # private addresses. The API server (networkPolicy.egress.kubeAPI) and cloud
+  # metadata are always left out.
+  denyCIDRs: []
+  # DNS servers (ip:port) the proxies ask. Empty: the cluster's.
+  resolvers: []
+  worker:
+    replicas: 1
+    resources:
+      requests: { cpu: 250m, memory: 512Mi, ephemeral-storage: 1Gi }
+      limits: { memory: 2Gi }
+    scratch:
+      sizeLimit: 8Gi
+    # A stopping worker doesn't wait for a scan that takes hours: the scan ends
+    # as failed, and its traffic with the worker.
+    terminationGracePeriodSeconds: 120
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    topologySpreadConstraints: []
+  # One scan holds a proxy (1 CPU, 1 GiB) and one scanner Pod at a time; the
+  # worker's network canary takes two small Pods.
+  resourceQuota:
+    enabled: true
+    hard:
+      pods: "12"
+      requests.cpu: "16"
+      limits.cpu: "16"
+      requests.memory: 32Gi
+      limits.memory: 32Gi
+      requests.ephemeral-storage: 64Gi
+      limits.ephemeral-storage: 64Gi
+  limitRange:
+    enabled: true
+    default: { cpu: "1", memory: 1Gi, ephemeral-storage: 1Gi }
+    defaultRequest: { cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi }
+    max: { cpu: "4", memory: 8Gi, ephemeral-storage: 16Gi }
+
 # The offline scanner data (Trivy DB, Opengrep rules, Gitleaks config,
 # KEV/EPSS/OSV feeds). It is needed in two namespaces: the worker reads the
 # intel feeds from it (release namespace) and scanner Pods mount it read-only
 # (sandbox namespace, scan.kube.mirror_pvc). A claim belongs to one namespace,
-# so there are two claims on the same files.
+# so there are two claims on the same files. With dast.enabled a third one, named
+# sandboxClaimName too, in dast.namespace (Nuclei's templates).
 mirror:
   storage:
     # existingClaims: you create both claims on shared storage.
-    # nfs / csi: the chart creates two static PersistentVolumes on the same
+    # nfs / csi: the chart creates two (with dast.enabled three) static PersistentVolumes on the same
     #   NFS export or CSI volume (the driver must allow one volumeHandle in two
     #   PVs: NFS CSI, EFS, Filestore, Azure Files, CephFS static volumes do):
     #   read-write in the release namespace, read-only in the sandbox namespace.
