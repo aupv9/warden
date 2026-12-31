@@ -347,7 +347,7 @@ var ruleID, dupID = uuid.New(), uuid.New()
 
 func issueRow(id, proj, scan uuid.UUID, withDetail bool) []any {
 	row := []any{id, "WEB-1", proj, "t", "high", "open", "opengrep", "r", nil, nil, nil, nil, nil,
-		uuid.New(), "a@b.c", "A", now, true, now, "", true, 0.97, nil, nil, "high", nil, nil, "test", []string{"r2"}}
+		uuid.New(), "a@b.c", "A", now, true, now, "", true, 0.97, nil, nil, "high", nil, nil, "test", []string{"r2"}, nil}
 	if withDetail {
 		row = append(row, nil, nil, nil, nil, []string{"CWE-79"}, nil, scan, now, scan, now, 2, 3, nil, 1, "WEB",
 			0.99, "2024-03-01", true, strings.Repeat("a", 40), now, 3, ruleID, "Rule name",

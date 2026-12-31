@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/aupv9/warden/backend/internal/domain/coverage"
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
@@ -26,6 +27,18 @@ const maxRuleTimeouts = sandbox.OpengrepTimeoutThreshold
 type opengrepRun struct {
 	notes  sarif.Notifications
 	loaded map[string]bool // rule ids
+}
+
+// said is what a run with results says about itself besides them, for the tools
+// whose report tells: Opengrep's or Joern's.
+type said struct {
+	opengrep *opengrepRun
+	flow     *sarif.FlowReport
+}
+
+// incomplete: the tool didn't get to everything, by its own report.
+func (s said) incomplete() bool {
+	return s.opengrep != nil && s.opengrep.notes.Unanalyzed > 0 || s.flow != nil && s.flow.Incomplete
 }
 
 // sourceTree is a source scan's extracted upload. Everything in it is hostile:
@@ -74,6 +87,30 @@ func readNotifications(doc map[string]any, srcDir string) (*opengrepRun, error) 
 	return run, err
 }
 
+// readFlow reads what Joern's SARIF says about its run, checked against the
+// upload in srcDir. An error means that its results can't be used either.
+func readFlow(doc map[string]any, srcDir string) (*sarif.FlowReport, error) {
+	root, err := os.OpenRoot(srcDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	present := map[string]int{}
+	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if lang := sarif.FlowLanguageOf(rel); lang != "" {
+				present[lang]++
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err // files that nobody counted
+	}
+	rep, err := sarif.ParseFlow(doc, sourceTree{root}.exists, present)
+	return &rep, err
+}
+
 // sourceCoverage describes what a source scan looked at. It must run before the
 // upload is deleted. A tool that didn't succeed adds nothing here: the scan's
 // tool runs say so. Languages carry rule counts only when Opengrep succeeded:
@@ -84,7 +121,7 @@ func readNotifications(doc map[string]any, srcDir string) (*opengrepRun, error) 
 // unscanned are the files (by finding path) that Opengrep dropped (nil), or on
 // which these rules didn't finish: an issue of theirs there that wasn't found
 // again isn't fixed.
-func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, trivyOK bool) (rep *coverage.Report, unscanned map[string][]string) {
+func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, flow *sarif.FlowReport, trivyOK bool) (rep *coverage.Report, unscanned map[string][]string) {
 	var skips coverage.Collector
 	for _, s := range src.skipped {
 		for i, e := range s.Examples {
@@ -118,6 +155,15 @@ func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, triv
 		}
 		if job.RulePack != nil && len(rules) == 0 {
 			slog.Warn("opengrep loaded none of the rules in the mirror's manifest", "scan_id", job.ScanID)
+		}
+	}
+
+	if flow != nil {
+		for _, f := range flow.Files {
+			skips.Add(sarif.ToolJoern, f.Reason, displayPath(f.Path, src.rootDir))
+		}
+		if flow.Uncounted > 0 {
+			skips.Merge([]coverage.Skip{{Tool: sarif.ToolJoern, Reason: coverage.ToolError, Count: flow.Uncounted}})
 		}
 	}
 
@@ -164,9 +210,24 @@ func sourceCoverage(job Job, src *prepared, srcDir string, og *opengrepRun, triv
 	}
 	if job.RulePack != nil {
 		rep.Languages = languageReport(langs, rules)
+		addFlowFiles(rep.Languages, flow)
 	}
 	rep.Skipped = skips.Skips()
 	return rep, unscanned
+}
+
+// addFlowFiles tells how many files of each language Joern followed data
+// through. The names are the same in both tables (sarif.FlowLanguageOf reads
+// fewer names per language than Opengrep: no .kts or .pyi).
+func addFlowFiles(langs []coverage.Language, flow *sarif.FlowReport) {
+	if flow == nil {
+		return
+	}
+	for _, f := range flow.Languages {
+		if i := slices.IndexFunc(langs, func(l coverage.Language) bool { return l.Name == f.Name }); i >= 0 && f.Complete {
+			langs[i].FlowFiles = min(f.Analyzed, langs[i].Files)
+		}
+	}
 }
 
 // findingPath is the file path a finding in the file at rel (relative to /src) has.

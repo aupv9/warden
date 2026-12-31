@@ -353,27 +353,41 @@ func TestOpengrepDriverNothingFinished(t *testing.T) {
 }
 
 func TestForDeadline(t *testing.T) {
-	spec := Tools["opengrep"]
-	if got := spec.ForDeadline(context.Background()).Command[budgetArg]; got != "1320" {
-		t.Fatal(got)
-	}
-	for left, want := range map[time.Duration][2]int{2 * time.Hour: {1320, 1320}, 10 * time.Minute: {410, 420}, 10 * time.Second: {60, 60}} {
-		ctx, cancel := context.WithTimeout(context.Background(), left)
-		got := spec.ForDeadline(ctx)
-		cancel()
-		var n int
-		if _, err := fmt.Sscan(got.Command[budgetArg], &n); err != nil || n < want[0] || n > want[1] {
-			t.Errorf("%s left: %s", left, got.Command[budgetArg])
+	for _, c := range []struct {
+		tool string
+		full int                      // the budget when there is time enough
+		left map[time.Duration][2]int // budget planned with, from and to
+	}{
+		{"opengrep", 1320, map[time.Duration][2]int{2 * time.Hour: {1320, 1320}, 10 * time.Minute: {410, 420}, 10 * time.Second: {60, 60}}},
+		{"joern", 780, map[time.Duration][2]int{2 * time.Hour: {780, 780}, 10 * time.Minute: {470, 480}, 10 * time.Second: {60, 60}}},
+	} {
+		spec := Tools[c.tool]
+		full := fmt.Sprint(c.full)
+		if got := spec.ForDeadline(context.Background()).Command[spec.BudgetArg]; got != full {
+			t.Fatal(c.tool, got)
 		}
-	}
-	if spec.Command[budgetArg] != "1320" {
-		t.Fatal("Tools modified")
+		for left, want := range c.left {
+			ctx, cancel := context.WithTimeout(context.Background(), left)
+			got := spec.ForDeadline(ctx)
+			cancel()
+			var n int
+			if _, err := fmt.Sscan(got.Command[spec.BudgetArg], &n); err != nil || n < want[0] || n > want[1] {
+				t.Errorf("%s, %s left: %s", c.tool, left, got.Command[spec.BudgetArg])
+			}
+			if len(got.Command) != len(spec.Command) {
+				t.Errorf("%s: %v", c.tool, got.Command)
+			}
+		}
+		if Tools[c.tool].Command[spec.BudgetArg] != full {
+			t.Fatal("Tools modified")
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	trivy := Tools["trivy"]
-	if !slices.Equal(trivy.ForDeadline(ctx).Command, trivy.Command) {
-		t.Fatal("trivy changed")
+	for _, spec := range []ToolSpec{Tools["trivy"], {Command: []string{"x"}, BudgetArg: 1}, {Command: []string{"x", "y"}, BudgetArg: 1}} {
+		if !slices.Equal(spec.ForDeadline(ctx).Command, spec.Command) {
+			t.Fatal("a tool without a budget changed")
+		}
 	}
 }
 

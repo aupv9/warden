@@ -97,7 +97,7 @@ func (s *Service) validateScanInput(in CreateScanInput) fieldErrors {
 		fe.add("sha256", "must be 64 hexadecimal characters")
 	}
 	if in.Tools != nil && !validTools(*in.Tools) {
-		fe.add("tools", "must be a non-empty list of distinct tools: gitleaks, opengrep, trivy, checkov")
+		fe.add("tools", toolsMsg)
 	}
 	if history {
 		// Only Gitleaks reads a git bundle (in git mode); the other scanners

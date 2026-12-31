@@ -199,6 +199,9 @@ func TestKubeMatchesDocker(t *testing.T) {
 	base := sampleScan(t)
 	for _, tool := range tools {
 		t.Run(tool, func(t *testing.T) {
+			if !slices.Contains(sandbox.DefaultToolNames, tool) && os.Getenv("WARDEN_KUBE_TEST_IMAGE_"+strings.ToUpper(tool)) == "" {
+				t.Skipf("%s is optional, and the cluster has no image for it", tool)
+			}
 			image := env(t, "IMAGE_"+strings.ToUpper(tool))
 			spec := sandbox.Tools[tool]
 			kubeDir, dockerDir := copyScan(t, base), copyScan(t, base)

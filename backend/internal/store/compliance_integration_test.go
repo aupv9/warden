@@ -140,7 +140,7 @@ func TestComplianceSQLMatchesGo(t *testing.T) {
 	n := 0
 	want := map[string][]string{} // category -> keys
 	std, _ := compliance.Get(compliance.OWASP2021)
-	for _, tool := range []string{"opengrep", "gitleaks", "trivy", "checkov", service.ToolExternal} {
+	for _, tool := range []string{"opengrep", "gitleaks", "trivy", "checkov", "joern", service.ToolExternal} {
 		for _, rule := range []string{"x", "license:MIT", "license", "LICENSE:MIT", "malicious:MAL-1", "org.x"} {
 			for _, cwes := range [][]string{nil, {}, {"CWE-89"}, {"CWE-259", "CWE-89"}, {"CWE-798"}, {"CWE-1035", "CWE-16"}, {"CWE-1"}, {"junk", ""}} {
 				n++

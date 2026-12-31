@@ -103,6 +103,74 @@ func TestGroup(t *testing.T) {
 	}
 }
 
+// flow is a finding of Joern's at place.
+func flow(rule, cwe, place string) sarif.Finding {
+	f := at(sarif.FlowRulePrefix+"python."+rule, cwe, place)
+	f.Tool = sarif.ToolJoern
+	f.DataFlow = []sarif.FlowStep{{Kind: "source", FilePath: "web.py", Line: 1}, {Kind: "sink", FilePath: "f.py", Line: f.Place.Line}}
+	return f
+}
+
+// Joern's findings join Opengrep's one to one, and never change which of
+// Opengrep's are one.
+func TestGroupPairsTheTwoTools(t *testing.T) {
+	const call, lines = "10:5-10:60", "10:1-10:2147483647" // a whole line: Joern doesn't know the columns
+	for _, c := range []struct {
+		name string
+		in   []sarif.Finding
+		want string
+	}{
+		{"one call", []sarif.Finding{at("og", "CWE-78", call), flow("cmd", "CWE-78", call)}, "og+J.cmd"},
+		{"a call and its argument", []sarif.Finding{at("og", "CWE-78", "10:20-10:30"), flow("cmd", "CWE-77", call)}, "og+J.cmd"},
+		{"a statement around the call", []sarif.Finding{at("og", "CWE-78", "9:1-11:2"), flow("cmd", "CWE-78", call)}, "og+J.cmd"},
+		{"two of Opengrep's rules at once", []sarif.Finding{at("a", "CWE-78", call), at("b", "CWE-78", call), flow("cmd", "CWE-78", call)}, "a+b+J.cmd"},
+		{"no columns", []sarif.Finding{at("og", "CWE-78", call), flow("cmd", "CWE-78", lines)}, "og+J.cmd"},
+		{"no columns, two calls on the line", []sarif.Finding{at("og", "CWE-78", "10:1-10:9"), at("og", "CWE-78", "10:12-10:20"), flow("cmd", "CWE-78", lines)}, "og og J.cmd"},
+		{"another weakness", []sarif.Finding{at("og", "CWE-89", call), flow("cmd", "CWE-78", call)}, "og J.cmd"},
+		{"another line", []sarif.Finding{at("og", "CWE-78", "11:5-11:60"), flow("cmd", "CWE-78", call)}, "og J.cmd"},
+		{"next to it", []sarif.Finding{at("og", "CWE-78", "10:60-10:70"), flow("cmd", "CWE-78", call)}, "og J.cmd"},
+		{"a function around the call", []sarif.Finding{at("og", "CWE-78", "1:1-90:2"), flow("cmd", "CWE-78", call)}, "og J.cmd"},
+		{"an org rule", []sarif.Finding{at("org.a", "CWE-78", call), flow("cmd", "CWE-78", call)}, "J.cmd org.a"},
+		// Joern's match holds two of Opengrep's: it could be either's.
+		{"a call around two others", []sarif.Finding{at("a", "CWE-78", "10:10-10:20"), at("a", "CWE-78", "10:30-10:40"), flow("cmd", "CWE-78", call)}, "J.cmd a a"},
+		{"nested calls, both found by both", []sarif.Finding{at("a", "CWE-78", call), at("a", "CWE-78", "10:20-10:30"),
+			flow("cmd", "CWE-78", call), flow("cmd", "CWE-78", "10:20-10:30")}, "J.cmd+a J.cmd+a"},
+		{"nested calls, the outer one by Joern", []sarif.Finding{at("a", "CWE-78", call), at("a", "CWE-78", "10:20-10:30"), flow("cmd", "CWE-78", call)}, "J.cmd+a a"},
+		{"two of Joern's in one of Opengrep's", []sarif.Finding{at("a", "CWE-78", call), flow("cmd", "CWE-78", "10:10-10:20"), flow("cmd", "CWE-78", "10:30-10:40")}, "J.cmd J.cmd a"},
+	} {
+		for range 2 {
+			norm := func(s string) string {
+				gs := strings.Fields(strings.ReplaceAll(s, sarif.FlowRulePrefix+"python.", "J."))
+				for i, g := range gs {
+					rs := strings.Split(g, "+")
+					slices.Sort(rs)
+					gs[i] = strings.Join(rs, "+")
+				}
+				slices.Sort(gs)
+				return strings.Join(gs, " ")
+			}
+			groups := Group(assign(c.in))
+			if got := norm(show(groups)); got != norm(c.want) {
+				t.Errorf("%s: %q, want %q", c.name, got, c.want)
+			}
+			for _, g := range groups {
+				if m := Merge(g, ""); len(g) > 1 && (m.Tool != "opengrep" || len(m.DataFlow) != 2) {
+					t.Errorf("%s: named by %s, %d steps", c.name, m.RuleID, len(m.DataFlow))
+				}
+			}
+			slices.Reverse(c.in)
+		}
+	}
+	// Opengrep's own flow stays: it is what its rule matched.
+	og := at("og", "CWE-78", call)
+	og.DataFlow = []sarif.FlowStep{{Kind: "source", FilePath: "f.py", Line: 7}, {Kind: "step", FilePath: "f.py", Line: 8}, {Kind: "sink", FilePath: "f.py", Line: 10}}
+	worse := flow("cmd", "CWE-78", call)
+	worse.Severity = severity.High
+	if m := Merge(Group(assign([]sarif.Finding{worse, og}))[0], ""); m.RuleID != "og" || len(m.DataFlow) != 3 || m.Severity != severity.High {
+		t.Errorf("%+v", m)
+	}
+}
+
 func TestMerge(t *testing.T) {
 	own := at("wdn.python.command-injection", "CWE-78", "10:20-10:30")
 	own.Confidence, own.Title = "medium", "Our text"
@@ -161,6 +229,8 @@ func TestGroupIsBounded(t *testing.T) {
 func FuzzGroup(f *testing.F) {
 	f.Add([]byte{1, 0, 1, 1, 1, 9, 2, 0, 1, 2, 1, 5, 3, 1, 1, 1, 1, 9}, uint64(1))
 	f.Add([]byte{0, 0, 1, 1, 3, 9, 0, 0, 1, 2, 1, 5, 1, 0, 1, 1, 1, 9, 6, 0, 1, 1, 1, 9}, uint64(7))
+	f.Add([]byte{1, 0, 1, 1, 0, 60, 130, 0, 1, 1, 0, 60, 2, 0, 1, 20, 0, 9, 131, 0, 1, 20, 0, 9}, uint64(3))
+	f.Add([]byte{1, 0, 1, 1, 0, 9, 2, 0, 1, 12, 0, 9, 131, 0, 1, 1, 0, 90}, uint64(5))
 	cwes := []string{"CWE-78", "CWE-77", "CWE-79", "CWE-89 CWE-79", "CWE-732", ""}
 	f.Fuzz(func(t *testing.T, b []byte, seed uint64) {
 		var fs []sarif.Finding
@@ -171,6 +241,9 @@ func FuzzGroup(f *testing.F) {
 			}
 			x := at(rule, cwes[int(b[1])%len(cwes)], fmt.Sprintf("%d:%d-%d:%d", b[2], b[3], int(b[2])+int(b[4]%16), int(b[3])+int(b[5])))
 			x.FilePath = strconv.Itoa(int(b[1] >> 7))
+			if b[0] >= 128 {
+				x.Tool, x.RuleID = sarif.ToolJoern, sarif.FlowRulePrefix+"python."+rule
+			}
 			fs = append(fs, x)
 		}
 		ms := assign(fs)
@@ -210,6 +283,21 @@ func FuzzGroup(f *testing.F) {
 			return
 		}
 		want := fps(groups)
+		// Neither tool changes which of the other's findings are one issue.
+		for _, tool := range []string{"opengrep", sarif.ToolJoern} {
+			of := func(ms []Member) []Member {
+				return slices.DeleteFunc(slices.Clone(ms), func(m Member) bool { return m.Finding.Tool != tool })
+			}
+			var both [][]Member
+			for _, g := range groups {
+				if g = of(g); len(g) > 0 {
+					both = append(both, g)
+				}
+			}
+			if !slices.Equal(fps(both), fps(Group(of(ms)))) {
+				t.Fatalf("%s's groups: %s with the other tool, %s alone", tool, show(both), show(Group(of(ms))))
+			}
+		}
 		r := rand.New(rand.NewPCG(seed, 0))
 		r.Shuffle(len(ms), func(i, j int) { ms[i], ms[j] = ms[j], ms[i] })
 		if !slices.Equal(fps(Group(ms)), want) {

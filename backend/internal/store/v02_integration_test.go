@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -324,6 +325,45 @@ func TestSMTPOverSTARTTLSWithAuth(t *testing.T) {
 	}
 	if m := smtp.Messages(); len(m) != 1 || !m[0].TLS || m[0].Auth != "warden" {
 		t.Fatalf("%+v", m)
+	}
+}
+
+// default_tools of a project change for scans to come, not for its issues.
+func TestUpdateProjectDefaultTools(t *testing.T) {
+	w := newWorld(t)
+	f, g := w.org("UPT"), w.org("UPO")
+	lead, dev, other := w.actor("UPTlead", f.id), w.actor("UPTdev", f.id), w.actor("UPOlead", g.id)
+	iss := w.issue(f, 1, "high", "open", nil, nil)
+	in := func(tools ...string) service.UpdateProjectInput {
+		return service.UpdateProjectInput{DefaultTools: &tools}
+	}
+	before := must(w.svc.Project(ctx, lead, f.project)).DefaultTools
+
+	if _, err := w.svc.UpdateProject(ctx, dev, f.project, in("trivy")); code(err) != "FORBIDDEN" {
+		t.Fatal(err)
+	}
+	// Row-level security: another org's project isn't there.
+	if _, err := w.svc.UpdateProject(ctx, other, f.project, in("trivy")); code(err) != "NOT_FOUND" {
+		t.Fatal(err)
+	}
+	if p := must(w.svc.UpdateProject(ctx, lead, f.project, in("gitleaks", "joern"))); fmt.Sprint(p.DefaultTools) != "[gitleaks joern]" {
+		t.Fatal(p)
+	}
+	must(w.svc.UpdateProject(ctx, lead, f.project, in("gitleaks", "joern"))) // no change, no entry
+	if n := w.count(f.id, `SELECT count(*) FROM audit_log WHERE org_id = $1 AND action = 'project.updated' AND target_id = $2
+		AND data->'default_tools' = '["gitleaks", "joern"]' AND data->'previous_default_tools' = to_jsonb($3::text[])`, f.id, f.project.String(), before); n != 1 {
+		t.Fatal(n)
+	}
+	created := must(w.svc.CreateScan(ctx, dev, f.project, service.CreateScanInput{FileName: "a.zip", FileSize: 10, SHA256: strings.Repeat("c", 64)}))
+	if fmt.Sprint(created.Scan.Tools) != "[gitleaks joern]" {
+		t.Fatal(created.Scan.Tools)
+	}
+	if i := must(w.svc.Issue(ctx, dev, iss)); i.Status != "open" {
+		t.Fatal(i.Status)
+	}
+	must(w.svc.ArchiveProject(ctx, lead, f.project, true))
+	if _, err := w.svc.UpdateProject(ctx, lead, f.project, in("trivy")); code(err) != "PROJECT_ARCHIVED" {
+		t.Fatal(err)
 	}
 }
 

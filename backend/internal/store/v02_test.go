@@ -83,6 +83,7 @@ func TestRepoPolicy(t *testing.T) {
 		"SELECT assign_rules":            {{[]byte(rules)}},
 		"UPDATE project SET archived":    {{1}},
 		"SELECT archived_at IS NOT NULL": {{true}},
+		"SELECT default_tools":           {{[]string{"trivy"}, false}},
 	}))
 	sla := service.SLADays{Critical: 1, High: 2, Medium: 3, Low: 4}
 	if err := r.SetOrgSLA(ctx, org, sla); err != nil {
@@ -106,6 +107,12 @@ func TestRepoPolicy(t *testing.T) {
 	}
 	if a, err := r.ProjectArchived(ctx, proj); err != nil || !a {
 		t.Fatal(a, err)
+	}
+	if tools, archived, err := r.LockDefaultTools(ctx, proj); err != nil || archived || len(tools) != 1 || !strings.HasSuffix(tx.sqls[len(tx.sqls)-1], "FOR UPDATE") {
+		t.Fatal(tools, archived, err)
+	}
+	if err := r.SetDefaultTools(ctx, proj, []string{"joern"}); err != nil || !strings.Contains(tx.sqls[len(tx.sqls)-1], "WHERE id = $1") {
+		t.Fatal(err)
 	}
 
 	empty, _ := repoWith(nil)

@@ -160,14 +160,15 @@ func (c *Config) checkProdSecrets() error {
 	return errors.Join(errs...)
 }
 
-// MissingImages lists the scanners with no image. In prod the worker refuses
+// MissingImages lists the scanners with no image that need one (all but
+// OptionalScanners). In prod the worker refuses
 // to start with any (a scan would silently skip that scanner); the check lives
 // there, not in Load, so warden-api, warden-migrate and warden-admin don't
 // need scanner settings.
 func (c *Config) MissingImages() []string {
 	var out []string
 	for _, t := range Scanners {
-		if c.Scan.Images[t] == "" {
+		if c.Scan.Images[t] == "" && !slices.Contains(OptionalScanners, t) {
 			out = append(out, t)
 		}
 	}

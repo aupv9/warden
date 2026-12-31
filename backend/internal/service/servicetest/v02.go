@@ -271,6 +271,27 @@ func (f *Fake) SetProjectArchived(_ context.Context, projectID uuid.UUID, archiv
 	return true, nil
 }
 
+func (f *Fake) LockDefaultTools(_ context.Context, projectID uuid.UUID) ([]string, bool, error) {
+	if err := f.fail("LockDefaultTools"); err != nil {
+		return nil, false, err
+	}
+	if !f.projectInOrg(projectID) {
+		return nil, false, service.ErrNotFound
+	}
+	p := f.st.Projects[projectID]
+	return p.DefaultTools, p.Archived, nil
+}
+
+func (f *Fake) SetDefaultTools(_ context.Context, projectID uuid.UUID, tools []string) error {
+	if err := f.fail("SetDefaultTools"); err != nil {
+		return err
+	}
+	p := f.st.Projects[projectID]
+	p.DefaultTools = tools
+	f.st.Projects[projectID] = p
+	return nil
+}
+
 func (f *Fake) ProjectArchived(_ context.Context, projectID uuid.UUID) (bool, error) {
 	if err := f.fail("ProjectArchived"); err != nil {
 		return false, err

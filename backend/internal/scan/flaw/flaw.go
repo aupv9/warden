@@ -1,6 +1,7 @@
 // Package flaw finds the findings that report one flaw: different Opengrep
-// rules that match the same place for the same weakness. Results processing and
-// the self-scan gate both use it, so they count alike.
+// rules that match the same place for the same weakness, and Joern's rule that
+// follows data to it from another file. Results processing and the self-scan
+// gate both use it, so they count alike.
 //
 // Merging must not hide a flaw, so whenever it is unclear whether two findings
 // are one flaw, they stay two. Every rule of a merged finding is named in it,
@@ -36,12 +37,17 @@ const (
 // rule names it (compare). Every finding is in exactly one group. The groups
 // don't depend on the order of findings; they come in the order of their first
 // one.
+//
+// Each tool's findings are grouped as if the other had none, and then a group of
+// Joern's may be paired with one of Opengrep's (pairTools). So turning Joern on
+// or off never changes which of Opengrep's findings are one issue: Joern may add
+// issues, but a wide match of its can't tie two of Opengrep's together.
 func Group(findings []Member) [][]Member {
-	type key struct{ file, family string }
+	type key struct{ file, family, tool string }
 	files := map[key][]int{}
 	for i, m := range findings {
 		if fam := family(m.Finding); fam != "" {
-			k := key{m.Finding.FilePath, fam}
+			k := key{m.Finding.FilePath, fam, m.Finding.Tool}
 			files[k] = append(files[k], i)
 		}
 	}
@@ -49,15 +55,29 @@ func Group(findings []Member) [][]Member {
 	for i := range group {
 		group[i] = i
 	}
-	for _, idx := range files {
-		if len(idx) < 2 || len(idx) > maxPerFile {
+	one := func(g []int) {
+		first := slices.Min(g)
+		for _, i := range g {
+			group[i] = first
+		}
+	}
+	placed := map[key][][]int{}
+	for k, idx := range files {
+		if len(idx) > maxPerFile {
 			continue
 		}
-		for _, g := range groupPlace(findings, idx) {
-			first := slices.Min(g)
-			for _, i := range g {
-				group[i] = first
-			}
+		placed[k] = groupPlace(findings, idx)
+		for _, g := range placed[k] {
+			one(g)
+		}
+	}
+	for k, flows := range placed {
+		if k.tool != sarif.ToolJoern {
+			continue
+		}
+		k.tool = "opengrep"
+		for _, p := range pairTools(findings, placed[k], flows) {
+			one(slices.Concat(p[0], p[1]))
 		}
 	}
 	at := map[int]int{}
@@ -127,6 +147,48 @@ func groupPlace(findings []Member, idx []int) [][]int {
 	return out
 }
 
+// pairTools pairs groups of Joern's with the group of Opengrep's that is the same
+// flaw, both of one file and weakness. A group is in at most one pair.
+//
+// Joern reports the dangerous call. Opengrep's rules report that call, the
+// statement it is in or an argument of it, so a pair overlaps. First come those
+// that name the very same place; of the rest, only two that overlap nothing else
+// are a pair. Where one call holds another and both tools found something, it
+// isn't clear which belongs to which, and they stay apart.
+func pairTools(findings []Member, ogs, flows [][]int) [][2][]int {
+	var out [][2][]int
+	paired := func(match func(p, q sarif.Place) bool) {
+		of := make([][]int, len(flows)) // the groups of ogs each matches
+		by := make([]int, len(ogs))     // how many of flows match each
+		for i, f := range flows {
+			for j, o := range ogs {
+				if f != nil && o != nil && anyPlace(findings, o, f, match) {
+					of[i] = append(of[i], j)
+					by[j]++
+				}
+			}
+		}
+		for i, js := range of {
+			if len(js) == 1 && by[js[0]] == 1 {
+				out = append(out, [2][]int{ogs[js[0]], flows[i]})
+				ogs[js[0]], flows[i] = nil, nil
+			}
+		}
+	}
+	ogs, flows = slices.Clone(ogs), slices.Clone(flows)
+	paired(func(p, q sarif.Place) bool { return p == q })
+	paired(func(p, q sarif.Place) bool {
+		return overlap(p, q) && p.EndLine-p.Line < maxLines && q.EndLine-q.Line < maxLines
+	})
+	return out
+}
+
+func anyPlace(findings []Member, a, b []int, match func(p, q sarif.Place) bool) bool {
+	return slices.ContainsFunc(a, func(i int) bool {
+		return slices.ContainsFunc(b, func(j int) bool { return match(*findings[i].Finding.Place, *findings[j].Finding.Place) })
+	})
+}
+
 // oneFlaw reports whether a tree of overlapping findings, its widest match
 // first, is one flaw.
 func oneFlaw(findings []Member, members []int) bool {
@@ -181,8 +243,10 @@ func compareSize(a, b Member) int {
 		compare(a, b))
 }
 
-// compare orders the findings of one flaw: the first names the issue. Warden's
-// own rules lead, whose text says how to fix it, then the most severe, then one
+// compare orders the findings of one flaw: the first names the issue. Opengrep's
+// come before Joern's: every scan runs Opengrep, but Joern only where a project
+// chose it, so the issue keeps its name in scans without it. Then Warden's own
+// rules lead, whose text says how to fix it, then the most severe, then one
 // that shows the data flow, then the surest. The rule id and the place settle
 // the rest, so the order never depends on the scanner's.
 func compare(a, b Member) int {
@@ -197,6 +261,7 @@ func compare(a, b Member) int {
 	}
 	f, g := a.Finding, b.Finding
 	return cmp.Or(
+		first(f.Tool != sarif.ToolJoern, g.Tool != sarif.ToolJoern),
 		first(own(f), own(g)),
 		cmp.Compare(severity.Rank(f.Severity), severity.Rank(g.Severity)),
 		first(len(f.DataFlow) > 0, len(g.DataFlow) > 0),

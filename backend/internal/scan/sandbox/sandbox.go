@@ -46,6 +46,14 @@ type ToolSpec struct {
 	// "" when the tool runs Warden's rules only. Set by WithOrgRules and
 	// RuleTestTool, never from the upload.
 	OrgRules string
+	// BudgetArg is where in Command the seconds stand that the tool plans its
+	// work with, 0 for a tool that doesn't. ForDeadline lowers them. What
+	// Timeout is longer is for starting up and writing the report.
+	BudgetArg int
+	// NoData: the tool needs nothing from the mirror, so it gets no /data. The
+	// mirror has no directory for it, which docker would create there and a
+	// Pod would fail to mount.
+	NoData bool
 }
 
 // ArtifactSpec is one extra report: its file name under /out and the largest
@@ -156,6 +164,7 @@ var Tools = map[string]ToolSpec{
 		Command:        batched(append([]string{"opengrep", "scan", "--config", "/data/rules"}, opengrepFlags("2")...)),
 		TmpExec:        true,
 		IncompleteExit: exitIncomplete,
+		BudgetArg:      opengrepBudgetArg,
 	},
 	"trivy": {
 		// The pinned upstream image is Alpine, so it has sh: no Warden-built image needed.
@@ -187,10 +196,16 @@ var Tools = map[string]ToolSpec{
 		},
 		SarifName: "results_sarif.sarif",
 	},
+	"joern": joernTool,
 }
 
 // ToolNames is the canonical order.
-var ToolNames = []string{"gitleaks", "opengrep", "trivy", "checkov"}
+var ToolNames = []string{"gitleaks", "opengrep", "trivy", "checkov", "joern"}
+
+// DefaultToolNames are the scanners that run unless somebody chooses others.
+// Joern isn't one: a project opts in, and an installation may have no image for
+// it (config.OptionalScanners).
+var DefaultToolNames = []string{"gitleaks", "opengrep", "trivy", "checkov"}
 
 // ImageToolNames are the scanners of image scans (kind image), in canonical
 // order: Trivy and Gitleaks, each reading the verified `docker save` tarball
@@ -499,7 +514,9 @@ func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {
 		"--env", "HOME=/tmp",
 		"-v", filepath.Join(c.ScanDir, "src") + ":/src:ro",
 		"-v", filepath.Join(c.ScanDir, "out", spec.Name) + ":/out:rw",
-		"-v", filepath.Join(c.MirrorDir, spec.Name) + ":/data:ro",
+	}
+	if !spec.NoData {
+		argv = append(argv, "-v", filepath.Join(c.MirrorDir, spec.Name)+":/data:ro")
 	}
 	if spec.NeedsHMACKey {
 		argv = append(argv, "-v", filepath.Join(c.ScanDir, "secrets", "hmac")+":/run/warden/hmac:ro")

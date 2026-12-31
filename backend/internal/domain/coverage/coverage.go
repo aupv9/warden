@@ -62,6 +62,10 @@ type Language struct {
 	Name  string `json:"name"`
 	Files int    `json:"files"`
 	Rules int    `json:"rules"`
+	// FlowFiles are those of Files that Joern followed data through, across
+	// files. None when it wasn't asked, doesn't know the language or didn't get
+	// to the end of it.
+	FlowFiles int `json:"flow_files,omitempty"`
 }
 
 // Report is scan.coverage.

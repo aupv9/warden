@@ -224,7 +224,7 @@ func (e *Env) RunScan(ctx context.Context, job orchestrator.Job, attempt int) er
 			OrgID: org, ProjectID: sc.ProjectID, ScanID: scanID, Status: string(out.Status), Target: sc.Target,
 			Runs: out.Runs, Findings: out.Findings, Licenses: out.Licenses, Packages: out.Packages, GuardRatio: e.GuardRatio, Now: e.Now().UTC(),
 			SBOM: stored, History: history(out.History), OrgRules: loadedRules(ruleRefs, out.OrgRulesLoaded, log),
-			Import: importResult(imp, out.Import), Coverage: out.Coverage, RulesLoaded: out.RulesLoaded, Unscanned: out.Unscanned,
+			Import: importResult(imp, out.Import), Coverage: out.Coverage, RulesLoaded: out.RulesLoaded, Unscanned: out.Unscanned, Unfinished: out.Unfinished,
 		})
 		if err != nil {
 			return err
