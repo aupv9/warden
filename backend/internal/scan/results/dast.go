@@ -51,11 +51,16 @@ func NormalEndpoints(eps []dast.Endpoint) map[dast.EndpointKey]bool {
 	return out
 }
 
-// CleanEndpoints are the endpoints dast_endpoint can take.
+// CleanEndpoints are the endpoints dast_endpoint can take, Normal only where
+// that tells something about coverage. Nuclei asks every site for the same few
+// thousand paths, and one that redirects what it doesn't know answers them all
+// "normally": counted, they would hide that nothing of the application itself
+// was reached.
 func CleanEndpoints(eps []dast.Endpoint) []dast.Endpoint {
 	out := make([]dast.Endpoint, 0, len(eps))
 	for _, e := range eps {
 		if e, ok := cleanEndpoint(e); ok {
+			e.Normal = e.Normal && e.Client != dast.ToolNuclei
 			out = append(out, e)
 		}
 	}

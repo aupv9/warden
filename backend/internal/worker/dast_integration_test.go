@@ -362,7 +362,8 @@ func TestRunDAST(t *testing.T) {
 	first := w.queue("full", allTools)
 	w.runDAST(first)
 	status, code, sum := w.scanState(first)
-	if status != "completed" || code != "" || sum.Requests != 120 || sum.Blocked["scope"] != 3 || sum.Endpoints != 2 || sum.Auth != dast.AuthOK || sum.GateProblem() != "" {
+	if status != "completed" || code != "" || sum.Requests != 120 || sum.Blocked["scope"] != 3 || sum.Endpoints != 1 || // not nuclei's
+		 sum.Auth != dast.AuthOK || sum.GateProblem() != "" {
 		t.Fatalf("%s %s %+v", status, code, sum)
 	}
 	if got := w.issueStates(); got != "40012=open cve-x=open" {

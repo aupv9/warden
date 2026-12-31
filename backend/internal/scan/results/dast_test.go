@@ -266,3 +266,18 @@ func FuzzCleanDAST(f *testing.F) {
 		}
 	})
 }
+
+// Nuclei asks for thousands of paths no site has. A site that redirects the
+// unknown must not look covered because of that.
+func TestCleanEndpointsCoverage(t *testing.T) {
+	probe := dast.Endpoint{Client: "nuclei", Method: "GET", Path: "/index.php", Last: 307, Requests: 1, Normal: true}
+	page := dast.Endpoint{Client: "zap", Method: "GET", Path: "/items", Last: 200, Requests: 9, Normal: true}
+	got := CleanEndpoints([]dast.Endpoint{probe, page})
+	if len(got) != 2 || got[0].Normal || !got[1].Normal {
+		t.Errorf("%+v", got)
+	}
+	// It still proves that Nuclei got an answer there.
+	if n := NormalEndpoints([]dast.Endpoint{probe}); !n[dast.EndpointKey{Tool: "nuclei", Method: "GET", Path: "/index.php"}] {
+		t.Error("no proof for nuclei", n)
+	}
+}

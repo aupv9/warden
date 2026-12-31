@@ -333,6 +333,10 @@ func TestDASTEndToEnd(t *testing.T) {
 		t.Errorf("missed: %s (%s)", f.ID, f.Title)
 	}
 	t.Logf("recall %d of %d", len(found), len(found)+len(missed))
+	// The shop has some 25 endpoints; Nuclei's guesses must not count.
+	if first.sum.Endpoints < 8 || first.sum.Endpoints > 40 {
+		t.Errorf("%d endpoints covered", first.sum.Endpoints)
+	}
 	for _, k := range e2eKeys(first.findings) {
 		t.Log("  ", k)
 	}
