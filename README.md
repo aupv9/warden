@@ -102,7 +102,13 @@ switched-off TLS checks, unverified JWTs, fast password hashes and predictable t
 value passed is recognised by its name (`isAllowedHost`, not `isValidUrl`) and isn't read: one that is
 wrong hides a finding. Upstream rules that were mostly wrong on mature projects run with low
 confidence; `backend/internal/rulepack/precision_*.go` has the evidence. Expect to
-triage: on mature open-source projects most of their few findings turned out to be harmless.
+triage: on 16 mature open-source projects that the rules weren't tuned on, 5 of the 49 High findings in
+application code were right.
+
+Detection is also measured on real CVEs from other people's data sets. The Opengrep scan finds 16 of 113
+Java CVEs (CWE-Bench-Java) and 53 of 108 Python CVEs (PySASTBench), and only 12 and 15 of them at High or
+above, where the default gate stops. On the same Java set CodeQL is published with 27 of 120. Most misses are
+checks that are themselves wrong and data that crosses files, which Warden's analysis doesn't follow.
 
 **What a scan covered.** A source scan records the files it scanned, the languages with the number
 of SAST rules that ran for each, what was left out and why, and rules that didn't load, so that "no

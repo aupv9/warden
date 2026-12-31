@@ -23,7 +23,7 @@
   },
   "cve-python": {
     "min_recall_pct": 46,
-    "max_fpr_pct": 26,
+    "max_fpr_pct": 25,
     "classes": {
       "cmdi": {
         "min_recall_pct": 83,
@@ -35,7 +35,7 @@
       },
       "pathtraver": {
         "min_recall_pct": 32,
-        "max_fpr_pct": 9
+        "max_fpr_pct": 5
       },
       "xss": {
         "min_recall_pct": 22,
@@ -153,7 +153,7 @@
   },
   "warden/javascript": {
     "min_recall_pct": 83,
-    "max_fpr_pct": 34
+    "max_fpr_pct": 30
   },
   "warden/kotlin": {
     "min_recall_pct": 73,
@@ -161,7 +161,7 @@
   },
   "warden/php": {
     "min_recall_pct": 87,
-    "max_fpr_pct": 49
+    "max_fpr_pct": 44
   },
   "warden/python": {
     "min_recall_pct": 92,
@@ -169,6 +169,6 @@
   },
   "warden/ruby": {
     "min_recall_pct": 87,
-    "max_fpr_pct": 37
+    "max_fpr_pct": 32
   }
 }

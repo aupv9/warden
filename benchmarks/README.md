@@ -103,7 +103,7 @@ the rules, and a labelled finding that is gone from one is left out of the score
 ## Results
 
 <!-- results:begin (written by warden-bench -update) -->
-2026-12-30, Opengrep 1.30.2, rules Warden's rule pack in 32 files, `opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
+2026-12-31, Opengrep 1.30.2, rules 692f0b87b5763807ffc232b7398c8af3010096f3d80ffc912ef997a8d62e1e73 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
 
 Opengrep reported no timeouts or errors.
 
@@ -122,11 +122,11 @@ Opengrep reported no timeouts or errors.
 | warden/csharp | 20 | 2 | 1 | 21 | 91% | 4% | 95% | 86% | 83% |
 | warden/go | 16 | 1 | 7 | 11 | 94% | 39% | 70% | 55% | 60% |
 | warden/java | 11 | 2 | 0 | 14 | 85% | 0% | 100% | 85% | 89% |
-| warden/javascript | 20 | 3 | 7 | 16 | 87% | 30% | 74% | 56% | 58% |
+| warden/javascript | 20 | 3 | 6 | 17 | 87% | 26% | 77% | 61% | 62% |
 | warden/kotlin | 16 | 5 | 0 | 21 | 76% | 0% | 100% | 76% | 71% |
-| warden/php | 20 | 2 | 10 | 12 | 91% | 46% | 67% | 46% | 46% |
+| warden/php | 20 | 2 | 9 | 13 | 91% | 41% | 69% | 50% | 50% |
 | warden/python | 21 | 1 | 8 | 15 | 96% | 35% | 72% | 61% | 59% |
-| warden/ruby | 19 | 2 | 7 | 14 | 90% | 33% | 73% | 57% | 57% |
+| warden/ruby | 19 | 2 | 6 | 15 | 90% | 29% | 76% | 62% | 60% |
 
 | Corpus | Class | TP | FN | FP | TN | Recall | FPR | Precision | Youden |
 |---|---|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -226,9 +226,9 @@ followed into other files only as far as needed to choose. Use the counts, and c
 before building on it.
 
 <!-- cve-results:begin (written by warden-bench -update) -->
-2026-12-31, Opengrep 1.30.2, rules 3b28c5674e7758baab76fd6c5a9e24e4efb2bf8657a1a8bf4a566b55650a4b04 in 32 files, `opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
+2026-12-31, Opengrep 1.30.2, rules 692f0b87b5763807ffc232b7398c8af3010096f3d80ffc912ef997a8d62e1e73 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
 
-Opengrep reported no timeouts or errors.
+Opengrep reported: cve-python: Shorter analysis ×2. **Some findings were lost to timeouts or errors of this run: the recall is a lower bound.**
 
 | Data set | CWE | CVEs | Found | Found, High or above | Right function, any CWE | Fixed versions | Still flagged | Recall | Precision |
 |---|---|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -237,14 +237,14 @@ Opengrep reported no timeouts or errors.
 | cve-java | 79 | 29 | 1 | 1 | 2 | 28 | 1 | 3% | 50% |
 | cve-java | 94 | 18 | 3 | 0 | 4 | 16 | 3 | 17% | 50% |
 | cve-java | all | 113 | 16 | 12 | 19 | 107 | 7 | 14% | 70% |
-| cve-python | 22 | 29 | 11 | 11 | 12 | 28 | 1 | 38% | 92% |
-| cve-python | 77 | 8 | 8 | 2 | 8 | 6 | 5 | 100% | 62% |
+| cve-python | 22 | 29 | 11 | 11 | 12 | 28 | 0 | 38% | 100% |
+| cve-python | 77 | 8 | 8 | 0 | 8 | 6 | 5 | 100% | 62% |
 | cve-python | 78 | 9 | 7 | 1 | 8 | 9 | 4 | 78% | 64% |
 | cve-python | 79 | 22 | 6 | 1 | 6 | 22 | 4 | 27% | 60% |
 | cve-python | 89 | 10 | 1 | 0 | 2 | 9 | 1 | 10% | 50% |
 | cve-python | 94 | 20 | 13 | 2 | 19 | 19 | 3 | 65% | 81% |
 | cve-python | 502 | 10 | 7 | 0 | 8 | 7 | 5 | 70% | 58% |
-| cve-python | all | 108 | 53 | 17 | 63 | 100 | 23 | 49% | 70% |
+| cve-python | all | 108 | 53 | 15 | 63 | 100 | 22 | 49% | 71% |
 
 cve-java: 120 CVEs, 7 left out (the data set labels no function: 5; the vulnerable version has none of the labelled files: 2). 6 of the scored ones have no fixed version.
 In 3 the vulnerable version has none of the labelled functions, so no finding can count.
@@ -286,6 +286,27 @@ commit needs new labels.
 <!-- realworld-results:begin (written by warden-bench -update) -->
 Not measured yet.
 <!-- realworld-results:end -->
+
+### Projects the rules weren't tuned on, 2026-12-31
+
+The labelled projects above are the ones whose wrong findings the rules were changed for, so their
+precision says little about the next project. 16 others (apollo, Sentinel, thunderbird-android, Radarr,
+duplicati, koel, firefly-iii, gogs, caddy, uptime-kuma, umami, hedgedoc, netbox, wagtail, forem, redmine)
+were chosen before any result and scanned with the rules before and after that change. Findings of High or
+above in application code (no tests, no vendored files):
+
+| | Before | After |
+|---|--:|--:|
+| Findings | 426 | 49 |
+| Right | 6 | 5 |
+| Unsure | 5 | 5 |
+| Wrong | 131 | 39 |
+| `check-unscoped-find`, of which only a sample of 30 was read: none clearly right | 284 | 0 |
+
+No flaw was lost: the sixth right finding was a second rule at the same line. So about one High finding in
+nine is right on such projects, at about three per project. An AI agent read the findings, without a second
+reader, before it saw which of them the new rules keep. The rules must not be tuned on these projects; once
+they are, a new set is needed.
 
 ## Baselines, 2026-12-30
 
