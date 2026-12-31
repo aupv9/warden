@@ -128,6 +128,10 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Code }
 
+// haltReport is how long the report of a proxy that halted before the scan
+// began is waited for: it comes right after "halted". Tests shorten it.
+var haltReport = 5 * time.Second
+
 // lastTLS waits for the report a proxy sends as it halts.
 func (s *Session) lastTLS(ctx context.Context) *dast.TLSInfo {
 	ctx, cancel := context.WithTimeout(ctx, haltReport)
