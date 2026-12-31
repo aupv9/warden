@@ -1,0 +1,32 @@
+# A skipped step: an order is shipped only after it was paid.
+key: ship-unpaid
+title: An order can't be shipped before it is paid
+severity: high
+cwe: CWE-841
+actors: [customer_a]
+setup:
+  - id: order
+    as: customer_a
+    request: {method: POST, path: /orders, json: {sku: MUG-1, quantity: 1}}
+    require:
+      status: [201]
+      json: {path: /state, equals: unpaid}
+    capture: {order_id: /id}
+steps:
+  - id: ship
+    as: customer_a
+    request: {method: POST, path: "/orders/{order_id}/ship"}
+  - id: order-after
+    as: customer_a
+    request: {method: GET, path: "/orders/{order_id}"}
+    require: {status: [200]}
+assert:
+  - id: refused
+    step: ship
+    status: [402, 409, 422]
+  - id: still-unpaid
+    step: order-after
+    json: {path: /state, equals: unpaid}
+teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/orders/{order_id}"}

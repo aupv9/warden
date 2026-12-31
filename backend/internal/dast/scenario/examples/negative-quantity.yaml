@@ -1,0 +1,43 @@
+# Values out of range: a negative quantity must not lower the total.
+key: negative-quantity
+title: A negative quantity can't lower a cart's total
+severity: high
+cwe: CWE-20
+actors: [customer_a]
+setup:
+  - id: cart
+    as: customer_a
+    request: {method: POST, path: /carts, json: {}}
+    capture: {cart_id: /id}
+  - id: honest-item
+    as: customer_a
+    request:
+      method: POST
+      path: /carts/{cart_id}/items
+      json: {sku: MUG-1, quantity: 2}
+  - id: before
+    as: customer_a
+    request: {method: GET, path: "/carts/{cart_id}"}
+    require: {json: {path: /total, greater: 0}}
+    capture: {total_before: /total}
+steps:
+  - id: negative-item
+    as: customer_a
+    request:
+      method: POST
+      path: /carts/{cart_id}/items
+      json: {sku: MUG-1, quantity: -1}
+  - id: after
+    as: customer_a
+    request: {method: GET, path: "/carts/{cart_id}"}
+    require: {status: [200]}
+    capture: {total_after: /total}
+assert:
+  - id: refused
+    step: negative-item
+    status: [400, 422]
+  - id: total-not-lower
+    compare: {left: "{total_after}", at_least: "{total_before}"}
+teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/carts/{cart_id}"}

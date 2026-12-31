@@ -1,0 +1,36 @@
+# A race: withdrawals sent at the same moment must not spend more than there is.
+# A round that passes doesn't prove that there is no race, so a pass never
+# closes an issue by itself.
+key: withdraw-race
+title: Simultaneous withdrawals can't overdraw a wallet
+severity: critical
+cwe: CWE-362
+actors: [customer_a]
+rounds: 5
+setup:
+  - id: wallet
+    as: customer_a
+    request: {method: POST, path: /wallets, json: {balance: 100}}
+    capture: {wallet_id: /id}
+steps:
+  - id: withdraw
+    as: customer_a
+    request:
+      method: POST
+      path: /wallets/{wallet_id}/withdrawals
+      json: {amount: 100}
+    parallel: 4
+  - id: balance
+    as: customer_a
+    request: {method: GET, path: "/wallets/{wallet_id}"}
+    require: {status: [200]}
+assert:
+  - id: one-withdrawal
+    step: withdraw
+    count: {status: [200, 201], at_most: 1}
+  - id: not-overdrawn
+    step: balance
+    json: {path: /balance, at_least: 0}
+teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/wallets/{wallet_id}"}
