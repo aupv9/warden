@@ -4,13 +4,23 @@
 # a result is worse than benchmarks/thresholds.json.
 #
 #   scripts/bench.sh [warden-bench flags]     e.g. -update, -corpus warden
+#   scripts/bench.sh cve [flags]              real CVEs, benchmarks/cve.json
+#   scripts/bench.sh realworld [flags]        read findings in mature projects,
+#                                             benchmarks/realworld/labels-*.json
 #   scripts/bench.sh fetch                    only fill .cache/bench/corpora
 #
 # MIRROR=DIR measures the rules of that mirror instead of syncing them into
 # .cache/bench/mirror. The corpora are GPL: they stay in .cache, never in git.
+# So do the CVE data sets, whose projects warden-bench fetches itself, as data:
+# it takes files out of git without a checkout and never builds anything.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CORPORA="$ROOT/benchmarks/corpora.json"
+MODE=cases
+case "${1:-}" in
+  cve) MODE=cve CORPORA="$ROOT/benchmarks/cve.json"; shift ;;
+  realworld) MODE=realworld CORPORA=; shift ;;
+esac
 CACHE="$ROOT/.cache/bench"
 
 fetch() { # name repo commit
@@ -38,7 +48,7 @@ fetch() { # name repo commit
   mv "$part" "$dir"
 }
 
-while IFS=$'\t' read -r name repo commit; do
+[ -z "$CORPORA" ] || while IFS=$'\t' read -r name repo commit; do
   [[ "$name" =~ ^[a-z0-9-]+$ && "$commit" =~ ^[0-9a-f]{40}$ ]] ||
     { echo "ERROR: $CORPORA: $name needs a full commit id" >&2; exit 1; }
   fetch "$name" "$repo" "$commit"
@@ -50,4 +60,4 @@ if [ -z "${MIRROR:-}" ]; then
   MIRROR="$MIRROR" "$ROOT/scripts/sync-mirror.sh" rules
 fi
 MIRROR="$(cd "$MIRROR" && pwd)"
-exec go -C "$ROOT/backend" run ./cmd/warden-bench -root "$ROOT" -mirror "$MIRROR" "$@"
+exec go -C "$ROOT/backend" run ./cmd/warden-bench -mode "$MODE" -root "$ROOT" -mirror "$MIRROR" "$@"

@@ -33,9 +33,11 @@ type scanner struct {
 
 // scanResult is what one corpus's scan gave.
 type scanResult struct {
+	Corpus   string
 	Findings []sarif.Finding
 	Version  string // Opengrep's
 	Notices  []notice
+	Notes    sarif.Notifications // the same, by file
 	Duration time.Duration
 }
 
@@ -91,6 +93,7 @@ func productionSpec(args []string) (sandbox.ToolSpec, error) {
 func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	dir := filepath.Join(s.work, c.Name)
 	src := filepath.Join(dir, "src")
+	defer os.RemoveAll(dir) // -mode cve scans many projects, one after the other
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		return nil, err
 	}
@@ -113,7 +116,7 @@ func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 			ScanID: fmt.Sprintf("bench-%d-%s", os.Getpid(), c.Name), ScanDir: dir,
 			Image: s.image, Runtime: s.runtime, MirrorDir: s.mirror,
 		})
-		if run.Status != sandbox.Succeeded {
+		if run.Status != sandbox.Succeeded && !run.Partial {
 			return nil, fmt.Errorf("%s: opengrep %s: %s", c.Name, run.Status, strings.TrimSpace(run.Error))
 		}
 		file = run.Sarif
@@ -132,7 +135,7 @@ func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
-	res := &scanResult{Duration: took}
+	res := &scanResult{Corpus: c.Name, Duration: took}
 	if res.Findings, err = sarif.Parse(doc, "opengrep", sarif.Options{SourceRoot: src}); err != nil {
 		return nil, fmt.Errorf("%s: %w", c.Name, err)
 	}
@@ -142,7 +145,24 @@ func (s *scanner) scan(ctx context.Context, c *corpus) (*scanResult, error) {
 	for i := range res.Notices {
 		res.Notices[i].Corpus = c.Name
 	}
+	if res.Notes, err = sarif.ParseNotifications(doc, func(rel string) bool { return c.Files[rel] != "" }); err != nil {
+		return nil, fmt.Errorf("%s: %w", c.Name, err)
+	}
 	return res, nil
+}
+
+// driverLists are the lists of files in the SARIF's properties.warden, which
+// says what Warden's Opengrep driver gave less than the full analysis, or none.
+var driverLists = []struct{ key, kind string }{
+	{"reduced", "Shorter analysis"}, {"timeout", "Not analyzed, out of time"}, {"tool_error", "Not analyzed, Opengrep failed"},
+}
+
+// notFully returns whether the scan gave less than the full analysis of the
+// rule to the file, so that a finding missing there isn't the rule's miss.
+func (r *scanResult) notFully(file, rule string) bool {
+	return slices.ContainsFunc(r.Notes.Files, func(n sarif.FileNote) bool {
+		return n.Path == file && (len(n.Rules) == 0 || slices.Contains(n.Rules, rule))
+	})
 }
 
 // runInfo reads Opengrep's version and notices from its SARIF. A file it could
@@ -159,6 +179,9 @@ func runInfo(file string) (version string, notices []notice, err error) {
 					SemanticVersion string `json:"semanticVersion"`
 				} `json:"driver"`
 			} `json:"tool"`
+			Properties struct {
+				Warden map[string]json.RawMessage `json:"warden"`
+			} `json:"properties"`
 			Invocations []struct {
 				Notifications []struct {
 					Descriptor struct {
@@ -176,6 +199,17 @@ func runInfo(file string) (version string, notices []notice, err error) {
 	}
 	for _, r := range doc.Runs {
 		version = r.Tool.Driver.SemanticVersion
+		for _, l := range driverLists {
+			var files []string
+			if raw := r.Properties.Warden[l.key]; raw != nil {
+				if err := json.Unmarshal(raw, &files); err != nil {
+					return "", nil, fmt.Errorf("%s: %w", l.key, err)
+				}
+			}
+			for _, f := range files {
+				notices = append(notices, notice{Kind: l.kind, Text: fmt.Sprintf("%s: %q", l.kind, f)})
+			}
+		}
 		for _, inv := range r.Invocations {
 			for _, n := range inv.Notifications {
 				line, _, _ := strings.Cut(strings.TrimSpace(n.Message.Text), "\n")

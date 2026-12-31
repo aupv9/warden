@@ -1,4 +1,5 @@
-# Nightly: long fuzzing and the upgrade test, too slow for every pull request.
+# Nightly: long fuzzing, the upgrade test and detection on real code, too slow
+# (or too dependent on other people's repositories) for every pull request.
 # Same pinning rules as ci.yml: actions by commit SHA, tools by version and
 # checksum, releases at least 2 weeks old when pinned.
 #
@@ -7,8 +8,13 @@
 #   failure then names its target.
 # - upgrade: scripts/upgrade-test.sh from the last baseline release to the
 #   image built from this commit (Compose, app.env=prod).
+# - bench-real: scripts/bench.sh cve and realworld (benchmarks/README.md): real
+#   CVEs and the read findings of mature projects, against thresholds.json. The
+#   sources come from about 140 repositories on GitHub, as data: nothing in them
+#   is built or run.
 # - report: on the default branch, a failure opens a GitHub issue "Nightly
-#   fuzz: <target>" (or "Nightly upgrade test"), or comments on the open one.
+#   fuzz: <target>" (or "Nightly upgrade test", "Nightly detection on real
+#   code"), or comments on the open one.
 #   The issue gets the target and links only: a crasher may hold hostile bytes,
 #   so neither it nor the job log goes into an issue.
 name: Nightly
@@ -113,8 +119,37 @@ jobs:
       - name: Upgrade test (baseline release → this image, Compose, app.env=prod)
         run: ./scripts/upgrade-test.sh warden/api:nightly
 
+  bench-real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Real CVEs
+        run: ./scripts/bench.sh cve
+      # One gate doesn't hide the other. The labels files may not be there yet.
+      - name: Read findings in mature projects
+        if: ${{ !cancelled() && hashFiles('benchmarks/realworld/labels-*.json') != '' }}
+        run: ./scripts/bench.sh realworld
+      - name: Results in the job summary
+        if: always()
+        run: cat reports/bench/cve.md reports/bench/realworld.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-real-results
+          path: |
+            reports/bench/cve.*
+            reports/bench/realworld.json
+            reports/bench/realworld.md
+          retention-days: 30
+
   report:
-    needs: [targets, fuzz, upgrade]
+    needs: [targets, fuzz, upgrade, bench-real]
     if: ${{ always() && contains(needs.*.result, 'failure') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -127,6 +162,7 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       TARGETS_RESULT: ${{ needs.targets.result }}
       UPGRADE_RESULT: ${{ needs.upgrade.result }}
+      BENCH_RESULT: ${{ needs.bench-real.result }}
     steps:
       - name: Open or update an issue per failure
         run: |
@@ -174,4 +210,8 @@ jobs:
           if [ "$UPGRADE_RESULT" = failure ]; then
             url="$(awk -F'\t' '$1 == "upgrade" { print $2; exit }' failed.tsv)"
             file "Nightly upgrade test" "scripts/upgrade-test.sh failed on $sha: ${url:-$RUN_URL}"
+          fi
+          if [ "$BENCH_RESULT" = failure ]; then
+            url="$(awk -F'\t' '$1 == "bench-real" { print $2; exit }' failed.tsv)"
+            file "Nightly detection on real code" "scripts/bench.sh cve or realworld failed on $sha (a threshold missed, or the run itself): ${url:-$RUN_URL}"
           fi

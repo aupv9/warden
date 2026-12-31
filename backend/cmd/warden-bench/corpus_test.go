@@ -225,6 +225,45 @@ func TestNotices(t *testing.T) {
 	}
 }
 
+// What the driver adds to the SARIF when files got a shorter analysis or none:
+// the results stay, the files are named, and the benchmark cases fail.
+func TestPartialScan(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{"src/a.py": "eval(x)\n", "src/b.py": "", "src/c.py": "", "src/d.py": ""})
+	c := &corpus{Name: "x", Files: map[string]string{}}
+	for _, f := range []string{"a.py", "b.py", "c.py", "d.py"} {
+		c.Files[f] = filepath.Join(root, "src", f)
+	}
+	scan := func(lists string) (*scanResult, error) {
+		write(t, root, map[string]string{"reports/x.sarif": `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Opengrep OSS","semanticVersion":"1.30.2","rules":[]}},
+		 "properties":{"warden":` + lists + `},"invocations":[],"results":[{"ruleId":"data.rules.r","message":{"text":"m"},
+		 "locations":[{"physicalLocation":{"artifactLocation":{"uri":"/src/a.py"},"region":{"startLine":1}}}]}]}]}`})
+		s := &scanner{work: t.TempDir(), reports: filepath.Join(root, "reports"), rescore: true}
+		return s.scan(t.Context(), c)
+	}
+	r, err := scan(`{"reduced":["b.py"],"timeout":["c.py"],"tool_error":["d.py"],"runs":["run 1"]}`)
+	if err != nil || len(r.Findings) != 1 || len(r.Notices) != 3 || len(lossyNotices(r.Notices)) != 3 || r.Notes.Unanalyzed != 2 {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	if r.notFully("a.py", "r") || !r.notFully("b.py", "r") || !r.notFully("c.py", "r") {
+		t.Error("the wrong files count as not analyzed")
+	}
+	if f := unanalyzed([]*scanResult{r}); len(f) != 1 || !strings.Contains(f[0], "2 files") {
+		t.Errorf("a partial run passes: %v", f)
+	}
+	if r, err = scan(`{"reduced":["b.py"],"timeout":[],"tool_error":[]}`); err != nil || len(unanalyzed([]*scanResult{r})) != 0 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	for _, bad := range []string{`{"timeout":["../x"]}`, `{"timeout":["/etc/passwd"]}`, `{"timeout":["other.py"]}`, `{"timeout":7}`} {
+		if _, err := scan(bad); err == nil {
+			t.Errorf("%s is accepted", bad)
+		}
+	}
+	if got := shownCommand([]string{"python3", "-c", "a\nb", "scan"}); !slices.Equal(got, []string{"python3", "-c", "<opengrep_driver.py>", "scan"}) {
+		t.Error(got)
+	}
+}
+
 // Both mirror layouts: one file per rule and one per language.
 func TestCountRuleFiles(t *testing.T) {
 	split, merged := t.TempDir(), t.TempDir()
@@ -242,12 +281,16 @@ func TestCountRuleFiles(t *testing.T) {
 }
 
 func TestUpdateReadme(t *testing.T) {
+	const (
+		resultsBegin = "<!-- results:begin (written by warden-bench -update) -->"
+		resultsEnd   = "<!-- results:end -->"
+	)
 	p := filepath.Join(t.TempDir(), "README.md")
 	write(t, filepath.Dir(p), map[string]string{"README.md": "a\n" + resultsBegin + "\nold\n" + resultsEnd + "\nb\n"})
 	r := report{Date: "2026-01-02", Opengrep: "1", Command: []string{"opengrep"}}
 	r.addGroups(score(sampleCases(), nil))
 	for range 2 {
-		if err := updateReadme(p, r.markdown()); err != nil {
+		if err := updateReadme(p, "results", r.markdown()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -258,7 +301,7 @@ func TestUpdateReadme(t *testing.T) {
 		t.Errorf("%s", s)
 	}
 	write(t, filepath.Dir(p), map[string]string{"README.md": "no section"})
-	if updateReadme(p, "x") == nil {
+	if updateReadme(p, "results", "x") == nil {
 		t.Error("a README without the section must be an error")
 	}
 }

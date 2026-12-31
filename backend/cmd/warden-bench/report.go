@@ -65,6 +65,8 @@ type report struct {
 	Notices   []notice           `json:"scanner_notices"`
 	Groups    []groupReport      `json:"groups"`
 	Failures  []string           `json:"regressions"`
+	// Detail is the per-CVE or per-project part of the other modes.
+	Detail json.RawMessage `json:"detail,omitempty"`
 }
 
 func (r *report) addGroups(b *scoreboard) {
@@ -93,7 +95,7 @@ func show(p *float64) string {
 // benchmarks/README.md.
 func (r *report) markdown() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s, Opengrep %s, rules %s in %d files, `%s`\n\n", r.Date, r.Opengrep, r.Rules, r.RuleFiles, strings.Join(r.Command, " "))
+	b.WriteString(r.headline() + "\n\n")
 	b.WriteString(r.noticeSummary() + "\n\n")
 	b.WriteString("| Corpus | TP | FN | FP | TN | Recall | FPR | Precision | Youden | Youden, mean of classes |\n")
 	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
@@ -115,6 +117,33 @@ func (r *report) markdown() string {
 		}
 	}
 	return b.String()
+}
+
+// shownCommand is the command for the report: a program among its arguments
+// (the Opengrep driver) by its name only.
+func shownCommand(cmd []string) []string {
+	out := slices.Clone(cmd)
+	for i := range out {
+		if strings.Contains(out[i], "\n") {
+			out[i] = "<opengrep_driver.py>"
+		}
+	}
+	return out
+}
+
+// unanalyzed fails a run on the benchmark cases that left some of them out. They
+// are small files: nothing in them is a reason to run out of time.
+func unanalyzed(scans []*scanResult) (failures []string) {
+	for _, r := range scans {
+		if n := r.Notes.Unanalyzed; n > 0 {
+			failures = append(failures, fmt.Sprintf("%s: Opengrep didn't analyze %d files", r.Corpus, n))
+		}
+	}
+	return failures
+}
+
+func (r *report) headline() string {
+	return fmt.Sprintf("%s, Opengrep %s, rules %s in %d files, `%s`", r.Date, r.Opengrep, r.Rules, r.RuleFiles, strings.Join(r.Command, " "))
 }
 
 // noticeSummary says what Opengrep gave up on, next to the scores it affects.
@@ -281,23 +310,20 @@ func writeJSON(p string, v any) error {
 	return os.WriteFile(p, append(b, '\n'), 0o644)
 }
 
-const (
-	resultsBegin = "<!-- results:begin (written by warden-bench -update) -->"
-	resultsEnd   = "<!-- results:end -->"
-)
-
-// updateReadme replaces the generated section of benchmarks/README.md.
-func updateReadme(p, table string) error {
+// updateReadme replaces a generated section of benchmarks/README.md: "results"
+// for the cases, "cve-results" and "realworld-results" for the other modes.
+func updateReadme(p, section, table string) error {
+	begin, end := "<!-- "+section+":begin (written by warden-bench -update) -->", "<!-- "+section+":end -->"
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return err
 	}
-	before, rest, ok := strings.Cut(string(raw), resultsBegin)
-	_, after, ok2 := strings.Cut(rest, resultsEnd)
+	before, rest, ok := strings.Cut(string(raw), begin)
+	_, after, ok2 := strings.Cut(rest, end)
 	if !ok || !ok2 {
-		return fmt.Errorf("%s has no results section", p)
+		return fmt.Errorf("%s has no %s section", p, section)
 	}
-	return os.WriteFile(p, []byte(before+resultsBegin+"\n"+table+resultsEnd+after), 0o644)
+	return os.WriteFile(p, []byte(before+begin+"\n"+table+end+after), 0o644)
 }
 
 func today() string { return time.Now().UTC().Format(time.DateOnly) }
