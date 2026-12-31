@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/service"
 )
 
@@ -78,9 +79,11 @@ func (f *Fake) matchIntel(q service.IssueQuery, i IssueRow) bool {
 		q.KEV && in.KEVAdded == nil,
 		q.EPSSMin != nil && (in.EPSS == nil || *in.EPSS < *q.EPSSMin),
 		q.Source == "code" && i.Target != "",
-		q.Source == "image" && (i.Target == "" || i.Target == service.HistoryTarget || i.Tool == service.ToolExternal),
+		q.Source == "image" && (i.Target == "" || i.Target == service.HistoryTarget || i.Tool == service.ToolExternal || dast.IsTool(i.Tool)),
 		q.Source == "history" && i.Target != service.HistoryTarget,
 		q.Source == "import" && i.Tool != service.ToolExternal,
+		q.Source == service.KindDast && !dast.IsTool(i.Tool),
+		q.DastTarget != "" && i.Target != dast.TargetName(q.DastTarget),
 		q.Target != "" && i.Target != q.Target:
 		return false
 	}

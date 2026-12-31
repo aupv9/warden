@@ -49,6 +49,9 @@ type IssueExportRow struct {
 	DueAt        *Time
 	CreatedAt    Time
 	UpdatedAt    Time
+	// HTTPMethod and HTTPPath: a dynamic scan's issue.
+	HTTPMethod *string
+	HTTPPath   *string
 }
 
 // IssueExport describes an export that was checked and recorded and is about
@@ -133,7 +136,8 @@ func exportSummary(q IssueQuery, ex IssueExport) map[string]any {
 	case q.AssigneeID != nil:
 		d["assignee"] = q.AssigneeID.String()
 	}
-	for k, v := range map[string]string{"tool": q.Tool, "kind": q.Kind, "source": q.Source, "target": q.Target, "external_tool": q.ExternalTool} {
+	for k, v := range map[string]string{"tool": q.Tool, "kind": q.Kind, "source": q.Source, "target": q.Target, "external_tool": q.ExternalTool,
+		"dast_target": q.DastTarget} {
 		if v != "" {
 			d[k] = v
 		}

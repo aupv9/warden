@@ -160,20 +160,27 @@ func (f *Fake) seen(scan uuid.UUID) []uuid.UUID {
 	return out
 }
 
-func (f *Fake) ScanIssueCounts(_ context.Context, scan uuid.UUID) (service.SeverityCounts, int, error) {
+func (f *Fake) ScanIssueCounts(_ context.Context, scan uuid.UUID) (service.GateCounts, error) {
+	var c service.GateCounts
 	if err := f.fail("ScanIssueCounts"); err != nil {
-		return service.SeverityCounts{}, 0, err
+		return c, err
 	}
-	var c service.SeverityCounts
-	kev := 0
 	for _, id := range f.seen(scan) {
-		c.Add(f.st.Issues[id].Severity, 1)
-		if f.intel(f.st.Issues[id].CVE).KEVAdded != nil {
-			kev++
+		i, kev := f.st.Issues[id], 0
+		if f.intel(i.CVE).KEVAdded != nil {
+			kev = 1
+		}
+		c.All.Add(i.Severity, 1)
+		c.KEV += kev
+		if i.canBlock() {
+			c.Blockable.Add(i.Severity, 1)
+			c.BlockableKEV += kev
 		}
 	}
-	return c, kev, nil
+	return c, nil
 }
+
+func (i IssueRow) canBlock() bool { return i.HTTP == nil || i.HTTP.Confidence != "low" }
 
 // AddScanReopen records that scan reopened issue, as results.Process does: a
 // system status_changed event with results.ReopenNote.
@@ -214,7 +221,7 @@ func (f *Fake) ScanIssues(_ context.Context, scan uuid.UUID, severities []string
 	var out []service.IssueSummary
 	for _, id := range f.seen(scan) {
 		i := f.st.Issues[id]
-		if slices.Contains(severities, i.Severity) || kev && f.intel(i.CVE).KEVAdded != nil {
+		if i.canBlock() && (slices.Contains(severities, i.Severity) || kev && f.intel(i.CVE).KEVAdded != nil) {
 			out = append(out, f.summary(id, now))
 		}
 	}

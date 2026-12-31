@@ -50,6 +50,10 @@ type Config struct {
 	DAST DASTConfig
 	// ParseRule parses org scan rules; nil is rules.Parse (tests replace it).
 	ParseRule RuleParser
+	// ParseScenario and DraftScenarios are package dast/scenario's Parse and
+	// Drafts when nil (tests replace them).
+	ParseScenario  ScenarioParser
+	DraftScenarios ScenarioDrafter
 }
 
 type Service struct {
@@ -59,6 +63,8 @@ type Service struct {
 	log     *slog.Logger
 	now     func() time.Time
 	metrics *ttlCache
+	// scenarios: what lists show of scenarios' bodies (dast_scenarios.go).
+	scenarios scenarioCache
 }
 
 func New(db DB, objects ObjectStore, cfg Config, log *slog.Logger) *Service {

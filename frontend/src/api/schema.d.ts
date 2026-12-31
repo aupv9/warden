@@ -1227,7 +1227,7 @@ export interface paths {
         };
         /**
          * The issue list as CSV (same filters and visibility)
-         * @description Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at. An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.
+         * @description Columns: key, project, title, severity, status, tool, rule_id, file_path, line, target, cve, kev, epss, assignee, due_at, created_at, updated_at, http_method, http_path (the last two for issues of dynamic scans). An imported issue's tool cell reads external:<tool> (e.g. external:codeql). No descriptions, snippets or comments. At most 50,000 rows; X-Warden-Truncated: true when there were more. Cells that a spreadsheet would read as a formula (starting with =, +, -, @, tab or carriage return) are prefixed with an apostrophe. Not available to API tokens. At most 30 exports per user per hour (429). The export is recorded as issues.exported with its filters and row count. The last line of a complete export is exactly `#warden:end rows=<N>`, N being the number of data rows above it (header excluded): a file without that line, or whose row count differs, is incomplete (the server failed mid-stream; over HTTP/2 the response may just end). The line is one cell starting with #, so spreadsheets show it as a last row.
          */
         get: operations["exportIssuesCSV"];
         put?: never;
@@ -5913,7 +5913,7 @@ export interface operations {
                 target?: string;
                 /** @description Imported issues of this tool (implies tool=external). */
                 external_tool?: components["schemas"]["ImportTool"];
-                /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
+                /** @description Title, rule_id, file_path or http_path substring, or an issue key such as WEB-41. */
                 q?: string;
                 /** @description Issues of the dynamic scan target with this key (implies source=dast). */
                 dast_target?: string;
@@ -8668,14 +8668,16 @@ export interface operations {
                 /** @description Only issues with a CVE in KEV. */
                 kev?: boolean;
                 epss_min?: number;
-                /** @description Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external). */
-                source?: "code" | "image" | "history" | "import";
+                /** @description Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external), or dynamic scans. */
+                source?: "code" | "image" | "history" | "import" | "dast";
                 /** @description Issues from image scans of this repository. History issues are filtered with source=history. */
                 target?: string;
                 /** @description Imported issues of this tool (implies tool=external). */
                 external_tool?: components["schemas"]["ImportTool"];
-                /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
+                /** @description Title, rule_id, file_path or http_path substring, or an issue key such as WEB-41. */
                 q?: string;
+                /** @description Issues of the dynamic scan target with this key (implies source=dast). */
+                dast_target?: string;
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
             };
             header?: never;
