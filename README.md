@@ -67,6 +67,16 @@ that threat model instead of bolting it on:
 Findings keep their identity when code moves: fingerprints hash the tool, rule, file and
 the whitespace-normalized flagged lines, plus the finding's order within the file.
 
+**One flaw is one issue.** When several Opengrep rules match the same place in a file and name the
+same kind of weakness (for example three rules for a shell command built from user input), Warden
+keeps one issue. It has the highest severity of all, keeps a data flow if one of them has one, and
+lists the other rules in `also_rules`. Warden's own rule names it when there is one. It is fixed only
+when every rule in it ran and none finds the flaw any more. Two different weaknesses on one line stay
+two issues. Rules of your org, imports, other scanners, and rules without a CWE are never merged. Nor
+are weaknesses that one place can have twice, such as missing cookie flags. A false positive or an
+accepted risk covers the rules that the issue named when it was decided: if another rule later finds
+something at the same place, it opens its own issue, since nobody has reviewed that yet.
+
 Severities come from each scanner, except Checkov's: open-source Checkov reports none, so Warden
 ships a table for the checks of the pinned Checkov release
 (`backend/internal/domain/severity/checkov_severity.json`); a check missing from it is Medium.
@@ -103,14 +113,22 @@ directory with one of these names is scanned, and so are tests. Archives inside 
 but not opened (`nested_archive`). Opengrep reads files up to 5 MB; a rule gets 10 seconds per file,
 and after 20 rules timed out on a file the file's remaining rules don't run.
 
+Code that is minified or bundled (most of a file over 20 KB is in lines longer than 1,000 characters,
+whatever its name) or larger than 400 KB gets a lighter analysis after everything else: every rule
+runs, for up to 5 seconds, but data isn't followed from one function into another. So does a file
+that keeps Opengrep from finishing. These files are counted as `limited`. They don't fail the scan,
+and issues in them are never auto-fixed by it.
+
 **Sizing.** A source scan's scanners may use up to 3.75 CPUs and 8.5 GiB together (Opengrep 2 CPUs and
 4 GiB). On a Docker host these are limits, not reservations: size `WARDEN_SCAN__SLOTS_PER_NODE` to the
 host's memory. The Helm chart's default sandbox quota fits 7 concurrent source scans; a values file
 with its own `sandbox.resourceQuota` needs about 4.25 CPUs and 8.75 GiB for each.
-Opengrep's 25-minute limit is fixed, and `WARDEN_SCAN__TIMEOUT` (30m) bounds the whole scan. Most
-projects take a few minutes (Gitea, 6,918 files: about 2). A very large JavaScript/TypeScript monorepo
-may not finish, least of all under gVisor (Ghost, 10,190 files, took 34 minutes on a busy machine): the scan is then
-partial, without Opengrep's results, and doesn't pass the gate.
+Opengrep runs in batches of files, two at a time. A batch that takes too long is stopped and its files
+are tried again in smaller groups, so a slow file costs only itself. Opengrep's 25-minute limit is
+fixed, and `WARDEN_SCAN__TIMEOUT` (30m) bounds the whole scan. Files it doesn't get to in that time
+are counted as `timeout`: the scan is then partial, keeps the results of all other files, and doesn't
+pass the gate. Most projects take a few minutes; Ghost (10,190 files) took 18 on a busy machine with
+Docker's default runtime. gVisor is slower.
 
 **Limits of the analysis.** Opengrep follows data through the functions of one file, not from file to
 file. Trivy runs offline and never runs your build: see "Maven and Gradle" below.
@@ -504,10 +522,14 @@ How it behaves:
   `blocking_new` lists the blocking issues this scan created or reopened (the rest were
   already open). A scan that lost a scanner (failed, timed out or left no result) doesn't pass
   either: `complete` is false and `incomplete_tools` names them. `fail_on_incomplete=false`
-  ignores that.
+  ignores that. `ignore_context=test|vendored|generated` (repeatable) leaves the issues in that code
+  out of the gate, secrets and known exploited vulnerabilities included; `ignored` says how many of
+  each severity were left out. By default every issue counts, because whoever can change the code
+  can also move it into a test folder.
 - **Coverage.** A finished source scan has `coverage`: `files` kept for the scanners; `skipped` per
   tool and reason, with a count and a few examples (left out by the upload check; too large for
-  Opengrep; only partly parsed; a rule gave up on the file; a dependency manifest Trivy can't
+  Opengrep; only partly parsed; a rule gave up on the file; `limited`, a shorter analysis of minified,
+  bundled, very large or very slow code; a dependency manifest Trivy can't
   resolve offline); `languages` with their source files and the number of Opengrep rules that ran, where 0
   means nothing analyzed that code (also when Opengrep wasn't selected or failed) and a name ending
   in `(not scanned)` is code Opengrep doesn't pick up; and `rule_errors`. Image, history and import
@@ -517,6 +539,12 @@ How it behaves:
   taint findings a `data_flow` from source to sink: files and lines only, never code, at most 50
   steps. An issue's `owasp` lists its OWASP Top 10 2021 categories. The issue list, its counts and the
   CSV export filter by `confidence` (repeatable), `owasp`, `dependency` and `reachability`.
+- **Code context.** An issue's `code_context` says whose code it is in: `app`, `test`, `vendored` or
+  `generated` (minified files too). Warden judges by the path and the first 64 KiB of the file, and
+  says `app` when it isn't sure. It is a label: it never changes severity, status or SLA, and never
+  hides or closes an issue. The list, its counts and the CSV export filter by `code_context`
+  (repeatable) and include everything by default. Within one due date, or one severity with
+  `sort=-severity`, `app` comes first. An issue that no scan has seen since the upgrade counts as `app`.
 - **Compliance.** `GET …/compliance?standard=owasp-2021|cwe-top25|pci-dss-4&project_id=` counts
   the active issues per category, with the issue list's visibility; a project you can't see is a
   `404`. Issues are mapped by CWE when read. The OWASP Top 10 2021 and CWE Top 25 (2026) lists are the
@@ -537,7 +565,7 @@ How it behaves:
   rejected; internal errors are logged and returned as a generic `500`.
 - **CSV export.** `GET …/issues/export.csv` takes the issue list's filters and visibility and
   returns fixed columns (key, project, title, severity, status, tool, rule, path, line, target,
-  CVE, KEV, EPSS, assignee, dates, confidence, OWASP categories): never descriptions, snippets or comments. At most 50,000
+  CVE, KEV, EPSS, assignee, dates, confidence, OWASP categories, code context): never descriptions, snippets or comments. At most 50,000
   rows (`X-Warden-Truncated: true` when cut), 30 exports per user per hour, audited as
   `issues.exported` with the filters and row count; not for API tokens. Text from scanned code
   is defused for spreadsheets: a cell whose first visible character is `=`, `+`, `-` or `@`
@@ -824,7 +852,7 @@ starts the scan, waits for it and applies the scan gate:
 export WARDEN_TOKEN=wdn_...   # a project API token with scope scan:write
 warden scan --url https://warden.example.com --org <org id> --project <project id> \
   [--dir .] [--tools gitleaks,opengrep] [--fail-on high] [--fail-on-kev] [--allow-incomplete] \
-  [--timeout 30m] [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
+  [--ignore-context test,vendored,generated] [--timeout 30m] [--sbom-out bom.cdx.json [--sbom-format cyclonedx|spdx]]
 
 # a container image instead of the checkout (Trivy only):
 warden scan --url … --org … --project … --image ghcr.io/acme/api:1.4.2
@@ -878,7 +906,10 @@ tools that didn't finish, and the blocking issues (key, severity, title, file:li
 `0` when the gate passes, `1` when it fails and `2` on any error (authentication, network, a failed
 or timed-out scan). A scan that a scanner didn't finish fails the gate even with no blocking issue;
 `--allow-incomplete` accepts it. With a server older than the CLI, which can't report this, the CLI
-applies the same rule to scans that ended `partial`. The token is read only from `$WARDEN_TOKEN` and never printed; only `https://`
+applies the same rule to scans that ended `partial`.
+`--ignore-context` takes test, vendored or generated code out of the gate; the output and the pull
+request comment say what was left out, with counts. A server that doesn't know it counts everything,
+and the CLI warns. The token is read only from `$WARDEN_TOKEN` and never printed; only `https://`
 servers are accepted (plain `http://` only for `localhost`). Create the token under the
 project's settings in the web UI (or `POST /orgs/{org_id}/projects/{id}/tokens`) and store it
 as a secret CI variable. The `warden` binary ships in the release archives
@@ -1130,6 +1161,11 @@ Pull the image by the digest from the release notes, not by tag.
 
 Changes that weaken one of these need an explicit discussion in the pull request:
 
+- Merging never hides a finding: one joins only an open issue, or a decided one that already named
+  its rule. `code_context` never changes severity, status or SLA, and the gate ignores a context only
+  when its caller asks, and says so.
+- A scan that couldn't look at a file says so: files without any analysis make it partial, and the
+  gate doesn't pass.
 - Archives are only ever extracted by `zipcheck.Extract`; the one other tar reader is
   `sandboxio`, which moves a scan's input into and reports out of a scanner Pod (Kubernetes
   backend) with the same refusals. Image tarballs are checked by

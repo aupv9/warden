@@ -36,11 +36,31 @@ Compose and Helm mirror images must be rebuilt from this release.
 - Detection benchmark: `make bench` scores the Opengrep rules per language and bug class on the
   OWASP Benchmark for Java and Python (fetched at a pinned commit, not redistributed) and on Warden's
   own corpus in eight languages. The CI job `bench` fails when recall drops or false positives rise.
+- `code_context` on issues (`app`, `test`, `vendored`, `generated`), with a filter in the list, the
+  counts, the CSV export (new last column) and the web UI. It only labels and ranks.
+- Gate: `ignore_context` and `ignored`; `--ignore-context` for `warden scan` and `warden import`.
+  Off by default.
+- Issues have `also_rules` and `duplicate_of`, scans have `stats.merged`, and the history has the event
+  `merged`.
 - CI and `selfscan` fail when an Opengrep rule doesn't load. `scripts/sync-mirror.sh rules` syncs only
   the Opengrep rules and the Gitleaks config.
 
 ### Changed
 
+- **One flaw is one issue.** Findings of several Opengrep rules at the same place with the same kind
+  of weakness are one issue. The first scan after the upgrade closes the open duplicates of earlier
+  releases: they become Fixed, with `duplicate_of` and a history line that names the issue that goes
+  on (the one in progress, assigned or commented on, if there is one; it takes the earliest due
+  date). Issues marked false positive or risk accepted stay as they are. An issue's severity can rise
+  when a stricter rule joins it; it then counts in `blocking_new`. `stats.total` and an Opengrep run's
+  `findings_count` count flaws, no longer every rule's match.
+- Upstream rules that were mostly wrong on mature projects run with low confidence, so at most Medium,
+  and don't fail the default gate. The evidence for each is in `backend/internal/rulepack/precision_*.go`.
+- Opengrep scans in batches. A file it gets stuck on (a minified library, say) no longer costs the
+  scan all its Opengrep results. Minified, bundled and very large code gets a lighter analysis, last,
+  and is counted in the scan's coverage as `limited`.
+- After 3 to 19 rules timed out on a file, only the issues of those rules are kept open. Before, all of
+  the file's were, although its other rules had run.
 - **The gate fails a scan in which a scanner didn't finish**, even with no blocking issue, and
   `warden scan` and `warden import` then exit 1 (also against older servers). Pass
   `--allow-incomplete`, or `fail_on_incomplete=false` in the API, for the earlier behaviour.
@@ -66,6 +86,8 @@ Compose and Helm mirror images must be rebuilt from this release.
 
 ### Fixed
 
+- When Opengrep's engine was killed (out of memory, say), the scan counted as complete with no findings,
+  and could pass the gate. Its files are now tried again, and the scan is partial if that fails too.
 - Issues were auto-fixed when their rule was removed from the rule mirror, or when Opengrep timed out
   on or skipped their file.
 - Warden's internal guardrails ran on every customer's code: any Go project calling `gzip.NewReader`
