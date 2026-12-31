@@ -13,6 +13,11 @@ public class BannerController {
         return "<div>" + banner.shout(text) + "</div>"; // flow: reflected-xss
     }
 
+    @GetMapping("/banner/plain")
+    public String plain(@RequestParam String text) {
+        return banner.shout(text); // flow: reflected-xss
+    }
+
     @GetMapping("/banner/default")
     public String fallback(@RequestParam String text) {
         return "<div>" + banner.known(text) + "</div>";

@@ -392,9 +392,7 @@
           "note": "A fixed program that isn't a shell, with separate arguments. Options (\"--upload-pack=...\") can still be passed; that isn't this rule",
           "kind": "call",
           "name": "asList|of|listOf|arrayOf|mutableListOf",
-          "where": {
-            "1": "\"(?!(\\S*/)?(sh|bash|dash|ash|zsh|ksh|csh|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh|python[0-9.]*|perl|ruby|node|php|env|sudo|su|ssh|xargs|eval)[\"\\s])[^\"\\s]+\""
-          }
+          "code": "(?s)(.*\\.\\s*)?(asList|of|listOf|arrayOf|mutableListOf)\\(\\s*\"(?!(\\S*/)?(sh|bash|dash|ash|zsh|ksh|csh|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh|python[0-9.]*|perl|ruby|node|php|env|sudo|su|ssh|xargs|eval)[\"\\s])[^\"\\s]+\"\\s*,.*"
         },
         {
           "kind": "call",
@@ -422,7 +420,8 @@
         {
           "kind": "call",
           "name": "<init>|command",
-          "type": "(.*[.$])?(ProcessBuilder)"
+          "type": "(.*[.$])?(ProcessBuilder)",
+          "not_code": "(?s)(.*\\.\\s*command|new\\s+ProcessBuilder|ProcessBuilder)\\(\\s*\"(?!(\\S*/)?(sh|bash|dash|ash|zsh|ksh|csh|cmd|cmd\\.exe|powershell|powershell\\.exe|pwsh|python[0-9.]*|perl|ruby|node|php|env|sudo|su|ssh|xargs|eval)[\"\\s])[^\"\\s]+\"\\s*,.*"
         },
         {
           "kind": "call",
@@ -586,7 +585,7 @@
         },
         {
           "kind": "call",
-          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private|valid)\\w*|(?i)\\w*(traversal|pathcheck)\\w*",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(traversal|pathcheck)\\w*|(?i)(check|validate|verify|ensure|assert|is_?valid)\\w*(path|file_?name|entry)\\w*",
           "args": [
             0,
             1,
@@ -748,7 +747,7 @@
         },
         {
           "kind": "call",
-          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private|valid)\\w*|(?i)\\w*(traversal|pathcheck)\\w*",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(traversal|pathcheck)\\w*|(?i)(check|validate|verify|ensure|assert|is_?valid)\\w*(path|file_?name|entry)\\w*",
           "args": [
             0,
             1,
@@ -863,14 +862,18 @@
       ],
       "guards": [
         {
-          "note": "A comparison of the host, or of the start of the URL. Whether that comparison is right is for Opengrep's url-check-without-boundary",
+          "note": "A comparison of the host, or of the start of the URL. Whether that comparison is right is for Opengrep's url-check-without-boundary. The scheme alone, or refusing one address, leaves every other host",
           "kind": "call",
           "name": "startsWith|equals|equalsIgnoreCase|endsWith|matches",
           "args": [
             0,
             1
           ],
-          "after": "(?s).*(\\bget(Host|Authority|Scheme|Protocol)\\(|\\.(host|authority|scheme|protocol)\\b).*"
+          "not_where": {
+            "0": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*",
+            "1": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*"
+          },
+          "after": "(?s).*(\\bget(Host|Authority)\\(|\\.(host|authority)\\b).*"
         },
         {
           "kind": "call",
@@ -878,7 +881,7 @@
           "args": [
             1
           ],
-          "after": "(?s).*(\\bget(Host|Authority|Scheme|Protocol)\\(|\\.(host|authority|scheme|protocol)\\b).*"
+          "after": "(?s).*(\\bget(Host|Authority)\\(|\\.(host|authority)\\b).*"
         },
         {
           "kind": "call",
@@ -886,7 +889,10 @@
           "args": [
             0,
             1
-          ]
+          ],
+          "not_where": {
+            "1": "\"(https?(:(//)?)?|file:?|ftp:?|)\""
+          }
         },
         {
           "kind": "call",
@@ -897,7 +903,7 @@
         },
         {
           "kind": "call",
-          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private|valid)\\w*|(?i)\\w*(ssrf|url|host|uri)\\w*(check|valid|allow|filter)\\w*",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(ssrf|url|host|uri)\\w*(check|allow|filter)\\w*",
           "args": [
             0,
             1,
@@ -979,6 +985,11 @@
       ],
       "sanitizers": [
         {
+          "note": "By its name the target it returns was checked",
+          "kind": "call",
+          "name": "(?i)\\w*safe_?(redirect|target|return)\\w*|\\w*sanitiz\\w*(ur[il]|redirect|target)\\w*"
+        },
+        {
           "note": "The path of this very request",
           "kind": "call",
           "name": "<operator>\\.fieldAccess",
@@ -992,7 +1003,7 @@
       "guards": [
         {
           "kind": "call",
-          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private|valid)\\w*|(?i)\\w*(is|check|valid|same)\\w*(local|relative|redirect|url|host|origin)\\w*",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*((is|same)\\w*(local|relative|same_?(host|origin)|safe)|(check|validate)\\w*(redirect|host|origin))\\w*",
           "args": [
             0,
             1,
@@ -1000,14 +1011,18 @@
           ]
         },
         {
-          "note": "A comparison of the host, or of the start of the URL. Whether that comparison is right is for Opengrep's url-check-without-boundary",
+          "note": "A comparison of the host, or of the start of the URL. Whether that comparison is right is for Opengrep's url-check-without-boundary. The scheme alone, or refusing one address, leaves every other host",
           "kind": "call",
           "name": "startsWith|equals|equalsIgnoreCase|endsWith|matches",
           "args": [
             0,
             1
           ],
-          "after": "(?s).*(\\bget(Host|Authority|Scheme|Protocol)\\(|\\.(host|authority|scheme|protocol)\\b).*"
+          "not_where": {
+            "0": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*",
+            "1": "\"(?i:169\\.254|127\\.|10\\.|192\\.168|172\\.|0\\.0|localhost|\\[?::1|metadata).*"
+          },
+          "after": "(?s).*(\\bget(Host|Authority)\\(|\\.(host|authority)\\b).*"
         },
         {
           "kind": "call",
@@ -1015,7 +1030,7 @@
           "args": [
             1
           ],
-          "after": "(?s).*(\\bget(Host|Authority|Scheme|Protocol)\\(|\\.(host|authority|scheme|protocol)\\b).*"
+          "after": "(?s).*(\\bget(Host|Authority)\\(|\\.(host|authority)\\b).*"
         },
         {
           "kind": "call",
@@ -1023,7 +1038,10 @@
           "args": [
             0,
             1
-          ]
+          ],
+          "not_where": {
+            "1": "\"(https?(:(//)?)?|file:?|ftp:?|)\""
+          }
         },
         {
           "kind": "call",
@@ -1034,7 +1052,7 @@
         },
         {
           "kind": "call",
-          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private|valid)\\w*|(?i)\\w*(ssrf|url|host|uri)\\w*(check|valid|allow|filter)\\w*",
+          "name": "(?i)(is|has|can|check|validate|verify|ensure|assert|belongs|require)\\w*(allow|permitted|whitelist|trusted|safe|internal|private)\\w*|(?i)\\w*(ssrf|url|host|uri)\\w*(check|allow|filter)\\w*",
           "args": [
             0,
             1,
@@ -1303,7 +1321,7 @@
             0,
             1
           ],
-          "after": "(?s).*\\b(host|getHost\\(\\)|scheme|authority)\\b.*"
+          "after": "(?s).*\\b(host|getHost\\(\\)|authority)\\b.*"
         },
         {
           "kind": "call",

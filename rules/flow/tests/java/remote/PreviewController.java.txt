@@ -13,12 +13,16 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class PreviewController {
     private static final Set<String> HOSTS = Set.of("images.example.com");
     private final Fetcher fetcher = new Fetcher();
+    private final LooseChecks looseChecks = new LooseChecks();
     private final Navigation navigation = new Navigation();
 
     @GetMapping("/preview")
     public void preview(@RequestParam String url) throws IOException {
         fetcher.fetch(url);
         fetcher.template(url);
+        looseChecks.fetchWellFormed(url);
+        looseChecks.fetchHttps(url);
+        looseChecks.fetchExceptOne(url);
     }
 
     @GetMapping("/preview/checked")
