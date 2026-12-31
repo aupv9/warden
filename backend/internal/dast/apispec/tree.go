@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -84,14 +85,19 @@ func (p *problems) node(n *node, format string, args ...any) {
 
 // quote shows a piece of the document in a message.
 func quote(s string) string {
+	const shown = 80
+	long := len(s) > shown*utf8.UTFMax
+	if long { // it may be most of the document, and in many messages
+		s = s[:shown*utf8.UTFMax]
+	}
 	r := []rune(strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return '?'
 		}
 		return r
 	}, strings.ToValidUTF8(s, "?")))
-	if len(r) > 80 {
-		return `"` + string(r[:80]) + `…"`
+	if long || len(r) > shown {
+		return `"` + string(r[:min(len(r), shown)]) + `…"`
 	}
 	return `"` + string(r) + `"`
 }
