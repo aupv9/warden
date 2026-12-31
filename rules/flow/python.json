@@ -1,0 +1,61 @@
+{
+  "language": "python",
+  "sources": [
+    {
+      "kind": "call",
+      "code": "(flask\\.)?request\\.(args|form|values|json|GET|POST|cookies|headers|data)\\b.*"
+    }
+  ],
+  "rules": [
+    {
+      "id": "sql-injection",
+      "message": "Request data reaches a SQL query through several functions.",
+      "level": "error",
+      "security_severity": "8.8",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-89: SQL Injection"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/Top10/A03_2021-Injection/"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "execute|executemany|raw",
+          "args": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "command-injection",
+      "message": "Request data reaches a system command through several functions.",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-78: OS Command Injection"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/Top10/A03_2021-Injection/"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "code": "(?s)(subprocess\\..*|os\\.(system|popen).*)",
+          "args": [
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "language": "java",
+  "sources": [
+    {
+      "kind": "param",
+      "annotation": "RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|QueryParam|PathParam|FormParam|HeaderParam|ModelAttribute",
+      "not_type": "(int|long|short|boolean|double|float|java\\.lang\\.(Integer|Long|Short|Boolean|Double|Float)|java\\.util\\.UUID)"
+    },
+    {
+      "kind": "call",
+      "name": "getParameter|getHeader|getQueryString|getParameterValues|getParameterMap|getHeaders|getOriginalFilename"
+    }
+  ],
+  "rules": [
+    {
+      "id": "sql-injection",
+      "message": "Request data reaches a SQL query through several functions.",
+      "level": "error",
+      "security_severity": "8.8",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-89: SQL Injection"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/Top10/A03_2021-Injection/"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "query|queryForObject|queryForList|queryForMap|update|execute|executeQuery|executeUpdate|prepareStatement|createQuery|createNativeQuery",
+          "args": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "command-injection",
+      "message": "Request data reaches a system command through several functions.",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "MEDIUM",
+      "cwe": [
+        "CWE-78: OS Command Injection"
+      ],
+      "owasp": [
+        "A03:2021 - Injection"
+      ],
+      "references": [
+        "https://owasp.org/Top10/A03_2021-Injection/"
+      ],
+      "sinks": [
+        {
+          "kind": "call",
+          "name": "exec",
+          "args": [
+            1
+          ]
+        },
+        {
+          "kind": "call",
+          "name": "<init>",
+          "method": ".*ProcessBuilder.*"
+        }
+      ]
+    }
+  ]
+}
