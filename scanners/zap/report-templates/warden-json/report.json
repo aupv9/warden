@@ -1,0 +1,45 @@
+{
+    "@programName": [[${programName}]],
+    "@version": [[${zapVersion}]],
+    "created": [[${created}]],
+    "site":[ [#th:block th:each="site, siteState: ${reportData.sites}"][#th:block th:if="${! siteState.first}"],[/th:block]
+        {
+            "@name": "[(${helper.legacyEscapeText(site, true)})]",
+            "alerts": [ [#th:block th:each="alert, alertState: ${helper.getAlertsForSite(alertTree, site)}" th:with="instances=${helper.getAlertInstancesForSite(alertTree, site, alert.name, alert.risk)}"]
+                {
+                    "pluginid": "[(${alert.pluginId})]",
+                    "alertRef": "[(${alert.alertRef})]",
+                    "name": "[(${helper.legacyEscapeText(alert.name, true)})]",
+                    "riskcode": "[(${alert.risk})]",
+                    "confidence": "[(${alert.confidence})]",
+                    "desc": "[(${helper.legacyEscapeParagraph(alert.description, true)})]",
+                    "instances":[ [#th:block th:each="instance, instState: ${instances}"][#th:block th:if="${! instState.first}"],[/th:block]
+                        {
+                            "uri": "[(${helper.legacyEscapeText(instance.uri, true)})]",
+                            "method": "[(${helper.legacyEscapeText(instance.method, true)})]",
+                            "param": "[(${helper.legacyEscapeTextAlertParam(instance, true)})]",
+                            "attack": "[(${helper.legacyEscapeText(instance.attack, true)})]",
+                            "evidence": "[(${helper.legacyEscapeText(instance.evidence, true)})]"[#th:block th:if="${instance.message}"],
+                            "request-header": "[(${helper.legacyEscapeText(instance.message.requestHeader, true)})]",
+                            "response-header": "[(${helper.legacyEscapeText(instance.message.responseHeader, true)})]"[/th:block]
+                        }[/th:block]
+                    ],
+                    "count": "[(${instances.size})]",
+                    "systemic": [[${helper.isSystemic(alertTree, alert.name, alert.risk)}]],
+                    "solution": "[(${helper.legacyEscapeParagraph(alert.solution, true)})]",
+                    "cweid": "[(${alert.cweid})]"
+                }[#th:block th:if="${! alertState.last}"],[/th:block][/th:block]
+            ]
+        }[/th:block]
+    ],
+    "statistics":{ [#th:block th:each="stat, statState: ${helper.getGlobalStats('')}"][#th:block th:if="${! statState.first}"],[/th:block]
+        [[${stat.key}]]: [[${stat.value}]]
+        [/th:block]
+    }[#th:block th:with="progress=${reportData.reportObjects.get('automation.progress')}"],
+    "afPlanErrors": [[#th:block th:if="${progress && progress.errors}"][#th:block th:each="error, errorState: ${progress.errors}"][#th:block th:if="${! errorState.first}"],[/th:block]
+        [[${error}]][/th:block][/th:block]
+    ],
+    "afPlanWarns": [[#th:block th:if="${progress && progress.warnings}"][#th:block th:each="warn, warnState: ${progress.warnings}"][#th:block th:if="${! warnState.first}"],[/th:block]
+        [[${warn}]][/th:block][/th:block]
+    ][/th:block]
+}

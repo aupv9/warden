@@ -1,0 +1,682 @@
+{
+ "@programName": "ZAP",
+ "@version": "2.17.1",
+ "created": "2026-12-31T05:12:23.845795709Z",
+ "site": [
+  {
+   "@name": "http://shop.test",
+   "alerts": [
+    {
+     "pluginid": "40012",
+     "alertRef": "40012",
+     "name": "Cross Site Scripting (Reflected)",
+     "riskcode": "3",
+     "confidence": "2",
+     "desc": "<p>Cross-site Scripting (XSS) is an attack technique that involves echoing attacker-supplied code into a user's browser instance. A browser instance can be a</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/search?q=%3CscrIpt%3Ealert%281%29%3B%3C%2FscRipt%3E",
+       "method": "GET",
+       "param": "q",
+       "attack": "<scrIpt>alert(1);</scRipt>",
+       "evidence": "<scrIpt>alert(1);</scRipt>",
+       "request-header": "GET http://shop.test/search?q=%3CscrIpt%3Ealert%281%29%3B%3C%2FscRipt%3E HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 96\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:19 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/comment",
+       "method": "POST",
+       "param": "text",
+       "attack": "<scrIpt>alert(1);</scRipt>",
+       "evidence": "<scrIpt>alert(1);</scRipt>",
+       "request-header": "POST http://shop.test/comment HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\ncontent-type: application/x-www-form-urlencoded\r\nreferer: http://shop.test\r\ncontent-length: 54\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 91\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:19 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "2",
+     "systemic": false,
+     "solution": "<p>Phase: Architecture and Design</p><p>Use a vetted library or framework that does not allow this weakness to occur or provides constructs that make this</p>",
+     "cweid": "79"
+    },
+    {
+     "pluginid": "20019",
+     "alertRef": "20019-1",
+     "name": "External Redirect",
+     "riskcode": "3",
+     "confidence": "2",
+     "desc": "<p>URL redirectors represent common functionality employed by web sites to forward an incoming request to an alternate resource. This can be done for a variety</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/go?to=https%3A%2F%2F3005183299575263397.owasp.org",
+       "method": "GET",
+       "param": "to",
+       "attack": "https://3005183299575263397.owasp.org",
+       "evidence": "https://3005183299575263397.owasp.org",
+       "request-header": "GET http://shop.test/go?to=https%3A%2F%2F3005183299575263397.owasp.org HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 302 Found\r\nContent-Length: 60\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:18 GMT\r\nLocation: https://3005183299575263397.owasp.org\r\n\r\n"
+      }
+     ],
+     "count": "1",
+     "systemic": false,
+     "solution": "<p>Assume all input is malicious. Use an \"accept known good\" input validation strategy, i.e., use an allow list of acceptable inputs that strictly conform to</p>",
+     "cweid": "601"
+    },
+    {
+     "pluginid": "10062",
+     "alertRef": "10062",
+     "name": "PII Disclosure",
+     "riskcode": "3",
+     "confidence": "2",
+     "desc": "<p>The response contains Personally Identifiable Information, such as CC number, SSN and similar sensitive data.</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "4111 1111 1111 1111",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "1",
+     "systemic": false,
+     "solution": "<p>Check the response for the potential presence of personally identifiable information (PII), ensure nothing sensitive is leaked by the application.</p>",
+     "cweid": "359"
+    },
+    {
+     "pluginid": "6",
+     "alertRef": "6-5",
+     "name": "Path Traversal",
+     "riskcode": "3",
+     "confidence": "1",
+     "desc": "<p>The Path Traversal attack technique allows an attacker access to files, directories, and commands that potentially reside outside the web document root</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/go?to=go",
+       "method": "GET",
+       "param": "to",
+       "attack": "go",
+       "evidence": "",
+       "request-header": "GET http://shop.test/go?to=go HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:18 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/file?name=%2Fetc%2Fpasswd",
+       "method": "GET",
+       "param": "name",
+       "attack": "/etc/passwd",
+       "evidence": "root:x:0:0",
+       "request-header": "GET http://shop.test/file?name=%2Fetc%2Fpasswd HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test/\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 30\r\nContent-Type: text/plain; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:18 GMT\r\n\r\n"
+      }
+     ],
+     "count": "2",
+     "systemic": false,
+     "solution": "<p>Assume all input is malicious. Use an \"accept known good\" input validation strategy, i.e., use an allow list of acceptable inputs that strictly conform to</p>",
+     "cweid": "22"
+    },
+    {
+     "pluginid": "90020",
+     "alertRef": "90020",
+     "name": "Remote OS Command Injection",
+     "riskcode": "3",
+     "confidence": "2",
+     "desc": "<p>Attack technique used for unauthorized execution of operating system commands. This attack is possible when an application accepts untrusted input to build</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/file?name=cat+%2Fetc%2Fpasswd",
+       "method": "GET",
+       "param": "name",
+       "attack": "cat /etc/passwd",
+       "evidence": "root:x:0:0",
+       "request-header": "GET http://shop.test/file?name=cat+%2Fetc%2Fpasswd HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test/\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 30\r\nContent-Type: text/plain; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:21 GMT\r\n\r\n"
+      }
+     ],
+     "count": "1",
+     "systemic": false,
+     "solution": "<p>If at all possible, use library calls rather than external processes to recreate the desired functionality.</p><p></p><p>Run your code in a \"jail\" or</p>",
+     "cweid": "78"
+    },
+    {
+     "pluginid": "40018",
+     "alertRef": "40018",
+     "name": "SQL Injection",
+     "riskcode": "3",
+     "confidence": "1",
+     "desc": "<p>SQL injection may be possible.</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/products?id=%27",
+       "method": "GET",
+       "param": "id",
+       "attack": "'",
+       "evidence": "HTTP/1.1 500 Internal Server Error",
+       "request-header": "GET http://shop.test/products?id=%27 HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test/\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 205\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:20 GMT\r\n\r\n"
+      }
+     ],
+     "count": "1",
+     "systemic": false,
+     "solution": "<p>Do not trust client side input, even if there is client side validation in place.</p><p>In general, type check all data on the server side.</p><p>If the</p>",
+     "cweid": "89"
+    },
+    {
+     "pluginid": "10202",
+     "alertRef": "10202",
+     "name": "Absence of Anti-CSRF Tokens",
+     "riskcode": "2",
+     "confidence": "1",
+     "desc": "<p>No Anti-CSRF tokens were found in a HTML submission form.</p><p>A cross-site request forgery is an attack that involves forcing a victim to send an HTTP</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "<form method=\"post\" action=\"/comment\">",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "<form method=\"post\" action=\"/comment\">",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "2",
+     "systemic": false,
+     "solution": "<p>Phase: Architecture and Design</p><p>Use a vetted library or framework that does not allow this weakness to occur or provides constructs that make this</p>",
+     "cweid": "352"
+    },
+    {
+     "pluginid": "10038",
+     "alertRef": "10038-1",
+     "name": "Content Security Policy (CSP) Header Not Set",
+     "riskcode": "2",
+     "confidence": "3",
+     "desc": "<p>Content Security Policy (CSP) is an added layer of security that helps to detect and mitigate certain types of attacks, including Cross Site Scripting (XSS)</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/item/2",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/item/2 HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 62\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "5",
+     "systemic": true,
+     "solution": "<p>Ensure that your web server, application server, load balancer, etc. is configured to set the Content-Security-Policy header.</p>",
+     "cweid": "693"
+    },
+    {
+     "pluginid": "40035",
+     "alertRef": "40035",
+     "name": "Hidden File Found",
+     "riskcode": "2",
+     "confidence": "3",
+     "desc": "<p>A sensitive file was identified as accessible or available. This may leak administrative, configuration, or credential information which can be leveraged by</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/.git/config",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "HTTP/1.1 200 OK",
+       "request-header": "GET http://shop.test/.git/config HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 107\r\nContent-Type: text/plain; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:22 GMT\r\n\r\n"
+      }
+     ],
+     "count": "1",
+     "systemic": false,
+     "solution": "<p>Consider whether or not the component is actually required in production, if it isn't then disable it. If it is then ensure access to it requires</p>",
+     "cweid": "538"
+    },
+    {
+     "pluginid": "10020",
+     "alertRef": "10020-1",
+     "name": "Missing Anti-clickjacking Header",
+     "riskcode": "2",
+     "confidence": "2",
+     "desc": "<p>The response does not protect against 'ClickJacking' attacks. It should include either Content-Security-Policy with 'frame-ancestors' directive or</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "x-frame-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "x-frame-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "x-frame-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/search?q=a",
+       "method": "GET",
+       "param": "x-frame-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/search?q=a HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 71\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "4",
+     "systemic": true,
+     "solution": "<p>Modern Web browsers support the Content-Security-Policy and X-Frame-Options HTTP headers. Ensure one of them is set on all web pages returned by your</p>",
+     "cweid": "1021"
+    },
+    {
+     "pluginid": "90022",
+     "alertRef": "90022",
+     "name": "Application Error Disclosure",
+     "riskcode": "1",
+     "confidence": "2",
+     "desc": "<p>This page contains an error/warning message that may disclose sensitive information like the location of the file that produced the unhandled exception.</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test/broken",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "HTTP/1.1 500 Internal Server Error",
+       "request-header": "GET http://shop.test/broken HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 115\r\nContent-Type: text/plain; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\n\r\n"
+      }
+     ],
+     "count": "1",
+     "systemic": false,
+     "solution": "<p>Review the source code of this page. Implement custom error pages. Consider implementing a mechanism to provide a unique error reference/identifier to the</p>",
+     "cweid": "550"
+    },
+    {
+     "pluginid": "10010",
+     "alertRef": "10010",
+     "name": "Cookie No HttpOnly Flag",
+     "riskcode": "1",
+     "confidence": "2",
+     "desc": "<p>A cookie has been set without the HttpOnly flag, which means that the cookie can be accessed by JavaScript. If a malicious script can be run on this page</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/item/2",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test/item/2 HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 62\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "5",
+     "systemic": true,
+     "solution": "<p>Ensure that the HttpOnly flag is set for all cookies.</p>",
+     "cweid": "1004"
+    },
+    {
+     "pluginid": "10054",
+     "alertRef": "10054-1",
+     "name": "Cookie without SameSite Attribute",
+     "riskcode": "1",
+     "confidence": "2",
+     "desc": "<p>A cookie has been set without the SameSite attribute, which means that the cookie can be sent as a result of a 'cross-site' request. The SameSite attribute</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/item/2",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test/item/2 HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 62\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "theme",
+       "attack": "",
+       "evidence": "Set-Cookie: theme",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "5",
+     "systemic": true,
+     "solution": "<p>Ensure that the SameSite attribute is set to either 'lax' or ideally 'strict' for all cookies.</p>",
+     "cweid": "1275"
+    },
+    {
+     "pluginid": "10036",
+     "alertRef": "10036-2",
+     "name": "Server Leaks Version Information via \"Server\" HTTP Response Header Field",
+     "riskcode": "1",
+     "confidence": "3",
+     "desc": "<p>The web/application server is leaking version information via the \"Server\" HTTP response header. Access to such information may facilitate attackers</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "Shop/1.2.3",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "Shop/1.2.3",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/item/2",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "Shop/1.2.3",
+       "request-header": "GET http://shop.test/item/2 HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 62\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "",
+       "attack": "",
+       "evidence": "Shop/1.2.3",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "5",
+     "systemic": true,
+     "solution": "<p>Ensure that your web server, application server, load balancer, etc. is configured to suppress the \"Server\" header or provide generic details.</p>",
+     "cweid": "497"
+    },
+    {
+     "pluginid": "10021",
+     "alertRef": "10021",
+     "name": "X-Content-Type-Options Header Missing",
+     "riskcode": "1",
+     "confidence": "2",
+     "desc": "<p>The Anti-MIME-Sniffing header X-Content-Type-Options was not set to 'nosniff'. This allows older versions of Internet Explorer and Chrome to perform</p>",
+     "instances": [
+      {
+       "uri": "http://shop.test",
+       "method": "GET",
+       "param": "x-content-type-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/",
+       "method": "GET",
+       "param": "x-content-type-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/ HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/item/2",
+       "method": "GET",
+       "param": "x-content-type-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/item/2 HTTP/1.1\r\nhost: shop.test\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://shop.test\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\nCookie: theme=dark\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 62\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:13 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      },
+      {
+       "uri": "http://shop.test/profile",
+       "method": "GET",
+       "param": "x-content-type-options",
+       "attack": "",
+       "evidence": "",
+       "request-header": "GET http://shop.test/profile HTTP/1.1\r\nhost: shop.test\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\nProxy-Authorization: Basic emFwOjM1NTRiMGJjZmQ3ZTIzZGE2YzA3ODZlOTU2MDE4MGI4\r\n\r\n",
+       "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 148\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:12 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
+      }
+     ],
+     "count": "5",
+     "systemic": true,
+     "solution": "<p>Ensure that the application/web server sets the Content-Type header appropriately, and that it sets the X-Content-Type-Options header to 'nosniff' for all</p>",
+     "cweid": "693"
+    }
+   ]
+  }
+ ],
+ "statistics": {
+  "stats.ascan.0.started": 1,
+  "stats.ascan.0.time": 81,
+  "stats.ascan.10045.started": 1,
+  "stats.ascan.10045.time": 21,
+  "stats.ascan.10048.started": 1,
+  "stats.ascan.10048.time": 129,
+  "stats.ascan.20017.started": 1,
+  "stats.ascan.20017.time": 110,
+  "stats.ascan.20018.started": 1,
+  "stats.ascan.20018.time": 141,
+  "stats.ascan.20019.alerts": 1,
+  "stats.ascan.20019.started": 1,
+  "stats.ascan.20019.time": 341,
+  "stats.ascan.40003.started": 1,
+  "stats.ascan.40003.time": 308,
+  "stats.ascan.40008.started": 1,
+  "stats.ascan.40008.time": 318,
+  "stats.ascan.40009.started": 1,
+  "stats.ascan.40009.time": 126,
+  "stats.ascan.40012.alerts": 2,
+  "stats.ascan.40012.started": 1,
+  "stats.ascan.40012.time": 330,
+  "stats.ascan.40014.started": 1,
+  "stats.ascan.40014.time": 72,
+  "stats.ascan.40016.started": 1,
+  "stats.ascan.40016.time": 102,
+  "stats.ascan.40017.started": 1,
+  "stats.ascan.40017.time": 90,
+  "stats.ascan.40018.alerts": 1,
+  "stats.ascan.40018.started": 1,
+  "stats.ascan.40018.time": 511,
+  "stats.ascan.40028.started": 1,
+  "stats.ascan.40028.time": 9,
+  "stats.ascan.40029.started": 1,
+  "stats.ascan.40029.time": 60,
+  "stats.ascan.40032.started": 1,
+  "stats.ascan.40032.time": 54,
+  "stats.ascan.40034.started": 1,
+  "stats.ascan.40034.time": 69,
+  "stats.ascan.40035.alerts": 1,
+  "stats.ascan.40035.started": 1,
+  "stats.ascan.40035.time": 251,
+  "stats.ascan.40042.started": 1,
+  "stats.ascan.40042.time": 17,
+  "stats.ascan.40045.started": 1,
+  "stats.ascan.40045.time": 203,
+  "stats.ascan.40048.started": 1,
+  "stats.ascan.40048.time": 15,
+  "stats.ascan.6.alerts": 2,
+  "stats.ascan.6.started": 1,
+  "stats.ascan.6.time": 668,
+  "stats.ascan.90017.started": 1,
+  "stats.ascan.90017.time": 332,
+  "stats.ascan.90019.started": 1,
+  "stats.ascan.90019.time": 397,
+  "stats.ascan.90020.alerts": 1,
+  "stats.ascan.90020.started": 1,
+  "stats.ascan.90020.time": 372,
+  "stats.ascan.90021.started": 1,
+  "stats.ascan.90021.time": 94,
+  "stats.ascan.90023.started": 1,
+  "stats.ascan.90023.time": 50,
+  "stats.ascan.90024.started": 1,
+  "stats.ascan.90024.time": 73,
+  "stats.ascan.90035.started": 1,
+  "stats.ascan.90035.time": 340,
+  "stats.ascan.started": 1,
+  "stats.ascan.started.policy.user": 1,
+  "stats.ascan.time": 5580,
+  "stats.auto.job.activeScan-config.run": 1,
+  "stats.auto.job.activeScan.run": 1,
+  "stats.auto.job.passiveScan-config.run": 1,
+  "stats.auto.job.passiveScan-wait.run": 1,
+  "stats.auto.job.spider.run": 1,
+  "stats.pscan.10003.time": 196,
+  "stats.pscan.10009.time": 5,
+  "stats.pscan.10010.alerts": 12,
+  "stats.pscan.10010.time": 402,
+  "stats.pscan.10011.time": 0,
+  "stats.pscan.10017.time": 4,
+  "stats.pscan.10019.time": 0,
+  "stats.pscan.10020.alerts": 12,
+  "stats.pscan.10020.time": 1355,
+  "stats.pscan.10021.alerts": 12,
+  "stats.pscan.10021.time": 139,
+  "stats.pscan.10023.time": 133,
+  "stats.pscan.10024.time": 27,
+  "stats.pscan.10025.time": 28,
+  "stats.pscan.10028.time": 0,
+  "stats.pscan.10029.time": 14,
+  "stats.pscan.10032.time": 15,
+  "stats.pscan.10033.time": 2,
+  "stats.pscan.10034.time": 0,
+  "stats.pscan.10035.time": 1,
+  "stats.pscan.10036.alerts": 12,
+  "stats.pscan.10036.time": 385,
+  "stats.pscan.10037.time": 0,
+  "stats.pscan.10038.alerts": 12,
+  "stats.pscan.10038.time": 193,
+  "stats.pscan.10039.time": 0,
+  "stats.pscan.10040.time": 0,
+  "stats.pscan.10041.time": 10,
+  "stats.pscan.10042.time": 0,
+  "stats.pscan.10044.time": 10,
+  "stats.pscan.10052.time": 0,
+  "stats.pscan.10054.alerts": 12,
+  "stats.pscan.10054.time": 96,
+  "stats.pscan.10055.time": 23,
+  "stats.pscan.10056.time": 0,
+  "stats.pscan.10061.time": 0,
+  "stats.pscan.10062.alerts": 2,
+  "stats.pscan.10062.time": 3391,
+  "stats.pscan.10097.time": 3,
+  "stats.pscan.10098.time": 0,
+  "stats.pscan.10105.time": 2,
+  "stats.pscan.10108.time": 7,
+  "stats.pscan.10115.time": 3,
+  "stats.pscan.10202.alerts": 3,
+  "stats.pscan.10202.time": 98,
+  "stats.pscan.2.time": 23,
+  "stats.pscan.20020.time": 32,
+  "stats.pscan.3.time": 9,
+  "stats.pscan.90001.time": 2,
+  "stats.pscan.90002.time": 188,
+  "stats.pscan.90003.time": 32,
+  "stats.pscan.90011.time": 2,
+  "stats.pscan.90022.alerts": 1,
+  "stats.pscan.90022.time": 1017,
+  "stats.pscan.90033.time": 167,
+  "stats.pscan.Anti CSRF Token Detection": 274,
+  "stats.pscan.Parameter Scanner": 283,
+  "stats.pscan.recordsToScan": 30
+ },
+ "afPlanErrors": [],
+ "afPlanWarns": []
+}

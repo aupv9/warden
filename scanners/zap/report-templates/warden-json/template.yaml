@@ -1,0 +1,7 @@
+name: Warden
+format: JSON
+mode: TEXT
+extension: json
+sections:
+ - statistics
+ - afstate
