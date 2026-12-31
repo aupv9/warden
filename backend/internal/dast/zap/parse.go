@@ -39,13 +39,18 @@ func (s *scalar) UnmarshalJSON(b []byte) error {
 }
 
 type instance struct {
-	URI      scalar `json:"uri"`
-	Method   scalar `json:"method"`
-	Param    scalar `json:"param"`
-	Attack   scalar `json:"attack"`
-	Evidence scalar `json:"evidence"`
-	Request  scalar `json:"request-header"`
-	Response scalar `json:"response-header"`
+	// Ref and Confidence are the instance's own: ZAP groups alerts by name and
+	// risk only, and gives the group those of one of them. A file that was
+	// read must not pass for the guess it was listed with.
+	Ref        scalar `json:"alertRef"`
+	Confidence scalar `json:"confidence"`
+	URI        scalar `json:"uri"`
+	Method     scalar `json:"method"`
+	Param      scalar `json:"param"`
+	Attack     scalar `json:"attack"`
+	Evidence   scalar `json:"evidence"`
+	Request    scalar `json:"request-header"`
+	Response   scalar `json:"response-header"`
 }
 
 type alert struct {
@@ -258,7 +263,28 @@ func (p *parser) alert() error {
 	if err != nil {
 		return err
 	}
-	p.add(a, held, over)
+	// Each group of instances with the same alert and confidence is an alert of
+	// its own (see instance).
+	type kind struct{ ref, confidence scalar }
+	var kinds []kind
+	of := map[kind][]instance{}
+	for _, i := range held {
+		k := kind{i.Ref, i.Confidence}
+		if k.ref == "" {
+			k.ref = a.ref
+		}
+		if k.confidence == "" {
+			k.confidence = a.confidence
+		}
+		if of[k] == nil {
+			kinds = append(kinds, k)
+		}
+		of[k] = append(of[k], i)
+	}
+	for _, k := range kinds {
+		a.ref, a.confidence = k.ref, k.confidence
+		p.add(a, of[k], over)
+	}
 	return nil
 }
 

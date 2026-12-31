@@ -93,6 +93,8 @@
      "desc": "<p>The Path Traversal attack technique allows an attacker access to files, directories, and commands that potentially reside outside the web document root</p>",
      "instances": [
       {
+       "alertRef": "6-5",
+       "confidence": "1",
        "uri": "http://shop.test/go?to=go",
        "method": "GET",
        "param": "to",
@@ -102,6 +104,8 @@
        "response-header": "HTTP/1.1 200 OK\r\nContent-Length: 503\r\nContent-Type: text/html; charset=utf-8\r\nDate: Thu, 31 Dec 2026 05:12:18 GMT\r\nServer: Shop/1.2.3\r\nSet-Cookie: theme=dark\r\n\r\n"
       },
       {
+       "alertRef": "6-2",
+       "confidence": "2",
        "uri": "http://shop.test/file?name=%2Fetc%2Fpasswd",
        "method": "GET",
        "param": "name",

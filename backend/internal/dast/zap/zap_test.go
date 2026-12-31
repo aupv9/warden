@@ -308,7 +308,10 @@ func TestParseGolden(t *testing.T) {
 		"10010 low medium GET / ", "10020-1 medium medium GET / ", "10021 low medium GET / ", "10036-2 low high GET / ", "10038-1 medium high GET / ",
 		"10054-1 low medium GET / ", "10062 high medium GET /profile ", "10202 medium low GET / ", "20019 medium medium GET /go to",
 		"40012 high medium POST /comment text", "40012 high medium GET /search q", "40018 critical low GET /products id", "40035 medium high GET /.git/config ",
-		"6 high low GET /file name", "6 high low GET /go to", "90020 critical medium GET /file name", "90022 medium medium GET /broken ",
+		// One alert in the report, of confidence low: the file that was read
+		// (6-2) stands on its own, and so does the guess (6-5).
+		"6 high medium GET /file name", "6-5 low low GET /go to",
+		"90020 critical medium GET /file name", "90022 medium medium GET /broken ",
 	}
 	if got := lines(out); !slices.Equal(got, want) {
 		t.Errorf("got\n%s", strings.Join(got, "\n"))

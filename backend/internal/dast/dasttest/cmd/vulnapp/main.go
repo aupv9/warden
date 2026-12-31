@@ -2,7 +2,7 @@
 // scan may reach, for end-to-end tests. Never expose it to a network you don't
 // control. It isn't part of any Warden release or image.
 //
-//	vulnapp [-listen :8080] [-mode vulnerable|fixed|broken-login|broken-setup] [-seed S] [-totp] [-trap http://trap.test:8081]
+//	vulnapp [-listen :8080] [-mode vulnerable|fixed|broken-login|broken-setup] [-seed S] [-totp] [-trap http://trap.test:8081] [-report :8082]
 //	vulnapp -accounts [-seed S]                   # the accounts, as JSON
 //	vulnapp -trap-listen :8081 -trap-report :8082 # GET :8082/ says what arrived on :8081
 package main
@@ -28,6 +28,7 @@ func main() {
 	signIns := flag.Int("max-sign-ins", 0, "refuse to sign anyone in after that many times (0: no limit)")
 	accounts := flag.Bool("accounts", false, "print the accounts of -seed and exit")
 	trapListen := flag.String("trap-listen", "", "serve the trap here instead of the shop")
+	report := flag.String("report", "", "address that says how many requests came and how many orders exist")
 	trapReport := flag.String("trap-report", ":8082", "address of the trap's report")
 	flag.Parse()
 
@@ -47,7 +48,12 @@ func main() {
 		if !slices.Contains(dasttest.Modes, m) {
 			log.Fatalf("unknown mode %q", *mode)
 		}
-		log.Fatal(serve(*listen, dasttest.New(dasttest.Options{Mode: m, Seed: *seed, TOTP: *totp, Trap: *trap, MaxSignIns: *signIns})))
+		app := dasttest.New(dasttest.Options{Mode: m, Seed: *seed, TOTP: *totp, Trap: *trap, MaxSignIns: *signIns})
+		if *report != "" {
+			// On a port of its own: the scan would count itself otherwise.
+			go func() { log.Fatal(serve(*report, app.Report())) }()
+		}
+		log.Fatal(serve(*listen, app))
 	}
 }
 

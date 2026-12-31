@@ -41,8 +41,8 @@ var Flaws = []Flaw{
 	{ID: "clickjacking", Title: "No X-Frame-Options", CWE: "CWE-1021", Tool: dast.ToolZAP, Rules: []string{"10020"}},
 	{ID: "no-nosniff", Title: "No X-Content-Type-Options", CWE: "CWE-693", Tool: dast.ToolZAP, Rules: []string{"10021"}},
 	{ID: "powered-by", Title: "X-Powered-By names the software", CWE: "CWE-497", Tool: dast.ToolZAP, Rules: []string{"10037"}},
-	{ID: "no-csrf-token", Title: "Guestbook form has no anti-CSRF token", CWE: "CWE-352", Tool: dast.ToolZAP, Rules: []string{"10202"},
-		Method: "GET", Path: "/guestbook"},
+	// On one form, but ZAP names only a sample of the pages: see zap/rules.go.
+	{ID: "no-csrf-token", Title: "Guestbook form has no anti-CSRF token", CWE: "CWE-352", Tool: dast.ToolZAP, Rules: []string{"10202"}},
 
 	{ID: "bola", Title: "Any customer reads any order", CWE: "CWE-639", Tool: dast.ToolScenario, Method: "GET", Path: "/api/orders/{id}", Active: true},
 	{ID: "bfla", Title: "Any customer lists all users", CWE: "CWE-862", Tool: dast.ToolScenario, Method: "GET", Path: "/api/admin/users", Active: true},

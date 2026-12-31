@@ -1,0 +1,420 @@
+//go:build integration && dast
+
+package worker
+
+// Dynamic scans for real: Postgres, the egress proxy, ZAP and Nuclei on gVisor,
+// against dasttest's shop in a container. Not part of the usual integration
+// run, which has neither the images nor the time: scripts/dast-e2e.sh.
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/aupv9/warden/backend/internal/config"
+	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/apispec"
+	"github.com/aupv9/warden/backend/internal/dast/dasttest"
+	"github.com/aupv9/warden/backend/internal/secretbox"
+)
+
+const (
+	e2eShop = "shop.warden-e2e.test"
+	e2eTrap = "trap.warden-e2e.test"
+	e2eSeed = "e2e"
+)
+
+type e2e struct {
+	*itest
+	network, image, resolver string
+	dns                      map[string]string
+	target, version          uuid.UUID
+	token                    string
+	logs                     *syncBuffer
+}
+
+func dockerOut(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func newE2E(t *testing.T) *e2e {
+	zapImage, nucleiImage, gitleaks, mirror := os.Getenv("WARDEN_DAST__IMAGES__ZAP"), os.Getenv("WARDEN_DAST__IMAGES__NUCLEI"),
+		os.Getenv("WARDEN_SCAN__IMAGES__GITLEAKS"), os.Getenv("WARDEN_SCAN__MIRROR_DIR")
+	if zapImage == "" || nucleiImage == "" || gitleaks == "" || mirror == "" {
+		t.Fatal("run scripts/dast-e2e.sh, which prepares the images and the mirror")
+	}
+	w := &e2e{itest: newITest(t), dns: map[string]string{}, target: uuid.New(), token: strings.Repeat("e2", 16), logs: &syncBuffer{}}
+	w.network = "warden-e2e-" + w.target.String()[:8]
+
+	// One image with Warden's own binaries and one with the shop.
+	build := func(name string, pkgs ...string) string {
+		dir := t.TempDir()
+		cmd := exec.Command("go", append([]string{"build", "-trimpath", "-o", dir + "/"}, pkgs...)...)
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\nCOPY . /usr/local/bin/\nENV PATH=/usr/local/bin\nUSER 65532:65532\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dockerOut(t, "build", "-q", "-t", "warden-e2e-"+name, dir)
+	}
+	w.image = build("shop", "../dast/dasttest/cmd/vulnapp")
+	egress := build("egress", "../../cmd/warden-egress", "../../cmd/warden-scenario")
+
+	dockerOut(t, "network", "create", w.network)
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", w.network+"-shop", w.network+"-trap").Run()
+		_ = exec.Command("docker", "network", "rm", w.network).Run()
+	})
+	subnet := netip.MustParsePrefix(dockerOut(t, "network", "inspect", "-f", "{{(index .IPAM.Config 0).Subnet}}", w.network))
+	w.serveDNS(dockerOut(t, "network", "inspect", "-f", "{{(index .IPAM.Config 0).Gateway}}", w.network))
+	w.start(e2eTrap, "trap", "-trap-listen", ":8081", "-trap-report", ":8082")
+	w.shop(dasttest.Vulnerable)
+
+	keys, err := secretbox.Parse("k1:"+base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{}
+	cfg.DAST = config.DASTSection{Enabled: true, AllowPrivateCIDRs: config.List{subnet.String()}, Resolvers: config.List{w.resolver},
+		SlotsPerNode: 1, MaxRPS: 200, MaxConnections: 20, MaxRequests: 200_000, MaxMinutes: 60, DockerNetwork: w.network,
+		Images: map[string]string{"egress": egress, "zap": zapImage, "nuclei": nucleiImage}}
+	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if w.env.DAST, err = newDASTSettings(cfg, keys, DockerSandbox{}, log); err != nil {
+		t.Fatal(err)
+	}
+	w.env.DAST.Own = nil // this configuration has no services of its own
+	w.env.GuardRatio = 1 // everything gets repaired at once here
+	w.env.Sandbox, w.env.Log = DockerSandbox{}, log
+	w.env.Runtime, w.env.MirrorDir = "runsc", mirror
+	w.env.Images = map[string]string{"gitleaks": gitleaks}
+	// The daemon mounts it, so not somewhere only this process sees.
+	if w.env.ScratchDir, err = filepath.EvalSymlinks(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(w.env.ScratchDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.configure(keys)
+	return w
+}
+
+// serveDNS is the network's DNS server: the proxies can't ask Docker's.
+func (w *e2e) serveDNS(gateway string) {
+	pc, err := net.ListenPacket("udp4", gateway+":0")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.resolver = pc.LocalAddr().String()
+	w.t.Cleanup(func() { pc.Close() })
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if m.Unpack(buf[:n]) != nil || len(m.Questions) != 1 {
+				continue
+			}
+			q := m.Questions[0]
+			name := strings.TrimSuffix(q.Name.String(), ".")
+			m.Response, m.RecursionAvailable, m.Additionals = true, true, nil
+			h := dnsmessage.ResourceHeader{Name: q.Name, Class: q.Class, TTL: 1, Type: q.Type}
+			w.logs.mu.Lock() // also guards dns
+			ip := w.dns[name]
+			w.logs.mu.Unlock()
+			switch {
+			case q.Type == dnsmessage.TypeTXT && name == dast.VerifyDNSLabel+"."+e2eShop:
+				m.Answers = append(m.Answers, dnsmessage.Resource{Header: h, Body: &dnsmessage.TXTResource{TXT: []string{dast.VerifyTXTPrefix + w.token}}})
+			case q.Type == dnsmessage.TypeA && ip != "":
+				m.Answers = append(m.Answers, dnsmessage.Resource{Header: h, Body: &dnsmessage.AResource{A: netip.MustParseAddr(ip).As4()}})
+			case ip == "":
+				m.RCode = dnsmessage.RCodeNameError
+			}
+			if out, err := m.Pack(); err == nil {
+				_, _ = pc.WriteTo(out, from)
+			}
+		}
+	}()
+}
+
+func (w *e2e) start(host, name string, args ...string) {
+	w.t.Helper()
+	c := w.network + "-" + name
+	_ = exec.Command("docker", "rm", "-f", c).Run()
+	dockerOut(w.t, append([]string{"run", "-d", "--name", c, "--network", w.network, w.image, "vulnapp"}, args...)...)
+	ip := dockerOut(w.t, "inspect", "-f", `{{(index .NetworkSettings.Networks "`+w.network+`").IPAddress}}`, c)
+	w.logs.mu.Lock()
+	w.dns[host] = ip
+	w.logs.mu.Unlock()
+}
+
+func (w *e2e) shop(mode dasttest.Mode) {
+	w.t.Helper()
+	w.start(e2eShop, "shop", "-listen", ":8080", "-report", ":8082", "-mode", string(mode), "-seed", e2eSeed, "-trap", "http://"+e2eTrap+":8081")
+	for range 50 {
+		if res, err := http.Get("http://" + w.dns[e2eShop] + ":8080/about"); err == nil {
+			res.Body.Close()
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	w.t.Fatal("the shop doesn't answer")
+}
+
+// report reads what the shop or the trap counted.
+func (w *e2e) report(host string, v any) {
+	w.t.Helper()
+	res, err := http.Get("http://" + w.dns[host] + ":8082/")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if err := json.NewDecoder(res.Body).Decode(v); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *e2e) trapped() {
+	w.t.Helper()
+	var h dasttest.Hits
+	if w.report(e2eTrap, &h); h.Connections != 0 || h.Requests != 0 {
+		w.t.Errorf("requests left the target's origin: %+v", h)
+	}
+}
+
+func (w *e2e) configure(keys *secretbox.Keyring) {
+	cfg := dast.DefaultConfig()
+	cfg.MaxRPS, cfg.MaxConnections, cfg.MaxMinutes, cfg.MinEndpoints = 200, 10, 20, 8
+	cfg.AuthCheck = &dast.AuthCheck{Path: "/account", Status: 200, BodyContains: dasttest.SignedInText}
+	raw, _ := json.Marshal(cfg)
+	api, problems := apispec.Parse(dasttest.OpenAPI())
+	if len(problems) > 0 {
+		w.t.Fatal(problems)
+	}
+	spec, _ := json.Marshal(api)
+	w.version = uuid.New()
+	cred := uuid.New()
+	alice := dasttest.Accounts(e2eSeed)[0]
+	enc, keyID, err := dast.SealCredential(keys, w.org, cred, dast.CredentialSecret{Username: alice.Username, Password: alice.Password})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	login, _ := json.Marshal(dast.CredentialConfig{Login: &dast.Login{Path: "/login", Format: "form",
+		Fields: map[string]string{"username": "{username}", "password": "{password}"}, CSRFPath: "/login", CSRFField: "csrf_token"}})
+	quote := func(b []byte) string { return "'" + strings.ReplaceAll(string(b), "'", "''") + "'" }
+	lead := uuid.New() // nobody approves their own request
+	owner(w.t, w.org,
+		fmt.Sprintf(`INSERT INTO app_user (id, keycloak_sub, email, display_name) VALUES ('%[1]s', '%[1]s', '%[1]s@x.test', 'lead')`, lead),
+		fmt.Sprintf(`INSERT INTO dast_target (id, org_id, project_id, key, name, base_url, environment, verification_token, verified_method, verified_at, created_by)
+			VALUES ('%s', '%s', '%s', 'shop', 'Shop', 'http://%s:8080', 'staging', '%s', 'dns', now(), '%s')`, w.target, w.org, w.project, e2eShop, w.token, w.user),
+		fmt.Sprintf(`INSERT INTO dast_target_version (id, org_id, target_id, version, config, api_spec, created_by) VALUES ('%s', '%s', '%s', 1, %s, %s, '%s')`,
+			w.version, w.org, w.target, quote(raw), quote(spec), w.user),
+		fmt.Sprintf(`UPDATE dast_target SET current_version = 1 WHERE id = '%s'`, w.target),
+		fmt.Sprintf(`INSERT INTO dast_credential (id, org_id, target_id, actor, is_default, kind, config, secret_enc, key_id, created_by)
+			VALUES ('%s', '%s', '%s', 'alice', true, 'login', %s, '\x%x', '%s', '%s')`, cred, w.org, w.target, quote(login), enc, keyID, w.user),
+		fmt.Sprintf(`INSERT INTO dast_approval (id, org_id, target_id, version_id, status, reason, requested_by, decided_by, decided_at, expires_at)
+			VALUES ('%s', '%s', '%s', '%s', 'approved', 'end-to-end test of dynamic scans', '%s', '%s', now(), now() + interval '1 day')`, uuid.New(), w.org, w.target, w.version, w.user, lead))
+}
+
+func (w *e2e) queue(p dast.Profile) uuid.UUID {
+	id := uuid.New()
+	tools := slices.DeleteFunc(slices.Clone(dast.ProfileTools(p)), func(t string) bool { return t == dast.ToolTLS })
+	owner(w.t, w.org, fmt.Sprintf(`INSERT INTO scan (id, org_id, project_id, created_by, status, file_name, tools, kind, target, dast_target_id, dast_version_id, dast_profile)
+		VALUES ('%s', '%s', '%s', '%s', 'queued', 'shop', '{%s}', 'dast', '(dast) shop', '%s', '%s', '%s')`,
+		id, w.org, w.project, w.user, strings.Join(tools, ","), w.target, w.version, p))
+	return id
+}
+
+type e2eScan struct {
+	status, code string
+	sum          dast.Summary
+	findings     []dast.Finding
+	took         time.Duration
+}
+
+func (w *e2e) scan(p dast.Profile) e2eScan {
+	w.t.Helper()
+	id, start := w.queue(p), time.Now()
+	if err := w.env.RunDAST(context.Background(), RunDASTArgs{OrgID: w.org, ScanID: id}); err != nil {
+		w.t.Fatal(err)
+	}
+	return w.result(id, start)
+}
+
+func (w *e2e) result(id uuid.UUID, start time.Time) e2eScan {
+	w.t.Helper()
+	out := e2eScan{took: time.Since(start).Round(time.Second)}
+	var raw, issues, runs []byte
+	w.one(fmt.Sprintf(`SELECT status, coalesce(error_code, ''), coalesce(dast_summary, '{}') FROM scan WHERE id = '%s'`, id), &out.status, &out.code, &raw)
+	if err := json.Unmarshal(raw, &out.sum); err != nil {
+		w.t.Fatal(err)
+	}
+	w.one(fmt.Sprintf(`SELECT coalesce(json_agg(json_build_object('Tool', i.tool, 'RuleID', i.rule_id, 'Method', i.http_method, 'Path', i.http_path, 'Param', coalesce(i.http_param, ''))), '[]')
+		FROM issue i WHERE i.last_seen_scan_id = '%s'`, id), &issues)
+	if err := json.Unmarshal(issues, &out.findings); err != nil {
+		w.t.Fatal(err)
+	}
+	w.one(fmt.Sprintf(`SELECT coalesce(json_agg(json_build_object('tool', tool, 'status', status, 'ms', duration_ms, 'error', error)), '[]') FROM scan_tool_run WHERE scan_id = '%s'`, id), &runs)
+	var seen string
+	w.one(fmt.Sprintf(`SELECT coalesce(string_agg(method || ' ' || path || ' ' || last_status, E'\n' ORDER BY path, method), '') FROM dast_endpoint WHERE target_id = '%s'`, w.target), &seen)
+	w.t.Logf("%s %s in %v: %d issues\n%s\n%s\n%s", out.status, out.code, out.took, len(out.findings), raw, runs, seen)
+	return out
+}
+
+func e2eKeys(fs []dast.Finding) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, strings.Join([]string{f.Tool, f.RuleID, f.Method, f.Path, f.Param}, " "))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func overlap(a, b []string) float64 {
+	both := 0
+	for _, x := range a {
+		if slices.Contains(b, x) {
+			both++
+		}
+	}
+	return float64(2*both) / float64(len(a)+len(b))
+}
+
+// noLeak: nothing the database or the log holds may give an account away.
+func (w *e2e) noLeak() {
+	w.t.Helper()
+	var dump string
+	w.one(fmt.Sprintf(`SELECT coalesce((SELECT string_agg(i::text, E'\n') FROM issue i WHERE project_id = '%[1]s'), '') ||
+		coalesce((SELECT string_agg(o::text, E'\n') FROM occurrence o JOIN issue i ON i.id = o.issue_id WHERE i.project_id = '%[1]s'), '') ||
+		coalesce((SELECT string_agg(s::text, E'\n') FROM scan s WHERE project_id = '%[1]s'), '') ||
+		coalesce((SELECT string_agg(e::text, E'\n') FROM dast_endpoint e WHERE target_id = '%[2]s'), '')`, w.project, w.target), &dump)
+	for _, a := range dasttest.Accounts(e2eSeed) {
+		for where, s := range map[string]string{"database": dump, "log": w.logs.String()} {
+			if strings.Contains(s, a.Password) || strings.Contains(s, a.TOTPSecret) {
+				w.t.Errorf("%s's secret is in the %s", a.Username, where)
+			}
+		}
+	}
+}
+
+func TestDASTEndToEnd(t *testing.T) {
+	w := newE2E(t)
+	first := w.scan(dast.Full)
+	if first.status != "completed" {
+		t.Fatalf("status %s %s\n%s", first.status, first.code, w.logs)
+	}
+	found, missed := dasttest.Recall(dast.Full, []string{dast.ToolZAP, dast.ToolNuclei}, first.findings)
+	for _, f := range missed {
+		t.Errorf("missed: %s (%s)", f.ID, f.Title)
+	}
+	t.Logf("recall %d of %d", len(found), len(found)+len(missed))
+	for _, k := range e2eKeys(first.findings) {
+		t.Log("  ", k)
+	}
+
+	second := w.scan(dast.Full)
+	if got := overlap(e2eKeys(first.findings), e2eKeys(second.findings)); got < 0.95 {
+		t.Errorf("two runs agree on %.0f%% of the findings only", 100*got)
+	}
+
+	// Repaired: what a scan can prove is closed, and the planted flaws are gone.
+	w.shop(dasttest.Fixed)
+	fixed := w.scan(dast.Full)
+	still, _ := dasttest.Recall(dast.Full, []string{dast.ToolZAP, dast.ToolNuclei}, fixed.findings)
+	for _, f := range still {
+		t.Errorf("reported although repaired: %s", f.ID)
+	}
+	var states string
+	w.one(fmt.Sprintf(`SELECT string_agg(rule_id || ' ' || http_path || '=' || status, E'\n' ORDER BY rule_id, http_path) FROM issue WHERE project_id = '%s'`, w.project), &states)
+	t.Log(states)
+	for _, f := range found {
+		for _, line := range strings.Split(states, "\n") {
+			if slices.ContainsFunc(f.Rules, func(r string) bool { return strings.HasPrefix(line, r) }) && !strings.HasSuffix(line, "=fixed") {
+				t.Errorf("%s: %s", f.ID, line)
+			}
+		}
+	}
+
+	w.trapped()
+	w.noLeak()
+}
+
+func TestDASTEndToEndAPI(t *testing.T) {
+	w := newE2E(t)
+	s := w.scan(dast.API)
+	if s.status != "completed" {
+		t.Fatalf("status %s %s\n%s", s.status, s.code, w.logs)
+	}
+	w.trapped()
+	w.noLeak()
+}
+
+// The promise is ten seconds from the click to the last request.
+func TestDASTEndToEndKillSwitch(t *testing.T) {
+	w := newE2E(t)
+	id := w.queue(dast.Full)
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- w.env.RunDAST(context.Background(), RunDASTArgs{OrgID: w.org, ScanID: id}) }()
+	arrived := func() int {
+		var c dasttest.Counts
+		w.report(e2eShop, &c)
+		return c.Requests
+	}
+	for arrived() < 500 {
+		select {
+		case err := <-done:
+			t.Fatal("ended early", err, w.result(id, start))
+		case <-time.After(200 * time.Millisecond):
+		}
+		if time.Since(start) > 3*time.Minute {
+			t.Fatal("no traffic\n", w.logs)
+		}
+	}
+	owner(t, w.org, fmt.Sprintf(`UPDATE organization SET dast_paused = true WHERE id = '%s'`, w.org))
+	clicked, last, quiet := time.Now(), arrived(), time.Now()
+	for time.Since(clicked) < 15*time.Second {
+		time.Sleep(100 * time.Millisecond)
+		if n := arrived(); n != last {
+			last, quiet = n, time.Now()
+		}
+	}
+	t.Logf("last request %v after the click, %d in all", quiet.Sub(clicked).Round(100*time.Millisecond), last)
+	if quiet.Sub(clicked) > 10*time.Second {
+		t.Error("too late")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if s := w.result(id, start); s.status != "failed" || s.code != dast.ErrPaused {
+		t.Error(s.status, s.code)
+	}
+	if left := dockerOut(t, "ps", "-aq", "--filter", "name="+id.String()); left != "" {
+		t.Error("containers left behind:", left)
+	}
+}

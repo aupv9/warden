@@ -163,6 +163,19 @@ func (a *App) Orders() int {
 	return len(a.orders)
 }
 
+// Counts is what Report answers.
+type Counts struct {
+	Requests int `json:"requests"`
+	Orders   int `json:"orders"`
+}
+
+// Report answers with Counts, for an app in a container.
+func (a *App) Report() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, 200, Counts{Requests: a.Requests(), Orders: a.Orders()})
+	})
+}
+
 // ServeHTTP implements http.Handler.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
