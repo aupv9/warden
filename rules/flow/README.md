@@ -126,10 +126,15 @@ that looks like a secret into a test.
 
 ## What isn't followed in Python
 
-- A value that a constructor stores in `self.x` and another method uses.
+What a constructor stores in `self.x` is followed into the other methods of the class. All objects of a class count as one there.
+Not followed:
+
 - `**kwargs`, names bound by `match`, `functools.partial`, a module's variable that another function sets, a value after `yield`.
-- Handlers without a decorator, a view's `request` or a known base class: Connexion binds them in `openapi.yaml`.
-- A call on a value of unknown type is linked to a method of the upload only if one method has that name, and it isn't a common name
-  (`get`, `save`, `read`).
-- Request data that was stored and is read again later.
-- Python newer than the parser: `except*`, `type X = …`, template strings. Such a file is reported as not analyzed, never as clean.
+- Handlers that nothing in the code marks as such: no decorator, no `request` parameter, no known base class. Connexion, for example,
+  binds them in `openapi.yaml`.
+- A call on a value of unknown type, when several methods of the upload have that name, or when it is a common name (`get`, `save`,
+  `read`).
+- A method that only subclasses define, called by the base class as `self.hook(x)`.
+- Request data that was stored and is read again later: a record from the database isn't request data.
+- Files in a syntax newer than the parser's: `except*`, `type X = …`, template strings. They are reported as not analyzed, never as
+  clean.

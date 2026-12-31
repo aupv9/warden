@@ -1,4 +1,5 @@
 import shutil
+from pathlib import Path
 from unittest.mock import patch
 
 from files.store import read_named
@@ -7,4 +8,7 @@ from files.store import read_named
 @patch("files.store.open")
 def test_read(opened):
     shutil.copy(opened.source, "/tmp/copy")
+    opened.save = lambda target: shutil.copy(opened.source, target)
+
+    assert Path("/tmp/copy").exists()
     read_named(opened)
