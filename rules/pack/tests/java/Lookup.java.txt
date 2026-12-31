@@ -32,7 +32,11 @@ class LookupController {
 
   @GetMapping("/fetch")
   String fetch(@RequestParam String url, @RequestParam String other) throws IOException {
-    urlPolicy.validateHost(url);
+    urlPolicy.ensureAllowedHost(url);
+    if (isUrlValid(other)) {
+      // ruleid: ssrf
+      new URL(other).openStream();
+    }
     // ruleid: ssrf
     new URL(other).openStream();
     // ok: ssrf

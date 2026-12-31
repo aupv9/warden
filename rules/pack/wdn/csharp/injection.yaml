@@ -949,7 +949,7 @@ rules:
           - pattern-inside: |
               if (<... $U.Host ...>) $THEN
           - focus-metavariable: $X
-      # isAllowedHost(url), validateRedirect(url): the program's own check, by its name
+      # isAllowedHost(url): the program's own check, by its name. Not isValidUrl(): that is often only the syntax
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -957,7 +957,7 @@ rules:
               - pattern: $M.$CHECK(..., $X, ...)
           - metavariable-regex:
               metavariable: $CHECK
-              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|private)\w*$
           - focus-metavariable: $X
       - by-side-effect: true
         patterns:
@@ -980,7 +980,7 @@ rules:
                   ...
           - metavariable-regex:
               metavariable: $CHECK
-              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|private)\w*$
           - pattern: $X
     pattern-sinks:
       - patterns:
@@ -1228,7 +1228,7 @@ rules:
           - pattern-inside: |
               if (<... $U.Host ...>) $THEN
           - focus-metavariable: $X
-      # isAllowedHost(url), validateRedirect(url): the program's own check, by its name
+      # isAllowedHost(url): the program's own check, by its name. Not isValidUrl(): that is often only the syntax
       - by-side-effect: true
         patterns:
           - pattern-either:
@@ -1236,7 +1236,7 @@ rules:
               - pattern: $M.$CHECK(..., $X, ...)
           - metavariable-regex:
               metavariable: $CHECK
-              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|local|relative|redirect|same_?(site|host|origin)|tothe|tothis)\w*$
           - focus-metavariable: $X
       - by-side-effect: true
         patterns:
@@ -1259,7 +1259,7 @@ rules:
                   ...
           - metavariable-regex:
               metavariable: $CHECK
-              regex: (?i)^(is|check|valid|validate|verify|has|allow|allowed|can|ensure|assert|belongs)\w*(url|uri|redirect|host|site|link|domain|local|safe|trusted|allowed|client|origin|relative|internal)\w*$
+              regex: (?i)^(is|has|can|check|validate|verify|ensure|assert|belongs)\w*(allow|permitted|whitelist|trusted|safe|internal|local|relative|redirect|same_?(site|host|origin)|tothe|tothis)\w*$
           - pattern: $X
     pattern-sinks:
       - patterns:

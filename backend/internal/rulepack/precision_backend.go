@@ -5,7 +5,7 @@ package rulepack
 // one with a reason, are in benchmarks/realworld/labels-backend.json.
 var doubtedBackend = map[string]string{
 	// High findings
-	"csharp.lang.security.sqli.csharp-sqli":                                    "0 of 6 right: jellyfin, bitwarden server (helpers that get constants, a quoted database name); also 61 of 61 wrong in WebGoat.NET, all of them constant table names",
+	"csharp.lang.security.sqli.csharp-sqli":                                    "0 of 8 right: jellyfin, bitwarden server, OrchardCore (helpers that get constants, a quoted database name, an SQL builder); also 61 of 61 wrong in WebGoat.NET, all of them constant table names",
 	"go.lang.security.filepath-clean-misuse":                                   "0 of 4 right: gitea, filebrowser (the path is compared or signed, or got its leading slash first)",
 	"java.spring.security.audit.spring-actuator-fully-enabled-yaml":            "0 of 2 right: halo (the application's access rules cover the endpoints, which this file doesn't show)",
 	"php.lang.security.assert-use":                                             "0 of 2 right: phpmyadmin (assert($x instanceof Y); PHP 8 evaluates no strings)",
@@ -14,8 +14,8 @@ var doubtedBackend = map[string]string{
 	"problem-based-packs.insecure-transport.go-stdlib.bypass-tls-verification": "0 of 3 right: gitea, memos, miniflux (an operator's setting or a loopback address). wdn.go.tls-certificate-validation-disabled leaves those two out",
 
 	// Medium findings
-	"csharp.dotnet.security.audit.mass-assignment":                 "0 of 7 right: bitwarden server (a model that only fills a form)",
-	"csharp.dotnet.security.audit.missing-or-broken-authorization": "0 of 94 right: bitwarden server (it doesn't recognise a named policy, an attribute on the action or a webhook's key)",
+	"csharp.dotnet.security.audit.mass-assignment":                 "0 of 8 right: bitwarden server, OrchardCore (a model that only fills a form)",
+	"csharp.dotnet.security.audit.missing-or-broken-authorization": "0 of 206 right, 2 unsure: bitwarden server, OrchardCore (it doesn't recognise a named policy, an attribute or a check in the action, or a webhook's key)",
 	"go.lang.security.audit.crypto.math-random-used":               "0 of 4 right: gitea, memos (jitter, pictures, a generator seeded from crypto/rand)",
 	"go.lang.security.audit.crypto.missing-ssl-minversion":         "0 of 19 right: gitea, memos, miniflux (TLS 1.2 is Go's own minimum since 1.18 and 1.22)",
 	"go.lang.security.audit.crypto.use-of-md5":                     "0 of 11 right, 1 unsure: gitea, miniflux, filebrowser (checksums that a protocol or format asks for)",

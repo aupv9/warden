@@ -60,7 +60,7 @@ class ReturnController extends Controller
     public function forward(Request $request)
     {
         $target = $request->input('return_to');
-        if ($this->isPremium($target)) {
+        if ($this->isValidUrl($target)) {
             // ruleid: open-redirect
             return redirect($target);
         }

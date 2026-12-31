@@ -16,7 +16,7 @@ class LookupController(private val jdbcTemplate: JdbcTemplate) {
 
     @GetMapping("/go")
     fun go(@RequestParam next: String, @RequestParam other: String): String {
-        if (other.isEmpty()) {
+        if (isValidUrl(other)) {
             // ruleid: open-redirect
             return "redirect:$other"
         }

@@ -21,7 +21,7 @@ public class LookupController : ControllerBase
         if (next == null || !_policy.IsTrustedUrl(next)) return BadRequest();
         if (other.Length == 0) return Ok();
         // ruleid: open-redirect
-        if (other.Length == 1) return Redirect(other);
+        if (IsValidUrl(other)) return Redirect(other);
         // ok: open-redirect
         return Redirect(next);
     }
