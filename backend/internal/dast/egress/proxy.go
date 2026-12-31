@@ -341,10 +341,20 @@ func (p *proxy) run() {
 		return
 	}
 	go p.accept(ln)
-	p.emit(dast.Event{Type: dast.EventReady, CAPEM: string(p.ca.pem)})
 	if p.policy.Origin.Scheme == "https" {
-		go p.up.oldVersions(p.ctx, p.retryDelay)
+		// Under way like a request, from before the worker may say stop: a
+		// session without clients ends at once, and drain has to wait for this.
+		p.mu.Lock()
+		p.active++
+		p.mu.Unlock()
+		go func() {
+			p.up.oldVersions(p.ctx, p.retryDelay)
+			p.mu.Lock()
+			p.active--
+			p.mu.Unlock()
+		}()
 	}
+	p.emit(dast.Event{Type: dast.EventReady, CAPEM: string(p.ca.pem)})
 	if len(p.actors) == 0 {
 		return
 	}

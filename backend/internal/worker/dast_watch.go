@@ -249,8 +249,13 @@ func (g *dastGuard) ask(ctx context.Context, db DB) (stop *dastStop, err error) 
 			return stop, nil
 		}
 		if _, err := g.e.DAST.Check(ctx, db, g.scan, g.e.Now()); err != nil {
-			code, _ := permissionCode(err)
-			stop.kill = !g.expired(code) // also if nobody can tell
+			code, refused := permissionCode(err)
+			if !refused {
+				// The database's trouble is no "no": the next polls ask again,
+				// and dastWind and dastBlind bound the rest.
+				return stop, err
+			}
+			stop.kill = !g.expired(code)
 		}
 		return stop, nil
 	default:

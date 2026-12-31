@@ -71,9 +71,9 @@ func checkPolicy(p *dast.EgressPolicy, now time.Time) error {
 			return fmt.Errorf("actor %s: %w", a.Name, err)
 		}
 	}
-	if len(p.Clients) == 0 {
-		return errors.New("no clients")
-	}
+	// No clients is fine: nobody can use the proxy then. It still looks at the
+	// target's TLS and signs actors in, which is all that the retest of a TLS
+	// issue and the test of a credential need.
 	for i, c := range p.Clients {
 		same := func(o dast.EgressClient) bool { return o.Name == c.Name || o.Token == c.Token }
 		if !clientName.MatchString(c.Name) || len(c.Token) < minToken || slices.ContainsFunc(p.Clients[:i], same) {

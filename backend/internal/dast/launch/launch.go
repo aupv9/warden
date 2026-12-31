@@ -150,14 +150,29 @@ type target struct {
 	Origin                   dast.Origin
 }
 
-// load reads the target under lock. The org row is locked first, then the
-// target: the kill switch updates the former, everything that takes a
-// permission away (a new version, a revoked approval, archiving) locks the
-// latter, so either they see the scan or the scan sees them.
-func load(ctx context.Context, db DB, org, id uuid.UUID, lock string) (target, error) {
+// load reads the target under lock. Whatever takes a permission away (a new
+// version, a revoked approval, archiving) locks the target, and the kill switch
+// updates the org, so either they see the scan that create adds or it sees them.
+// While somebody stores a scan's results the project is locked, for as long as
+// that takes, so a new scan waits for it before it holds the org: the kill
+// switch would have to wait too.
+//
+// A check locks nothing but the target. It is repeated every few seconds, so
+// what isn't committed yet is seen by the next one, but it must never wait for
+// the project.
+func load(ctx context.Context, db DB, org, id uuid.UUID, create bool) (target, error) {
 	t := target{ID: id}
-	if err := db.QueryRow(ctx, `SELECT dast_paused FROM organization WHERE id = $1 FOR SHARE`, org).Scan(&t.Paused); err != nil {
-		return t, noRows(err)
+	pause, lock, approvals := `SELECT dast_paused FROM organization WHERE id = $1`, ` FOR SHARE OF t`, ``
+	if create {
+		pause, lock, approvals = pause+` FOR SHARE`, ` FOR UPDATE OF t FOR SHARE OF p`, ` FOR SHARE`
+	} else {
+		// At once: any later statement may have to wait.
+		if err := db.QueryRow(ctx, pause, org).Scan(&t.Paused); err != nil {
+			return t, noRows(err)
+		}
+		if t.Paused {
+			return t, refuse(dast.ErrPaused)
+		}
 	}
 	var (
 		baseURL string
@@ -165,10 +180,15 @@ func load(ctx context.Context, db DB, org, id uuid.UUID, lock string) (target, e
 	)
 	err := db.QueryRow(ctx, `SELECT t.project_id, t.key, t.base_url, t.environment, t.current_version, t.verified_at IS NOT NULL,
 			t.archived_at IS NOT NULL, p.archived_at IS NOT NULL
-		FROM dast_target t JOIN project p ON p.id = t.project_id WHERE t.id = $1 `+lock+` OF t FOR SHARE OF p`, id).
+		FROM dast_target t JOIN project p ON p.id = t.project_id WHERE t.id = $1`+lock, id).
 		Scan(&t.ProjectID, &t.Key, &baseURL, (*string)(&t.Environment), &version, &t.Verified, &t.TargetArchived, &t.ProjectArchived)
 	if err != nil {
 		return t, noRows(err)
+	}
+	if create {
+		if err := db.QueryRow(ctx, pause, org).Scan(&t.Paused); err != nil {
+			return t, noRows(err)
+		}
 	}
 	if t.Origin, err = dast.ParseBaseURL(baseURL); err != nil {
 		return t, fmt.Errorf("target %s: base url: %w", id, err)
@@ -190,7 +210,7 @@ func load(ctx context.Context, db DB, org, id uuid.UUID, lock string) (target, e
 	if t.Scenarios, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 		return t, err
 	}
-	rows, err = db.Query(ctx, `SELECT scan_window, expires_at FROM dast_approval WHERE version_id = $1 AND status = 'approved' FOR SHARE`, t.VersionID)
+	rows, err = db.Query(ctx, `SELECT scan_window, expires_at FROM dast_approval WHERE version_id = $1 AND status = 'approved'`+approvals, t.VersionID)
 	if err != nil {
 		return t, err
 	}
@@ -238,7 +258,7 @@ func Create(ctx context.Context, db DB, r Request) (uuid.UUID, error) {
 	if !r.Profile.Valid() {
 		return uuid.Nil, refuse(ErrEnvironment)
 	}
-	t, err := load(ctx, db, r.OrgID, r.TargetID, "FOR UPDATE")
+	t, err := load(ctx, db, r.OrgID, r.TargetID, true)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -292,7 +312,8 @@ func Create(ctx context.Context, db DB, r Request) (uuid.UUID, error) {
 // Check repeats Create's checks for a scan that exists, except the running
 // one: target not archived, verified, version still current, approval valid,
 // window open, environment allows the profile, org not paused. Call it before
-// locking the scan's row: a pause locks the org first and its scans after.
+// locking the scan's row: whatever stops scans locks the target first and its
+// scans after.
 func Check(ctx context.Context, db DB, scanID uuid.UUID, now time.Time) (Grant, error) {
 	var (
 		org, targetID, versionID uuid.UUID
@@ -305,7 +326,7 @@ func Check(ctx context.Context, db DB, scanID uuid.UUID, now time.Time) (Grant, 
 	if err != nil {
 		return Grant{}, noRows(err)
 	}
-	t, err := load(ctx, db, org, targetID, "FOR SHARE")
+	t, err := load(ctx, db, org, targetID, false)
 	if err != nil {
 		return Grant{}, err
 	}

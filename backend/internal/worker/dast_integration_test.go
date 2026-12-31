@@ -24,6 +24,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/egress"
 	"github.com/aupv9/warden/backend/internal/dast/engine"
 	"github.com/aupv9/warden/backend/internal/dast/launch"
 	"github.com/aupv9/warden/backend/internal/dast/session"
@@ -48,6 +49,7 @@ type dynWorld struct {
 	sess     *fakeSession
 	grant    launch.Grant
 	refuse   string // launch.Check's code
+	checkErr error  // no answer from launch.Check
 	verified verify.Result
 	startErr error
 	report   dast.EgressReport
@@ -236,6 +238,9 @@ func newDynWorld(t *testing.T) *dynWorld {
 		Check: func(context.Context, DB, uuid.UUID, time.Time) (launch.Grant, error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
+			if w.checkErr != nil {
+				return launch.Grant{}, w.checkErr
+			}
 			if w.refuse != "" {
 				return launch.Grant{}, &launch.Error{Code: w.refuse}
 			}
@@ -245,6 +250,10 @@ func newDynWorld(t *testing.T) *dynWorld {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			w.policies = append(w.policies, p)
+			if err := proxyRefuses(p); err != nil {
+				w.t.Error(err)
+				return nil, err
+			}
 			if w.startErr != nil {
 				return nil, w.startErr
 			}
@@ -267,6 +276,28 @@ func newDynWorld(t *testing.T) *dynWorld {
 	dastPoll, dastBeat, haltGrace = 50*time.Millisecond, 100*time.Millisecond, 50*time.Millisecond
 	t.Cleanup(func() { dastPoll, dastBeat, haltGrace = poll, beat, grace })
 	return w
+}
+
+// proxyRefuses gives the policy to the real egress proxy, over its real
+// protocol, and lets go of it at once: a fake proxy takes policies that no scan
+// could start with.
+func proxyRefuses(p dast.EgressPolicy) error {
+	if len(p.Resolvers) == 0 {
+		p.Resolvers = []string{"127.0.0.1:9"} // the test asks nobody for the target
+	}
+	line, err := json.Marshal(dast.Command{Type: dast.CmdPolicy, Policy: &p})
+	if err != nil {
+		return err
+	}
+	var out, logs bytes.Buffer
+	egress.Main(bytes.NewReader(append(line, '\n')), &out, &logs)
+	if strings.Contains(out.String(), `"type":"`+dast.EventError+`"`) {
+		return fmt.Errorf("the egress proxy refuses the worker's policy: %s", out.String())
+	}
+	if !strings.Contains(logs.String(), "stdin closed") {
+		return fmt.Errorf("the egress proxy didn't take the worker's policy: %s", logs.String())
+	}
+	return nil
 }
 
 // good is a scan that saw everything and found two issues.
@@ -620,7 +651,14 @@ func TestDASTScenarioWindsDown(t *testing.T) {
 		press              func(w *dynWorld, id uuid.UUID)
 		status, code, cuts string
 	}{
-		"cancel":        {0, cancel, "cancelled", "", ""},
+		"cancel": {0, cancel, "cancelled", "", ""},
+		// Nobody refused anything: the database was busy for a moment.
+		"cancel, no answer": {0, func(w *dynWorld, id uuid.UUID) {
+			w.mu.Lock()
+			w.checkErr = context.DeadlineExceeded
+			w.mu.Unlock()
+			cancel(w, id)
+		}, "cancelled", "", ""},
 		"SIGTERM":       {0, func(w *dynWorld, _ uuid.UUID) { w.env.StopDAST() }, "failed", dast.ErrInterrupted, ""},
 		"window closes": {65 * time.Second, func(w *dynWorld, _ uuid.UUID) {}, "partial", "", dast.CutWindow},
 	} {
@@ -674,7 +712,13 @@ func TestDASTKillSwitchBeatsCleaningUp(t *testing.T) {
 	}
 	cancel := owned("")
 	refuse := func(code string) func(w *dynWorld, id uuid.UUID) {
-		return func(w *dynWorld, _ uuid.UUID) { w.mu.Lock(); w.refuse = code; w.mu.Unlock() }
+		return func(w *dynWorld, _ uuid.UUID) { w.mu.Lock(); w.refuse, w.checkErr = code, nil; w.mu.Unlock() }
+	}
+	silent := func(w *dynWorld, id uuid.UUID) {
+		w.mu.Lock()
+		w.checkErr = context.DeadlineExceeded
+		w.mu.Unlock()
+		cancel(w, id)
 	}
 	for name, c := range map[string]struct {
 		press        []func(w *dynWorld, id uuid.UUID)
@@ -690,8 +734,9 @@ func TestDASTKillSwitchBeatsCleaningUp(t *testing.T) {
 			w.refuse = dast.ErrNotApproved
 			cancel(w, id)
 		}}, false, "cancelled", ""},
-		"cancel+pause": {[]func(*dynWorld, uuid.UUID){cancel, refuse(dast.ErrPaused)}, true, "cancelled", ""},
-		"never ends":   {[]func(*dynWorld, uuid.UUID){cancel}, true, "cancelled", ""},
+		"cancel+pause":             {[]func(*dynWorld, uuid.UUID){cancel, refuse(dast.ErrPaused)}, true, "cancelled", ""},
+		"cancel, no answer, pause": {[]func(*dynWorld, uuid.UUID){silent, refuse(dast.ErrPaused)}, true, "cancelled", ""},
+		"never ends":               {[]func(*dynWorld, uuid.UUID){cancel}, true, "cancelled", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newDynWorld(t)
