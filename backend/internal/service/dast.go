@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aupv9/warden/backend/internal/dast"
+	"github.com/aupv9/warden/backend/internal/dast/apispec"
 	"github.com/aupv9/warden/backend/internal/dast/launch"
 	"github.com/aupv9/warden/backend/internal/dast/verify"
 	"github.com/aupv9/warden/backend/internal/domain/rbac"
@@ -43,6 +44,8 @@ type DASTConfig struct {
 	Keys *secretbox.Keyring
 	// Verifier checks who controls a host; nil verifies nothing.
 	Verifier DASTVerifier
+	// ParseSpec is apispec.Parse when nil (tests replace it).
+	ParseSpec func(body []byte) (*apispec.API, []apispec.Problem)
 }
 
 type DASTLimits struct {

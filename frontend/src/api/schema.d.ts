@@ -1750,7 +1750,7 @@ export interface paths {
         head?: never;
         /**
          * Change a credential (manage_dast_targets)
-         * @description Changing kind, config or is_default makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop. A new secret alone keeps the version and its approval.
+         * @description Changing kind, config, is_default or the account it signs in as makes a new target version with the same settings, so an approval never covers an identity its approver didn't see: active profiles need a new approval, and scans of the target that are running stop. Only a new password or client secret for the same user name or client id keeps the version and its approval. Any new header, bearer or cookie value voids the approval, as does a new password of a login without {username}: Warden can't tell whose it is.
          */
         patch: operations["updateDastCredential"];
         trace?: never;
@@ -3336,6 +3336,7 @@ export interface components {
         /** @description What a scan may do. Every change makes a new version, which voids the approval. The server's ceilings are in GET /orgs/{org_id}/dast. */
         DastTargetConfig: {
             include_paths: string[];
+            /** @description Never requested, by a sign-in either: 422 while a credential's path, csrf_path or token_path is under one of them. */
             exclude_paths: string[];
             /** @description What active profiles may send; passive scans only read. */
             methods: ("GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE")[];
@@ -3464,6 +3465,8 @@ export interface components {
             kind: components["schemas"]["DastCredentialKind"];
             /** @description The actor crawls and active scans use. */
             is_default: boolean;
+            /** @description The account on the target it signs in as: the user name (basic, login) or client id. null when only the secret says whose it is (header, bearer, cookie, a login without {username}, a user name that looks like a key). Also null for a caller who has neither manage_dast_targets nor approve_dast in the project. */
+            identity: string | null;
         };
         DastApproval: {
             /** Format: uuid */
@@ -3500,6 +3503,8 @@ export interface components {
             can_decide: boolean;
         };
         CreateDastApprovalRequest: {
+            /** @description The version you read. 409 VERSION_CONFLICT when the target has another one by now: an approval covers only what its requester has seen. */
+            version: number;
             reason: string;
             /** @description Required for production. */
             window?: components["schemas"]["DastWindow"] | null;
@@ -3558,6 +3563,8 @@ export interface components {
             is_default: boolean;
             kind: components["schemas"]["DastCredentialKind"];
             config: components["schemas"]["DastCredentialConfig"];
+            /** @description The account on the target it signs in as: the user name (basic, login) or client id. null when only the secret says whose it is (header, bearer, cookie, a login without {username}, a user name that looks like a key). */
+            identity: string | null;
             created_by: components["schemas"]["UserRef"];
             /** Format: date-time */
             created_at: string;
@@ -3579,7 +3586,7 @@ export interface components {
             is_default?: boolean;
             kind?: components["schemas"]["DastCredentialKind"];
             config?: components["schemas"]["DastCredentialConfig"];
-            /** @description Replaces the whole secret; required when kind or config changes. */
+            /** @description Replaces the whole secret; required when kind or config changes. A new value voids the approval unless only the password (or client secret) of the same user name (or client id) changed. */
             secret?: components["schemas"]["DastCredentialSecret"];
         };
         DastEndpoint: {
@@ -10480,6 +10487,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description The server is reading other API descriptions (Retry-After says when to retry). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Internal error (details are logged, never returned). */
             500: {
                 headers: {
@@ -10625,6 +10641,15 @@ export interface operations {
             };
             /** @description Validation failed. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The server is reading other API descriptions (Retry-After says when to retry). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10923,7 +10948,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A request is pending already, or the target isn't verified. */
+            /** @description VERSION_CONFLICT (version isn't the current one), a request is pending already, or the target isn't verified. */
             409: {
                 headers: {
                     [name: string]: unknown;

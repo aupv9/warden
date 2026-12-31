@@ -81,6 +81,24 @@ func TestExcludedPath(t *testing.T) {
 }
 
 // Refused only when no value of the placeholders could be in scope.
+// Whatever spelling the server might read as an excluded path is one; a path
+// that is merely not included isn't.
+func TestExcludedPath(t *testing.T) {
+	ex := []string{"/admin", "/api/reset"}
+	for p, want := range map[string]bool{
+		"/admin": true, "/admin/purge": true, "/ADMIN/purge": true, "/admin/": true, "/api/reset": true,
+		"/a/../admin": true, "/%61dmin": true, "//admin": true, "/admin;x": true, "": true,
+		"/login": false, "/administrator": false, "/api/session": false,
+	} {
+		if got := ExcludedPath(ex, p); got != want {
+			t.Errorf("%q: %v", p, got)
+		}
+	}
+	if ExcludedPath(nil, "/login") {
+		t.Error("nothing is excluded")
+	}
+}
+
 func TestScopeTemplate(t *testing.T) {
 	s := Scope{Include: []string{"/api/v1", "/health"}, Exclude: []string{"/api/v1/admin"}}
 	for p, want := range map[string]bool{

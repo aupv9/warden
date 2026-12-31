@@ -37,8 +37,9 @@ func (w TestDASTCredentialWorker) Work(ctx context.Context, job *river.Job[TestD
 
 // TestDASTCredential signs in with one credential through a proxy of its own
 // and no scanner, and records the outcome on it. A sign-in is traffic too: it
-// needs a verified target and the kill switch off, but no approval, since it
-// sends what any user of the application sends.
+// needs a verified target and the kill switch off. It needs no approval, though
+// its path and fields are what a manager of the target chose: the service keeps
+// it out of exclude_paths, and limits and audits the tests.
 func (e *Env) TestDASTCredential(ctx context.Context, args TestDASTCredentialArgs) error {
 	d := &e.DAST
 	log := e.Log.With("credential_id", args.CredentialID, "org_id", args.OrgID)

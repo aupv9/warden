@@ -8,14 +8,18 @@
 --   with a time window for active profiles, and never runs scenarios.
 -- * dast_target_version is what a scan runs with (paths, methods, limits, the
 --   re-rendered API description, and as whom: actors is what dast_credential
---   held then, by name and kind). Append-only: scans and approvals name a
---   version, so changing the scope or who signs in voids the approval; a new
---   secret alone makes no version.
+--   held then, by name, kind and identity). Append-only: scans and approvals
+--   name a version, so changing the scope or who signs in voids the approval. A
+--   new secret makes a version too, unless it is another password (or client
+--   secret) of the same identity.
 -- * dast_approval lets the active profiles (api, full, scenario) run on one
 --   version until it expires (180 days at most, like a risk acceptance). The
 --   decider differs from the requester, here and in the service.
 -- * dast_credential is an actor Warden signs in as: secrets sealed under
 --   secrets.key like a webhook's (secretbox), config holds nothing secret.
+--   identity is whose it is: the user name or client id, NULL when only the
+--   secret says it (a header, bearer or cookie value). It is shown to those who
+--   manage the target or approve its scans.
 --   Only the egress proxy ever gets them, never a scanner.
 -- * dast_scenario(_version): business rules as data (internal/dast/scenario).
 --   Versions are append-only but for their approval, by someone who didn't
@@ -61,8 +65,9 @@ CREATE TABLE dast_target_version (
   config     jsonb NOT NULL CHECK (jsonb_typeof(config) = 'object' AND octet_length(config::text) <= 65536),
   -- The API description Warden rendered from the uploaded one (dast/apispec).
   api_spec   jsonb CHECK (octet_length(api_spec::text) <= 4194304),
-  -- [{"name":"alice","kind":"login","is_default":true}]
-  actors     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(actors) = 'array' AND octet_length(actors::text) <= 8192),
+  -- [{"name":"alice","kind":"login","is_default":true,"identity":"alice@shop.example"}]
+  -- At most 20 of them, with an identity of 512 characters.
+  actors     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(actors) = 'array' AND octet_length(actors::text) <= 65536),
   created_by uuid NOT NULL REFERENCES app_user(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT dast_target_version_number UNIQUE (target_id, version)
@@ -98,6 +103,7 @@ CREATE TABLE dast_credential (
   is_default      boolean NOT NULL DEFAULT false,
   kind            text NOT NULL CHECK (kind IN ('header', 'bearer', 'basic', 'cookie', 'oauth2_client_credentials', 'login')),
   config          jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(config) = 'object' AND octet_length(config::text) <= 16384),
+  identity        text CHECK (length(identity) BETWEEN 1 AND 512),
   secret_enc      bytea NOT NULL CHECK (octet_length(secret_enc) BETWEEN 1 AND 65536),
   key_id          text NOT NULL CHECK (key_id ~ '^[a-z0-9_-]{1,32}$'),
   created_by      uuid NOT NULL REFERENCES app_user(id),
@@ -105,7 +111,8 @@ CREATE TABLE dast_credential (
   updated_at      timestamptz NOT NULL DEFAULT now(),
   last_used_at    timestamptz,
   last_error      text CHECK (last_error IN ('auth_failed', 'auth_lost', 'unreachable', 'blocked')),
-  CONSTRAINT dast_credential_actor UNIQUE (target_id, actor)
+  CONSTRAINT dast_credential_actor UNIQUE (target_id, actor),
+  CONSTRAINT dast_credential_identity CHECK (identity IS NULL OR kind IN ('basic', 'login', 'oauth2_client_credentials'))
 );
 CREATE UNIQUE INDEX dast_credential_default ON dast_credential (target_id) WHERE is_default;
 

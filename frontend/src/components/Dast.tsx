@@ -9,6 +9,7 @@ import {
   authCheckText,
   changesData,
   dastOrgHref,
+  hiddenIdentity,
   ENVIRONMENT_LABELS,
   scenarioResult,
   sortMethods,
@@ -88,6 +89,21 @@ function Paths({ paths, none }: { paths: readonly string[]; none: string }) {
   );
 }
 
+/** Whom a version's scans sign in as, with the account where Warden knows it. */
+export function Actors({ actors }: { actors: readonly DastActor[] }) {
+  if (actors.length === 0) return <>Nobody: signed-out pages only</>;
+  return (
+    <ul className="path-list">
+      {actors.map((a) => (
+        <li key={a.name}>
+          <TargetText max={5000}>{actorText(a)}</TargetText>
+          {hiddenIdentity(a) && <span className="small muted"> {hiddenIdentity(a)}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const n = (x: number) => x.toLocaleString("en-US");
 
 /** Everything one version lets a scan do. An approver decides on this, so nothing is left out. */
@@ -131,7 +147,9 @@ export function ScopeFacts({ config: c, spec, actors }: { config: DastTargetConf
       {actors && (
         <>
           <dt>Signs in as</dt>
-          <dd>{actors.length > 0 ? actors.map(actorText).join(", ") : "Nobody: signed-out pages only"}</dd>
+          <dd>
+            <Actors actors={actors} />
+          </dd>
         </>
       )}
     </dl>

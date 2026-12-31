@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -99,6 +100,8 @@ type DASTApprovalRepo interface {
 }
 
 type CreateDASTApprovalInput struct {
+	// Version is the one the requester read: the approval covers no other.
+	Version       *int         `json:"version"`
 	Reason        string       `json:"reason"`
 	Window        *dast.Window `json:"window"`
 	ExpiresInDays int          `json:"expires_in_days"`
@@ -106,6 +109,41 @@ type CreateDASTApprovalInput struct {
 
 func canDecideDAST(a *Actor, ap DASTApproval) bool {
 	return a.Token == nil && rbac.Can(rbac.ApproveDAST, a.OrgRole, "", false) && ap.RequestedBy.ID != a.UserID
+}
+
+// seesDASTIdentities: the account a scan signs in with is for those who manage
+// the target's credentials or approve scans with them, not for everyone who
+// reads results, nor for an API token.
+func seesDASTIdentities(a *Actor, role rbac.Role) bool {
+	return a.Token == nil && (rbac.Can(rbac.ManageDASTTargets, a.OrgRole, role, false) || rbac.Can(rbac.ApproveDAST, a.OrgRole, role, false))
+}
+
+func withoutIdentities(actors []DASTActor) []DASTActor {
+	out := slices.Clone(actors)
+	for i := range out {
+		out[i].Identity = nil
+	}
+	return out
+}
+
+// hideDASTIdentities judges each approval by the caller's role in its project.
+func hideDASTIdentities(ctx context.Context, r Repo, a *Actor, rows []DASTApproval) error {
+	sees := map[uuid.UUID]bool{}
+	for i, x := range rows {
+		ok, known := sees[x.Target.ProjectID]
+		if !known {
+			role, err := r.ProjectRole(ctx, x.Target.ProjectID, a.UserID)
+			if err != nil {
+				return err
+			}
+			ok = seesDASTIdentities(a, role)
+			sees[x.Target.ProjectID] = ok
+		}
+		if !ok {
+			rows[i].Actors = withoutIdentities(x.Actors)
+		}
+	}
+	return nil
 }
 
 type DASTApprovalFilter struct {
@@ -148,6 +186,9 @@ func (s *Service) DASTApprovals(ctx context.Context, a *Actor, f DASTApprovalFil
 		for i := range rows {
 			rows[i].CanDecide = canDecideDAST(a, rows[i])
 		}
+		if err := hideDASTIdentities(ctx, r, a, rows); err != nil {
+			return err
+		}
 		out.Items, out.NextCursor = page(rows, limit, func(x DASTApproval) any {
 			return DASTApprovalCursor{CreatedAt: x.CreatedAt.T(), ID: x.ID}
 		})
@@ -167,23 +208,34 @@ func (s *Service) DASTTargetApprovals(ctx context.Context, a *Actor, projectID, 
 			return err
 		}
 		rows, err := r.DASTApprovals(ctx, DASTApprovalQuery{Vis: a.vis(), TargetID: &targetID, Now: s.now(), Limit: MaxLimit})
+		if err != nil {
+			return err
+		}
+		if err := hideDASTIdentities(ctx, r, a, rows); err != nil {
+			return err
+		}
 		for _, x := range rows {
 			x.CanDecide = canDecideDAST(a, x)
 			out.Items = append(out.Items, x)
 		}
-		return err
+		return nil
 	})
 	return out, err
 }
 
 // RequestDASTApproval asks a security lead to let the active profiles run on
-// the target's current version.
+// the target's current version, which the request names: else whoever changes
+// the target in the meantime gets a request of someone else for their own
+// change, and may approve it as the only person who has seen it.
 func (s *Service) RequestDASTApproval(ctx context.Context, a *Actor, projectID, targetID uuid.UUID, in CreateDASTApprovalInput) (DASTApproval, error) {
 	var out DASTApproval
 	if err := s.dastEnabled(); err != nil {
 		return out, err
 	}
 	fe := fieldErrors{}
+	if in.Version == nil || *in.Version < 1 {
+		fe.add("version", "is required: the version you read")
+	}
 	reason := strings.TrimSpace(in.Reason)
 	if n := utf8.RuneCountInString(reason); n < minReasonLen || n > maxDASTApprovalText || !validText(reason) {
 		fe.add("reason", "must be 20-2000 characters")
@@ -204,6 +256,9 @@ func (s *Service) RequestDASTApproval(ctx context.Context, a *Actor, projectID, 
 		}
 		if err := fe.err(); err != nil {
 			return err
+		}
+		if *in.Version != t.Version {
+			return errDASTVersionConflict()
 		}
 		if err := requireActiveTarget(ctx, r, t); err != nil {
 			return err

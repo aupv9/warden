@@ -107,6 +107,17 @@ async function asMember<T>(role: "owner" | "developer" | "viewer", fn: () => Pro
     web().my_role = before;
   }
 }
+/** Runs `fn`, then puts back the staging target's version, and the approvals a new one voids. */
+async function keepingStaging<T>(fn: () => Promise<T>): Promise<T> {
+  const before = { version: d.STAGING.version, versions: [...d.versions[d.STAGING.id]!], approvals: d.approvals.map((a) => ({ ...a })) };
+  try {
+    return await fn();
+  } finally {
+    d.STAGING.version = before.version;
+    d.versions[d.STAGING.id] = before.versions;
+    d.approvals.splice(0, d.approvals.length, ...before.approvals);
+  }
+}
 const approvalOf = (key: string, status: string) => d.approvals.find((a) => a.status === status && d.targets.find((t) => t.id === a.target_id)?.key === key)!;
 /** Buttons by their visible name; a disabled one isn't one that works. */
 const button = (html: string, name: string) => html.match(/<button[^>]*>.*?<\/button>/gs)?.find((b) => text(b).trim() === name);
@@ -248,11 +259,86 @@ describe("v0.9 dynamic targets", () => {
     const html = await render(`${staging()}/credentials`);
     for (const w of ["alice", "bob", "support", "Test sign-in", "The last sign-in worked"]) expect(text(html), w).toContain(w);
     const pw = Array.from({ length: 20 }, (_, i) => String.fromCharCode(97 + ((i * 5) % 26))).join("");
-    const made = await call("POST", api(d.STAGING, "/credentials"), { actor: "carol", kind: "basic", config: {}, is_default: false, secret: { username: "carol", password: pw } });
-    expect(made.status).toBe(201);
-    expect(JSON.stringify(made.json)).not.toContain(pw);
-    expect(await render(`${staging()}/credentials`)).not.toContain(pw);
-    expect((await call("DELETE", api(d.STAGING, `/credentials/${made.json.data!.id as string}`))).status).toBe(204);
+    await keepingStaging(async () => {
+      const made = await call("POST", api(d.STAGING, "/credentials"), { actor: "carol", kind: "basic", config: {}, is_default: false, secret: { username: "carol", password: pw } });
+      expect(made.status).toBe(201);
+      expect(JSON.stringify(made.json)).not.toContain(pw);
+      expect(await render(`${staging()}/credentials`)).not.toContain(pw);
+      expect((await call("DELETE", api(d.STAGING, `/credentials/${made.json.data!.id as string}`))).status).toBe(204);
+    });
+  });
+
+  it("credentials: another account or an unnameable one makes a new version, the same one's password doesn't", async () => {
+    const id = async (r: ReturnType<typeof call>) => (await r).json.data!.id as string;
+    const pw = Array.from({ length: 20 }, (_, i) => String.fromCharCode(97 + ((i * 7) % 26))).join("");
+    const bumped = async (cred: string, body: unknown) => {
+      const v = d.STAGING.version;
+      expect((await call("PATCH", api(d.STAGING, `/credentials/${cred}`), body)).status).toBe(200);
+      return d.STAGING.version - v;
+    };
+    await keepingStaging(async () => {
+      const carol = await id(call("POST", api(d.STAGING, "/credentials"), { actor: "carol", kind: "basic", config: {}, secret: { username: "carol", password: pw } }));
+      expect(await bumped(carol, { secret: { username: "carol", password: `${pw}2` } })).toBe(0);
+      expect(await bumped(carol, { secret: { username: "root\u202e", password: pw } })).toBe(1);
+      const dave = await id(call("POST", api(d.STAGING, "/credentials"), { actor: "dave", kind: "bearer", config: {}, secret: { value: pw } }));
+      expect(await bumped(dave, { secret: { value: `${pw}2` } })).toBe(1);
+
+      const html = await render(`${staging()}/credentials`);
+      expect(text(html)).toContain("alice@shop.acme.example");
+      expect(text(html)).toContain("root⟨U+202E⟩");
+      expect(text(html)).toContain("Warden can't tell whose it is");
+      expectInert(html);
+
+      // A login may not go where nothing may, whichever is saved first.
+      const under = { path: "/API/admin/reset/now", format: "form", fields: { u: "{username}", p: "{password}" } };
+      const refused = await call("POST", api(d.STAGING, "/credentials"), { actor: "erin", kind: "login", config: { login: under }, secret: { username: "erin", password: pw } });
+      expect(refused.json.error!.metadata!.fields).toHaveProperty(["config.login.path"]);
+      const later = await call("PATCH", api(d.STAGING), { version: d.STAGING.version, config: { ...d.STAGING.config, exclude_paths: ["/login"] } });
+      expect(later.json.error!.metadata!.fields).toHaveProperty(["config.exclude_paths"]);
+
+      for (const c of [carol, dave]) expect((await call("DELETE", api(d.STAGING, `/credentials/${c}`))).status).toBe(204);
+    });
+  });
+
+  it("an approver reads the account, a viewer only that there is one", async () => {
+    const a = approvalOf("shop-staging", "approved");
+    const page = `${org()}/dynamic-scans?tab=approved&id=${a.id}`;
+    const html = text(await render(page));
+    expect(html).toContain("alice as “alice@shop.acme.example”");
+    expect(html).toMatch(/bob \(Bearer token\)\s+Warden can't tell whose value it is/);
+    await asMember("viewer", async () => {
+      const t = text(await render(page));
+      expect(t).toMatch(/alice \(Login form, default\)\s+account not shown/);
+      expect(t).not.toContain("alice@shop");
+      for (const p of ["/versions", "/approvals"]) expect(JSON.stringify((await call("GET", api(d.STAGING, p))).json), p).not.toContain("alice@shop");
+    });
+  });
+
+  it("an approval is asked for the version the dialog shows", async () => {
+    const body = { reason: "Weekly full scan of staging until the release.", window: null, expires_in_days: 30 };
+    expect((await call("POST", api(d.STAGING, "/approvals"), body)).json.error!.metadata!.fields).toHaveProperty("version");
+    expect((await call("POST", api(d.STAGING, "/approvals"), { ...body, version: d.STAGING.version - 1 })).json.error!.code).toBe("VERSION_CONFLICT");
+
+    const { ApprovalForm } = await import("../routes/DynamicTarget");
+    const { Outlet } = await import("react-router");
+    const form = (live: number) => {
+      const qc = new QueryClient();
+      qc.setQueryData(qk.dastPart(db.ORG_ID, web().id, d.STAGING.id, "versions"), { pages: [{ items: d.versions[d.STAGING.id], next_cursor: null }], pageParams: [null] });
+      const at = { orgId: db.ORG_ID, projectId: web().id, targetId: d.STAGING.id };
+      const el = <ApprovalForm target={d.STAGING} onDone={() => undefined} />;
+      const router = createMemoryRouter([{ element: <Outlet context={{ target: { ...d.STAGING, version: live }, at }} />, children: [{ path: "/", element: el }] }]);
+      return renderToString(
+        <QueryClientProvider client={qc}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      );
+    };
+    const ok = form(d.STAGING.version);
+    expect(text(ok)).toContain("alice as “alice@shop.acme.example”");
+    expect(button(ok, "Send request")).not.toMatch(/ disabled/);
+    const stale = form(d.STAGING.version + 1);
+    expect(text(stale)).toContain("Someone changed this target.");
+    expect(button(stale, "Send request")).toMatch(/ disabled/);
   });
 
   it("scenarios: three results, changing methods marked, the author can't approve", async () => {

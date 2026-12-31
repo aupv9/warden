@@ -32,6 +32,10 @@ const (
 	maxSpecProblems      = 20
 	auditDASTTargetCheck = "dast.target_checked"
 	dastTargetRef        = "dast_target"
+	// maxSpecParses: API descriptions read at once by one API process. Reading
+	// one takes a core for up to seconds, which other requests need too.
+	maxSpecParses = 2
+	specWait      = 2 * time.Second
 )
 
 // dastTargetKey is dast_target.key.
@@ -108,6 +112,9 @@ type DASTActor struct {
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
 	IsDefault bool   `json:"is_default"`
+	// Identity is credentialIdentity when the version was made; nil also when
+	// the caller may not see it (seesDASTIdentities).
+	Identity *string `json:"identity"`
 }
 
 type DASTTargetVersion struct {
@@ -268,13 +275,35 @@ func (s *Service) defaultDASTConfig() dast.Config {
 }
 
 // dastSpec reads an uploaded API description and returns it as stored: what
-// Warden rendered, never the text itself.
-func dastSpec(fe fieldErrors, body string) []byte {
+// Warden rendered, never the text itself. It is the costliest check there is, so
+// it is made only for someone allowed to save the result, holds no transaction,
+// lock or database connection meanwhile (the caller checks everything again in
+// its own transaction), and runs a few at a time: when those are taken, the
+// caller hears it soon rather than waiting in line.
+func (s *Service) dastSpec(ctx context.Context, a *Actor, fe fieldErrors, body string, allowed func(Repo) error) ([]byte, error) {
+	if err := s.inOrg(ctx, a, allowed); err != nil {
+		return nil, err
+	}
 	if body == "" || len(body) > apispec.MaxBody || !validText(body) {
 		fe.add("api_spec", fmt.Sprintf("must be 1 to %d bytes of UTF-8 text", apispec.MaxBody))
-		return nil
+		return nil, nil
 	}
-	api, problems := apispec.Parse([]byte(body))
+	wait, cancel := context.WithTimeout(ctx, specWait)
+	defer cancel()
+	select {
+	case s.specSlots <- struct{}{}:
+		defer func() { <-s.specSlots }()
+	case <-wait.Done():
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, rateLimited(5*time.Second, "the server is reading other API descriptions; try again in a few seconds")
+	}
+	parse := s.cfg.DAST.ParseSpec
+	if parse == nil {
+		parse = apispec.Parse
+	}
+	api, problems := parse([]byte(body))
 	if len(problems) > 0 || api == nil {
 		var msgs []string
 		for i, p := range problems {
@@ -292,14 +321,14 @@ func dastSpec(fe fieldErrors, body string) []byte {
 			msgs = []string{"not an API description"}
 		}
 		fe.add("api_spec", strings.ToValidUTF8(strings.Join(msgs, "; "), ""))
-		return nil
+		return nil, nil
 	}
 	raw, ok := storable(api, apispec.MaxStored)
 	if !ok {
 		fe.add("api_spec", "is too large once references are resolved")
-		return nil
+		return nil, nil
 	}
-	return raw
+	return raw, nil
 }
 
 // DASTTargets lists a project's targets: the archived ones when archived is
@@ -364,13 +393,15 @@ func (s *Service) CreateDASTTarget(ctx context.Context, a *Actor, projectID uuid
 	}
 	var spec []byte
 	rawConfig := s.dastConfig(fe, config)
-	err = s.inOrg(ctx, a, func(r Repo) error {
-		if err := dastProject(ctx, r, a, projectID, rbac.ManageDASTTargets); err != nil {
-			return err
+	allowed := func(r Repo) error { return dastProject(ctx, r, a, projectID, rbac.ManageDASTTargets) }
+	if in.APISpec != nil {
+		if spec, err = s.dastSpec(ctx, a, fe, *in.APISpec, allowed); err != nil {
+			return out, err
 		}
-		// Parsed only for someone who may add a target: it is the costly check.
-		if in.APISpec != nil {
-			spec = dastSpec(fe, *in.APISpec)
+	}
+	err = s.inOrg(ctx, a, func(r Repo) error {
+		if err := allowed(r); err != nil {
+			return err
 		}
 		if err := fe.err(); err != nil {
 			return err
@@ -426,7 +457,7 @@ func dastTargetRoom(ctx context.Context, r Repo, projectID uuid.UUID, adding boo
 }
 
 // bumpDASTVersion makes a version with the same config after a change of who
-// signs in: an approval must not cover an identity its approver didn't see. The
+// signs in: an approval must not cover an account its approver didn't see. The
 // caller holds the target's lock.
 func (s *Service) bumpDASTVersion(ctx context.Context, r Repo, a *Actor, t DASTTarget) (int, error) {
 	config, ok := storable(normalConfig(t.Config), maxDASTConfig)
@@ -469,6 +500,16 @@ func (s *Service) UpdateDASTTarget(ctx context.Context, a *Actor, projectID, id 
 		*in.Config = normalConfig(*in.Config)
 		rawConfig = s.dastConfig(fe, *in.Config)
 	}
+	var spec []byte
+	if in.APISpec.Value != nil {
+		var err error
+		if spec, err = s.dastSpec(ctx, a, fe, *in.APISpec.Value, func(r Repo) error {
+			_, err := s.dastTarget(ctx, r, a, projectID, id, rbac.ManageDASTTargets, false)
+			return err
+		}); err != nil {
+			return out, err
+		}
+	}
 	err := s.inOrg(ctx, a, func(r Repo) error {
 		// Before the target's lock: adding a target takes them in this order too.
 		if in.Archived != nil && !*in.Archived {
@@ -482,10 +523,6 @@ func (s *Service) UpdateDASTTarget(ctx context.Context, a *Actor, projectID, id 
 		t, err := s.dastTarget(ctx, r, a, projectID, id, rbac.ManageDASTTargets, true)
 		if err != nil {
 			return err
-		}
-		var spec []byte
-		if in.APISpec.Value != nil {
-			spec = dastSpec(fe, *in.APISpec.Value)
 		}
 		if err := fe.err(); err != nil {
 			return err
@@ -505,6 +542,17 @@ func (s *Service) UpdateDASTTarget(ctx context.Context, a *Actor, projectID, id 
 			t.Environment, changed, newVersion = dast.Environment(*in.Environment), append(changed, "environment"), true
 		}
 		if in.Config != nil && !reflect.DeepEqual(*in.Config, normalConfig(t.Config)) {
+			creds, err := r.DASTCredentials(ctx, id)
+			if err != nil {
+				return err
+			}
+			for _, c := range creds {
+				for _, p := range signInPaths(c.Config) {
+					if dast.ExcludedPath(in.Config.ExcludePaths, p.path) {
+						return errField("config.exclude_paths", "the actor "+c.Actor+" signs in at "+p.path+": change its credential first")
+					}
+				}
+			}
 			t.Config, changed, newVersion = *in.Config, append(changed, "config"), true
 		}
 		if in.APISpec.Value != nil || in.APISpec.Set && t.APISpec != nil {
@@ -641,12 +689,19 @@ func (s *Service) DASTVersions(ctx context.Context, a *Actor, projectID, id uuid
 		if _, err := s.dastTarget(ctx, r, a, projectID, id, rbac.ViewResults, false); err != nil {
 			return err
 		}
+		role, err := projectAccess(ctx, r, a, projectID)
+		if err != nil {
+			return err
+		}
 		rows, err := r.DASTVersions(ctx, id, after, limit+1)
 		if err != nil {
 			return err
 		}
 		for i := range rows {
 			rows[i].Config = normalConfig(rows[i].Config)
+			if !seesDASTIdentities(a, role) {
+				rows[i].Actors = withoutIdentities(rows[i].Actors)
+			}
 		}
 		out.Items, out.NextCursor = page(rows, limit, func(v DASTTargetVersion) any { return DASTVersionCursor{Version: v.Version} })
 		return nil

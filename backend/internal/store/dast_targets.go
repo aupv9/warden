@@ -79,7 +79,8 @@ func (r *Repo) InsertDASTVersion(ctx context.Context, v service.NewDASTVersion) 
 	}
 	_, err := r.tx.Exec(ctx, `INSERT INTO dast_target_version (id, org_id, target_id, version, api_spec, config, created_by, created_at, actors)
 		VALUES ($1, $2, $3, $4, `+spec+`, $6, $7, $8,
-			(SELECT coalesce(jsonb_agg(jsonb_build_object('name', c.actor, 'kind', c.kind, 'is_default', c.is_default) ORDER BY c.actor), '[]')
+			(SELECT coalesce(jsonb_agg(jsonb_build_object('name', c.actor, 'kind', c.kind, 'is_default', c.is_default,
+				'identity', c.identity) ORDER BY c.actor), '[]')
 				FROM dast_credential c WHERE c.target_id = $3))`,
 		v.ID, v.OrgID, v.TargetID, v.Version, v.Spec, v.Config, v.CreatedBy, v.At)
 	return mapErr(err)

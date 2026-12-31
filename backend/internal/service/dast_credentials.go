@@ -51,6 +51,7 @@ type DASTCredential struct {
 	IsDefault  bool                  `json:"is_default"`
 	Kind       string                `json:"kind"`
 	Config     dast.CredentialConfig `json:"config"`
+	Identity   *string               `json:"identity"` // credentialIdentity
 	CreatedBy  UserRef               `json:"created_by"`
 	CreatedAt  Time                  `json:"created_at"`
 	UpdatedAt  Time                  `json:"updated_at"`
@@ -74,7 +75,7 @@ type DASTCredentialRepo interface {
 	// InsertDASTCredential returns an error wrapping ErrConflict when the target has the actor.
 	InsertDASTCredential(ctx context.Context, c DASTCredentialRecord) error
 	// UpdateDASTCredential writes is_default, kind, config and updated_at, and,
-	// with a new secret, it and its key id. It clears last_error.
+	// with a new secret, it, its key id and identity. It clears last_error.
 	UpdateDASTCredential(ctx context.Context, c DASTCredentialRecord) error
 	DeleteDASTCredential(ctx context.Context, id uuid.UUID) error
 	// ClearDefaultDASTCredential leaves the target without a default for the
@@ -256,6 +257,56 @@ func (c credentialChecker) login(l dast.Login, sec *dast.CredentialSecret) {
 	}
 }
 
+// credentialIdentity is the account on the target a secret belongs to, as an
+// approver may be shown it; nil when only the secret itself says whose it is.
+func credentialIdentity(kind string, sec dast.CredentialSecret) *string {
+	id := ""
+	switch kind {
+	case dast.CredBasic, dast.CredLogin:
+		// Some APIs take their key as the user name.
+		if id = sec.Username; id == sec.Password || secretIn(id) != "" {
+			return nil
+		}
+	case dast.CredOAuth2:
+		if id = sec.ClientID; id == sec.ClientSecret {
+			return nil
+		}
+	}
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
+type signInPath struct{ field, path string }
+
+// signInPaths are where the credential's requests go.
+func signInPaths(c dast.CredentialConfig) []signInPath {
+	var out []signInPath
+	if c.TokenPath != "" {
+		out = append(out, signInPath{"config.token_path", c.TokenPath})
+	}
+	if l := c.Login; l != nil {
+		out = append(out, signInPath{"config.login.path", l.Path})
+		if l.CSRFPath != "" {
+			out = append(out, signInPath{"config.login.csrf_path", l.CSRFPath})
+		}
+	}
+	return out
+}
+
+// signInExcluded: a sign-in is a POST with fields its author chose, sent
+// without an approval, so it may not go where the target says nothing may. The
+// other limits don't apply: a login is often outside include_paths, and always
+// a POST. Changing exclude_paths checks the same (UpdateDASTTarget).
+func signInExcluded(fe fieldErrors, c dast.CredentialConfig, exclude []string) {
+	for _, p := range signInPaths(c) {
+		if dast.ExcludedPath(exclude, p.path) {
+			fe.add(p.field, "is under one of the target's exclude_paths")
+		}
+	}
+}
+
 func validCredentialConfig(fe fieldErrors, cfg dast.CredentialConfig) {
 	if _, ok := storable(cfg, maxDASTCredentialConfig); !ok {
 		fe.add("config", "is too large")
@@ -315,6 +366,7 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 		}
 		validDASTCredential(fe, in.Kind, in.Config, &in.Secret)
 		validCredentialConfig(fe, in.Config)
+		signInExcluded(fe, in.Config, t.Config.ExcludePaths)
 		if err := fe.err(); err != nil {
 			return err
 		}
@@ -342,7 +394,7 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 		now := Time(s.now().UTC())
 		err = r.InsertDASTCredential(ctx, DASTCredentialRecord{OrgID: a.OrgID, TargetID: targetID, SecretEnc: enc, KeyID: keyID,
 			DASTCredential: DASTCredential{ID: id, Actor: in.Actor, IsDefault: isDefault, Kind: in.Kind, Config: in.Config,
-				CreatedBy: UserRef{ID: a.UserID}, CreatedAt: now, UpdatedAt: now}})
+				Identity: credentialIdentity(in.Kind, in.Secret), CreatedBy: UserRef{ID: a.UserID}, CreatedAt: now, UpdatedAt: now}})
 		if errors.Is(err, ErrConflict) {
 			return errConflict("this target already has credentials for the actor " + in.Actor)
 		}
@@ -366,7 +418,10 @@ func (s *Service) CreateDASTCredential(ctx context.Context, a *Actor, projectID,
 // UpdateDASTCredential changes how an actor signs in or makes it the default.
 // A new kind or config needs the secret again: else someone who can't know it
 // could have it sent where they read it, such as to another path as a field of
-// their choice. A new secret alone is the same actor: the version stays.
+// their choice. The version, and with it an approval, stays only when nothing
+// but the password behind the same user name or client id changed. A new header,
+// bearer or cookie value may be anyone's, even if it is the old one: saying
+// which would tell a guesser.
 func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID, targetID, id uuid.UUID, in UpdateDASTCredentialInput) (DASTCredential, error) {
 	var out DASTCredential
 	if err := s.dastEnabled(); err != nil {
@@ -402,7 +457,13 @@ func (s *Service) UpdateDASTCredential(ctx context.Context, a *Actor, projectID,
 		if in.Secret != nil {
 			validDASTCredential(fe, c.Kind, c.Config, in.Secret)
 			validCredentialConfig(fe, c.Config)
+			signInExcluded(fe, c.Config, t.Config.ExcludePaths)
 			changed = append(changed, "secret")
+			identity := credentialIdentity(c.Kind, *in.Secret)
+			if identity == nil || c.Identity == nil || *identity != *c.Identity {
+				changed = append(changed, "identity")
+			}
+			c.Identity = identity
 		}
 		if in.IsDefault != nil && *in.IsDefault != c.IsDefault {
 			if !*in.IsDefault {
@@ -490,7 +551,9 @@ func (s *Service) DeleteDASTCredential(ctx context.Context, a *Actor, projectID,
 
 // TestDASTCredential queues a sign-in by the egress proxy: the API never uses
 // the credential itself. It sends the secret to the host, so the host must be
-// verified; it attacks nothing, so it needs no approval.
+// verified. It runs no scanner, so it needs no approval; but its path and
+// fields are what a manager of the target chose, which is why it is limited per
+// hour, audited and never goes under exclude_paths.
 func (s *Service) TestDASTCredential(ctx context.Context, a *Actor, projectID, targetID, id uuid.UUID) (DASTCredential, error) {
 	var out DASTCredential
 	if err := s.dastEnabled(); err != nil {

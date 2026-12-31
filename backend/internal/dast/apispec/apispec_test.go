@@ -382,6 +382,80 @@ func TestReferenceBombs(t *testing.T) {
 	}
 }
 
+// A long part of the document, read again by thousands of references to it,
+// must not cost its length each time: it kept a core of the API busy for minutes.
+func TestSharedPartsAreReadOnce(t *testing.T) {
+	const big = 600_000
+	join := func(n int, f func(i int) string) string {
+		var b strings.Builder
+		for i := range n {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(f(i))
+		}
+		return b.String()
+	}
+	same := func(n int, s string) string { return join(n, func(int) string { return s }) }
+	paths := func(n int, item string) string {
+		return "{" + join(n, func(i int) string { return fmt.Sprintf(`"/%d":%s`, i, item) }) + "}"
+	}
+	doc := func(paths, rest string) string {
+		return `{"openapi":"3.0.0","info":{"title":"t"},"paths":` + paths + `,` + rest + `}`
+	}
+	// props is a body of n properties, all of the schema #/x.
+	props := func(n int, x string) string {
+		return doc(`{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/0"}}}}}}}`,
+			`"components":{`+join((n+399)/400, func(i int) string {
+				return fmt.Sprintf(`"%d":{"properties":{"next":{"$ref":"#/components/%d"},%s}}`, i, i+1, join(400, func(j int) string { return fmt.Sprintf(`"p%d":{"$ref":"#/x"}`, j) }))
+			})+fmt.Sprintf(`,"%d":{}},"x":`, (n+399)/400)+x)
+	}
+	long := strings.Repeat("a", big)
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"equal enum values":    {props(2000, `{"type":"string","enum":[`+same(150_000, `"a"`)+`]}`), true},
+		"useless enum values":  {props(2000, `{"type":"string","enum":[`+same(150_000, `{}`)+`]}`), true},
+		"long reference":       {doc(`{"/a":{"get":{"parameters":[`+same(99, `{"$ref":"#/x"}`)+`]}}}`, `"x":{"$ref":"#/`+long[:400_000]+`"},"`+long[:400_000]+`":{"in":"query","name":"q"}`), true},
+		"types":                {props(2000, `{"type":[`+same(150_000, `"x"`)+`]}`), false},
+		"null alternatives":    {props(2000, `{"oneOf":[`+same(40_000, `{"type":"null"}`)+`]}`), false},
+		"allOf of nothing":     {props(2000, `{"allOf":[`+same(150_000, `0`)+`]}`), false},
+		"examples":             {props(2000, `{"examples":{`+join(50_000, func(i int) string { return fmt.Sprintf(`"%d":0`, i) })+`}}`), false},
+		"required":             {props(2000, `{"required":["`+long+`"]}`), true},
+		"long property":        {props(2000, `{"properties":{"`+long+`":{}}}`), true},
+		"equal parameters":     {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"parameters":[`+same(20_000, `{"in":"query","name":"q"}`)+`]}`), false},
+		"long parameter name":  {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"parameters":[{"in":"header","name":"content-`+long+`"}]}`), false},
+		"long parameter place": {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"parameters":[{"in":"`+long+`","name":"q"}]}`), true},
+		"security":             {doc(paths(3000, `{"get":{}}`), `"security":[`+same(70_000, `{"a":0}`)+`]`), false},
+		"media types":          {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"post":{"requestBody":{"content":{`+join(50_000, func(i int) string { return fmt.Sprintf(`"%d":0`, i) })+`}}}}`), false},
+		"long media type":      {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"post":{"requestBody":{"content":{"`+long+`":0}}}}`), true},
+		"server variables":     {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"servers":[{"url":"/v","variables":{`+join(30_000, func(i int) string { return fmt.Sprintf(`"%d":{"default":""}`, i) })+`}}]}`), false},
+		"long server":          {doc(paths(3000, `{"$ref":"#/x"}`), `"x":{"get":{},"servers":[{"url":"`+long+`"}]}`), false},
+		"many path parameters": {openapi(`{"` + strings.ReplaceAll(join(80_000, func(i int) string { return fmt.Sprintf(`/{%d}`, i) }), ",", "") + `":{"get":{}}}`), false},
+	} {
+		if len(c.body) > MaxBody {
+			t.Errorf("%s: %d bytes are refused by their size", name, len(c.body))
+			continue
+		}
+		start := time.Now()
+		a, ps := Parse([]byte(c.body))
+		if (a != nil) != c.ok {
+			t.Errorf("%s: %.300v", name, ps)
+		}
+		if d := time.Since(start); d > 15*time.Second {
+			t.Errorf("%s took %s", name, d)
+		} else {
+			t.Logf("%s: %d bytes, %s", name, len(c.body), d)
+		}
+	}
+	// An ordinary enum used all over a large API is no attack.
+	a := mustParse(t, props(6000, `{"type":"string","enum":[`+join(250, func(i int) string { return fmt.Sprintf(`"C%d"`, i) })+`]}`))
+	if e := a.Operations[0].Body.Properties["p7"]; len(e.Enum) != maxEnum {
+		t.Fatalf("%+v", e)
+	}
+}
+
 func TestSecretExamplesAreDropped(t *testing.T) {
 	// Built here: nothing in the repository looks like a credential.
 	jwt := "ey" + "Jhb" + strings.Repeat("Aa1", 10)
@@ -570,7 +644,11 @@ func FuzzParse(f *testing.F) {
 		if len(body) > 32<<10 {
 			return
 		}
+		start := time.Now()
 		a, ps := Parse(body)
+		if d := time.Since(start); d > 10*time.Second {
+			t.Fatalf("%d bytes took %s", len(body), d)
+		}
 		if (a == nil) == (len(ps) == 0) || len(ps) > maxProblems {
 			t.Fatalf("%v %v", a, ps)
 		}

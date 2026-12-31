@@ -161,6 +161,8 @@ export function useRequestDastApproval(r: TargetRef) {
     mutationFn: (body: CreateDastApprovalBody) => api<DastApproval>(`${at(r)}/approvals`, { method: "POST", body }),
     meta: INLINE,
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.dast(r.orgId) }),
+    // A refusal (VERSION_CONFLICT) means the page's idea of the target is old.
+    onError: () => qc.invalidateQueries({ queryKey: qk.dastTarget(r.orgId, r.projectId, r.targetId) }),
   });
 }
 
@@ -200,7 +202,8 @@ const credentialsKey = (r: TargetRef) => qk.dastPart(r.orgId, r.projectId, r.tar
 function afterCredentials(qc: QueryClient, r: TargetRef) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: credentialsKey(r) }),
-    // The target lists its actors, and changing one makes a new version, which no approval covers.
+    // The target lists its actors, and changing one, or whom it signs in as, makes a new version,
+    // which no approval covers.
     qc.invalidateQueries({ queryKey: qk.dastTarget(r.orgId, r.projectId, r.targetId) }),
   ]);
 }

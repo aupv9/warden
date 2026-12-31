@@ -19,8 +19,11 @@ const (
 	maxEnum       = 50  // values kept
 	maxRefHops    = 16
 	// maxVisits bounds the work of expanding references: a few of them can
-	// describe an exponentially large schema.
-	maxVisits = 200_000
+	// describe an exponentially large schema. Whatever a reference can make
+	// Warden read again is charged for (spend), read once (enums, refs) or
+	// refused by its length, or a small document costs minutes.
+	maxVisits = 300_000
+	maxServer = 4096 // bytes of a server's URL
 )
 
 // schemaDepths are tried in turn until the expanded API fits: a recursive or
@@ -36,6 +39,19 @@ type builder struct {
 
 	visits, size int
 	over         bool // over budget: whatever is built now is thrown away
+
+	refs  map[*node]*node // where each $ref leads
+	enums map[enumKey]enumValues
+}
+
+type enumKey struct {
+	list *node
+	typ  string
+}
+
+type enumValues struct {
+	list []any
+	size int
 }
 
 func parseOpenAPI(p *problems, body []byte, limit int) *API {
@@ -72,7 +88,7 @@ func parseOpenAPI(p *problems, body []byte, limit int) *API {
 		return nil
 	}
 	for _, d := range schemaDepths {
-		b := &builder{problems: &problems{}, root: root, v2: v2, depth: d}
+		b := &builder{problems: &problems{}, root: root, v2: v2, depth: d, refs: map[*node]*node{}, enums: map[enumKey]enumValues{}}
 		api := b.api()
 		if len(b.list) > 0 {
 			p.list = b.list
@@ -124,7 +140,11 @@ func (b *builder) deref(n *node) *node {
 			b.node(r, "reference %s goes round in a circle", quote(r.text))
 			return nil
 		}
-		to := b.pointer(r.text)
+		to, known := b.refs[r]
+		if !known {
+			to = b.pointer(r.text)
+			b.refs[r] = to
+		}
 		if to == nil {
 			b.node(r, "reference %s: not found in the document", quote(r.text))
 			return nil
@@ -174,6 +194,9 @@ func (b *builder) api() *API {
 	}
 	seen := map[string]bool{}
 	for _, raw := range slices.Sorted(slices.Values(paths.keys)) {
+		if b.over {
+			return api
+		}
 		if strings.HasPrefix(raw, "x-") {
 			continue
 		}
@@ -217,7 +240,7 @@ func (b *builder) api() *API {
 			}
 		}
 	}
-	if len(api.Operations) == 0 {
+	if len(api.Operations) == 0 && !b.over {
 		b.node(paths, "the description has no operations")
 	}
 	unifyNames(api.Operations)
@@ -248,16 +271,23 @@ func (b *builder) base(n *node, def string) (string, bool) {
 		}
 		at = servers.list[0].get("url")
 		raw = at.str()
-		vars := servers.list[0].get("variables")
-		if vars != nil {
+		if vars := servers.list[0].get("variables"); vars != nil {
+			b.spend(len(vars.keys))
 			for _, k := range vars.keys {
-				if v := vars.fields[k].get("default"); v != nil {
-					raw = strings.ReplaceAll(raw, "{"+k+"}", v.text)
-				}
-				if len(raw) > 4096 {
+				if len(raw) > maxServer || b.over {
 					break
 				}
+				if v := vars.fields[k].get("default"); v != nil && len(k) < len(raw) {
+					raw = strings.ReplaceAll(raw, "{"+k+"}", v.text)
+				}
 			}
+		}
+		if b.over {
+			return "", false
+		}
+		if len(raw) > maxServer {
+			b.node(at, "the server's URL %s is longer than %d bytes", quote(raw), maxServer)
+			return "", false
 		}
 		if i := strings.Index(raw, "://"); i >= 0 {
 			_, path, _ := strings.Cut(raw[i+3:], "/")
@@ -288,7 +318,10 @@ func joinPath(base, raw string) (path string, names []string, bad string) {
 	if !strings.HasPrefix(raw, "/") {
 		return "", nil, "must start with /"
 	}
-	path = base + raw
+	const plainly = "must be written plainly: at most 512 characters, no query, no %-escapes, no empty, . or .. segments"
+	if path = base + raw; len(path) > 512 {
+		return "", nil, plainly
+	}
 	segs := strings.Split(path, "/")
 	for i, s := range segs {
 		m := pathParam.FindStringSubmatch(s)
@@ -304,7 +337,7 @@ func joinPath(base, raw string) (path string, names []string, bad string) {
 		}
 	}
 	if !dast.ValidPath(strings.Join(segs, "/")) || !dast.ValidPath(strings.NewReplacer("{", "", "}", "").Replace(path)) || !plain(path, 512) {
-		return "", nil, "must be written plainly: at most 512 characters, no query, no %-escapes, no empty, . or .. segments"
+		return "", nil, plainly
 	}
 	return path, names, ""
 }
@@ -374,7 +407,7 @@ func (b *builder) operation(method, path string, names []string, item, op, globa
 	if sec == nil {
 		sec = global
 	}
-	o.Secured = secured(sec)
+	o.Secured = b.secured(sec)
 
 	var form *Schema
 	seen := map[[2]string]bool{}
@@ -383,12 +416,22 @@ func (b *builder) operation(method, path string, names []string, item, op, globa
 		if list == nil {
 			continue
 		}
+		if b.spend(len(list.list)); b.over {
+			return o
+		}
 		for _, ref := range list.list {
 			pn := b.deref(ref)
 			if pn == nil {
 				continue
 			}
 			in, name := pn.get("in").str(), pn.get("name").str()
+			if !slices.Contains(paramPlaces, in) { // cookie: the proxy owns them
+				continue
+			}
+			if len(name) > maxName {
+				b.node(pn, "parameter %s: the name must be 1 to %d printable characters", quote(name), maxName)
+				continue
+			}
 			if seen[[2]string{in, name}] {
 				continue
 			}
@@ -410,21 +453,19 @@ func (b *builder) operation(method, path string, names []string, item, op, globa
 					b.node(pn, "header parameter %s is not a valid header name", quote(name))
 					continue
 				}
-			case "query", "formData":
 			case "body":
 				if b.v2 {
 					o.Body, o.BodyType = b.schema(pn.get("schema"), "", nil, 0), jsonType
 				}
-				continue
-			default: // cookie: the proxy owns them
 				continue
 			}
 			if !plain(name, maxName) {
 				b.node(pn, "parameter %s: the name must be 1 to %d printable characters", quote(name), maxName)
 				continue
 			}
-			s, hint := pn.get("schema"), exampleOf(pn)
+			s, hint := pn.get("schema"), b.example(pn)
 			if c := pn.get("content"); s == nil && c != nil && len(c.keys) > 0 {
+				b.spend(len(c.keys))
 				s = c.fields[slices.Min(c.keys)].get("schema")
 			}
 			if b.v2 {
@@ -469,16 +510,25 @@ const (
 	formType = "application/x-www-form-urlencoded"
 )
 
+// paramPlaces are where a parameter Warden sends can be.
+var paramPlaces = []string{"path", "header", "query", "formData", "body"}
+
 // consumesForm: a Swagger form that must be multipart isn't one Warden sends.
 func (b *builder) consumesForm(op *node) bool {
 	c := op.get("consumes")
 	if c == nil {
 		c = b.root.get("consumes")
 	}
+	if c != nil {
+		b.spend(len(c.list))
+	}
 	return c == nil || len(c.list) == 0 || slices.ContainsFunc(c.list, func(n *node) bool { return mediaType(n.str()) == formType })
 }
 
 func mediaType(s string) string {
+	if len(s) > 256 {
+		return ""
+	}
 	s, _, _ = strings.Cut(strings.ToLower(s), ";")
 	s = strings.TrimSpace(s)
 	if s == "*/*" || strings.HasPrefix(s, "application/") && strings.HasSuffix(s, "+json") {
@@ -499,29 +549,31 @@ func (b *builder) requestBody(o *Operation, op *node) {
 	if content == nil || content.kind != kindMap {
 		return
 	}
+	b.spend(len(content.keys))
 	for _, want := range []string{jsonType, formType} {
 		for _, k := range slices.Sorted(slices.Values(content.keys)) {
 			if mediaType(k) != want {
 				continue
 			}
 			m := content.fields[k]
-			o.Body, o.BodyType = b.schema(m.get("schema"), "", exampleOf(m), 0), want
+			o.Body, o.BodyType = b.schema(m.get("schema"), "", b.example(m), 0), want
 			return
 		}
 	}
 }
 
 // secured: some requirement, and none that is empty (anonymous access).
-func secured(sec *node) bool {
+func (b *builder) secured(sec *node) bool {
 	if sec == nil || len(sec.list) == 0 {
 		return false
 	}
+	b.spend(len(sec.list))
 	return !slices.ContainsFunc(sec.list, func(n *node) bool { return len(n.keys) == 0 })
 }
 
-// exampleOf is the example of a parameter or media type: example, or the
+// example is the example of a parameter or media type: example, or the
 // value of the first of examples.
-func exampleOf(n *node) *node {
+func (b *builder) example(n *node) *node {
 	if n == nil {
 		return nil
 	}
@@ -533,6 +585,7 @@ func exampleOf(n *node) *node {
 			return es.list[0]
 		}
 		if len(es.keys) > 0 {
+			b.spend(len(es.keys))
 			return es.fields[slices.Min(es.keys)].get("value")
 		}
 	}
@@ -547,7 +600,7 @@ type view struct {
 	items               *node
 	names               []string
 	props               map[string]*node
-	required            []string
+	required            map[string]bool
 }
 
 func setIf(dst **node, v *node) {
@@ -563,7 +616,7 @@ func (b *builder) fold(v *view, n *node, seen map[*node]bool) {
 	seen[n] = true
 	b.spend(1 + len(n.keys))
 	if v.typ == "" {
-		v.typ = typeOf(n)
+		v.typ = b.typeOf(n)
 	}
 	if f := n.get("format").str(); v.format == "" && formatName.MatchString(f) {
 		v.format = f
@@ -573,7 +626,7 @@ func (b *builder) fold(v *view, n *node, seen map[*node]bool) {
 		enum = &node{kind: kindList, list: []*node{n.get("const")}}
 	}
 	setIf(&v.enum, enum)
-	setIf(&v.example, exampleOf(n))
+	setIf(&v.example, b.example(n))
 	setIf(&v.example, n.get("default"))
 	setIf(&v.min, n.get("minimum"))
 	setIf(&v.max, n.get("maximum"))
@@ -584,6 +637,9 @@ func (b *builder) fold(v *view, n *node, seen map[*node]bool) {
 	if ps := n.get("properties"); ps != nil {
 		b.spend(len(ps.keys))
 		for _, k := range ps.keys {
+			if len(k) > maxName { // dropped by properties anyway
+				continue
+			}
 			if _, dup := v.props[k]; !dup {
 				if v.props == nil {
 					v.props = map[string]*node{}
@@ -596,10 +652,16 @@ func (b *builder) fold(v *view, n *node, seen map[*node]bool) {
 	if r := n.get("required"); r != nil {
 		b.spend(len(r.list))
 		for _, x := range r.list {
-			v.required = append(v.required, x.str())
+			if v.required == nil {
+				v.required = map[string]bool{}
+			}
+			if k := x.str(); len(k) <= maxName {
+				v.required[k] = true
+			}
 		}
 	}
 	if all := n.get("allOf"); all != nil {
+		b.spend(len(all.list))
 		for _, c := range all.list {
 			b.fold(v, c, seen)
 		}
@@ -607,6 +669,7 @@ func (b *builder) fold(v *view, n *node, seen map[*node]bool) {
 	// One alternative is enough to build a request the server accepts.
 	for _, k := range []string{"oneOf", "anyOf"} {
 		if alt := n.get(k); alt != nil {
+			b.spend(len(alt.list))
 			for _, c := range alt.list {
 				if t := c.get("type"); t != nil && (t.kind == kindNull || t.text == "null") {
 					continue
@@ -623,9 +686,10 @@ var (
 	formatName  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
 )
 
-func typeOf(n *node) string {
+func (b *builder) typeOf(n *node) string {
 	t := n.get("type")
 	if t != nil && t.kind == kindList { // 3.1: [string, "null"]
+		b.spend(len(t.list))
 		for _, x := range t.list {
 			if slices.Contains(schemaTypes, x.str()) {
 				return x.text
@@ -708,23 +772,38 @@ func (b *builder) schema(n *node, name string, hint *node, depth int) *Schema {
 	}
 	s.Format = v.format
 	if v.enum != nil {
-		for _, e := range v.enum.list {
-			x := e.value(s.Type)
-			if x == nil || slices.Contains(s.Enum, x) {
-				continue
-			}
-			if len(s.Enum) == maxEnum {
-				break
-			}
-			b.size += len(e.text) + 4
-			s.Enum = append(s.Enum, x)
-		}
+		e := b.enum(v.enum, s.Type)
+		b.size += e.size
+		s.Enum = e.list
 	}
 	if x := hint.value(s.Type); x != nil && !secretNames.MatchString(name) && (s.Enum == nil || slices.Contains(s.Enum, x)) {
 		b.size += len(hint.text) + 12
 		s.Example = x
 	}
 	return s
+}
+
+// enum is the values of an enum worth keeping. One may be long and referenced
+// thousands of times, so it is read once.
+func (b *builder) enum(list *node, typ string) enumValues {
+	key := enumKey{list, typ}
+	out, known := b.enums[key]
+	if known {
+		return out
+	}
+	for _, e := range list.list {
+		x := e.value(typ)
+		if x == nil || slices.Contains(out.list, x) {
+			continue
+		}
+		if len(out.list) == maxEnum {
+			break
+		}
+		out.size += len(e.text) + 4
+		out.list = append(out.list, x)
+	}
+	b.enums[key] = out
+	return out
 }
 
 func (b *builder) properties(s *Schema, v view, name string, hint *node, depth int) {
@@ -745,7 +824,7 @@ func (b *builder) properties(s *Schema, v view, name string, hint *node, depth i
 		if b.over {
 			return
 		}
-		if slices.Contains(v.required, k) {
+		if v.required[k] {
 			s.Required = append(s.Required, k)
 			b.size += len(k) + 3
 		}
