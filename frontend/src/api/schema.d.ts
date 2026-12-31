@@ -3344,7 +3344,7 @@ export interface components {
             max_connections: number;
             max_requests: number;
             max_minutes: number;
-            /** @description A scan that saw fewer endpoints answer doesn't pass the gate. */
+            /** @description A scan that saw fewer endpoints answer doesn't pass the gate; one that saw none (and ran no scenario) never does. */
             min_endpoints: number;
             allow_invalid_tls: boolean;
             auth_check: components["schemas"]["DastAuthCheck"] | null;

@@ -180,7 +180,7 @@ func TestProofAndGate(t *testing.T) {
 		t.Error("a truncated scan proves nothing")
 	}
 	cut := CutTime
-	for want, s := range map[string]Summary{"": {Auth: AuthOK}, "truncated": {Truncated: &cut}, "auth": {Auth: AuthLost}, "coverage": {MinEndpoints: 1},
+	for want, s := range map[string]Summary{"": {Auth: AuthOK, Endpoints: 1}, "truncated": {Truncated: &cut}, "auth": {Auth: AuthLost}, "coverage": {MinEndpoints: 1},
 		"inconclusive": {Scenarios: []ScenarioOutcome{{Result: Inconclusive}}}} {
 		if got := s.GateProblem(); got != want {
 			t.Errorf("%q, want %q", got, want)
@@ -194,6 +194,14 @@ func TestProofAndGate(t *testing.T) {
 		if GateProblem("failed", &s) != "" {
 			t.Error("a failed scan needs no reason")
 		}
+	}
+	// Nothing answered: not a scan, although the target asks for no minimum.
+	if got := (Summary{Auth: AuthOK}).GateProblem(); got != "coverage" {
+		t.Errorf("no endpoints: %q", got)
+	}
+	// Every request refused is what "customers can't see this page" passes with.
+	if got := (Summary{Scenarios: []ScenarioOutcome{{Result: Passed}}}).GateProblem(); got != "" {
+		t.Errorf("a scenario of refusals: %q", got)
 	}
 	if !Staging.Allows(Scenario) || Production.Allows(Scenario) || !Production.Allows(Full) || Environment("x").Allows(Passive) {
 		t.Error("environment rules")

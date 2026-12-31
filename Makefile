@@ -8,10 +8,10 @@ LDFLAGS := -s -w -X $(HEALTH).Version=$(VERSION) -X $(HEALTH).Commit=$(shell git
 # Colima: testcontainers needs the VM-side socket path for its reaper container.
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ?= /var/run/docker.sock
 
-.PHONY: help setup env up idp down migrate api worker web test test-int lint vulncheck build web-dist build-webui image image-smoke mirror selfscan selfscan-release e2e backup-drill fuzz clean
+.PHONY: help setup env up idp down migrate api worker web test test-int lint vulncheck build web-dist build-webui image image-smoke mirror selfscan selfscan-release e2e dast-e2e backup-drill fuzz clean
 
 help:  ## Show targets
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
 
 setup:  ## Download Go modules + install frontend deps (lockfile, no scripts)
 	$(GO) mod download
@@ -86,6 +86,9 @@ selfscan-release:  ## Release gate: 0 Critical and 0 un-baselined High
 
 e2e:  ## End-to-end smoke test against the running dev stack (see scripts/e2e.sh)
 	./scripts/e2e.sh
+
+dast-e2e:  ## Dynamic scans on gVisor against a vulnerable app (needs `make mirror`; see scripts/dast-e2e.sh)
+	./scripts/dast-e2e.sh
 
 backup-drill:  ## Back up a throwaway database, restore it into another, verify (Docker; scripts/backup-drill.sh)
 	./scripts/backup-drill.sh

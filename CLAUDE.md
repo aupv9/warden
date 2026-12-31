@@ -47,6 +47,14 @@ go under `[Unreleased]` in `CHANGELOG.md`.
   worker.Sandbox; a new ToolSpec field must work in both (PodSpec golden test). Scanner Pods keep
   every hardening field; the worker's Role stays Pods + pods/exec in the sandbox namespace.
   Anything crossing `warden-sandbox-io` is hostile. Chart changes: `deploy/helm/test/run.sh`.
+- Dynamic scans (`internal/dast`, job `run_dast`, queue `dast`): scanners get no upload or source and reach only
+  the scan's `warden-egress`, which decides every request again; never rely on a scanner's own scope settings.
+  Scanners never see a credential: it is the proxy's, and what they output passes Gitleaks before it is stored.
+  API and worker both check verification, approval, window and pause. Auto-fix only through `dast.Proof.Fixed`;
+  a scan that didn't look must fail `dast.GateProblem`. A target change makes a new version, which voids the
+  approval. New ZAP rules go in `zap/rules.json` (on, or off with a reason), Nuclei templates through
+  `nuclei/selecttemplates`. Scenarios are data like org rules: no scripts, regexes or loops.
+  Verify with `make dast-e2e` (gVisor, Docker 28+, mirror; CI job `dast`).
 - Org scan rules (`internal/rules`): only ever accept a subset that adds findings (never allowlists,
   ignores, paths, fixes); a scanner only sees what `rules.Render` produced from parsed rules; ids are
   `org.<key>`; an `org.*` issue is auto-fixed only by a scan whose `org_rules` lists that rule.
@@ -56,7 +64,7 @@ go under `[Unreleased]` in `CHANGELOG.md`.
 - This is a security product, and its own security beats features. Keep the invariants in
   README "Security invariants".
 - Hostile-input code (`zipcheck`, `imagecheck`, `bundlecheck`, `sarif`, `trivyjson`, `sbom`, `redact`,
-  `intel`, `webhook` URL checks, the CLI's PR/MR comment text, the CSV export's cells) must have tests for
+  `intel`, everything a target or DAST tool sends to `dast/*`, `webhook` URL checks, the CLI's PR/MR comment text, the CSV export's cells) must have tests for
   the attack, not just the happy path, and a fuzz target that asserts a property (not only "no panic");
   `make fuzz` / CI job `fuzz`. Commit a crasher from `testdata/fuzz/` with its fix. Only `zipcheck` extracts archives (and `sandboxio`, the Kubernetes sandbox's tar streams, under the same rules); `imagecheck` validates `docker save` tarballs and
   `bundlecheck` git bundles without unpacking them (Trivy / git read them in the sandbox).

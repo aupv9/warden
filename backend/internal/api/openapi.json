@@ -4972,7 +4972,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100000,
-            "description": "A scan that saw fewer endpoints answer doesn't pass the gate."
+            "description": "A scan that saw fewer endpoints answer doesn't pass the gate; one that saw none (and ran no scenario) never does."
           },
           "allow_invalid_tls": {
             "type": "boolean"

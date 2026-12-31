@@ -7,7 +7,8 @@ container image saved with `docker save`); Warden runs [Gitleaks](https://github
 tracked issue with an owner, an SLA and an audit trail. Each scan also yields CycloneDX and SPDX
 SBOMs and updates an org-wide component inventory; packages listed as malicious by OSV become
 Critical issues, an org can turn licenses it doesn't accept into issues, and dependency issues are
-ranked by CISA KEV and FIRST EPSS.
+ranked by CISA KEV and FIRST EPSS. Optionally, [dynamic scans](#dynamic-scans-dast) test running
+applications you control with ZAP, Nuclei and your own business scenarios.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Go 1.27](https://img.shields.io/badge/go-1.27-00ADD8.svg)
@@ -26,9 +27,11 @@ that threat model instead of bolting it on:
 - **Hostile archives are expected.** Uploads are validated before anything touches them:
   zip-slip, zip bombs (ratio and total size, counted on real bytes, not headers), symlinks,
   encrypted entries, duplicate entries and absurd paths are all rejected or neutralized.
-- **Scanners can't escape or phone home.** Each scanner runs in its own container under
+- **Scanners can't escape or phone home.** Each scanner that reads an upload runs in its own container under
   gVisor (`runsc`) with no network, a read-only root filesystem, a non-root user, no Linux
   capabilities, `no-new-privileges` and pids/CPU/memory limits. Images are pinned by digest.
+  A dynamic scanner reads no upload and reaches only its scan's own proxy, which holds it to the
+  approved target.
 - **Uploads can't silence their own scan.** Scanner configs are explicit; in-repo
   `.gitleaks.toml`, `.gitleaksignore` and `nosemgrep` comments are ignored.
 - **Secrets never leave the sandbox.** Gitleaks is the only secret scanner. Its output is
@@ -97,8 +100,8 @@ go -C backend run ./cmd/warden-admin org create --name "Acme" --admin you@exampl
 the release image too: with the production Compose, `docker compose -f docker-compose.prod.yml
 run --rm --entrypoint /usr/local/bin/warden-admin api org create …`.
 `warden-admin audit verify --org <org id>` checks an organization's audit-log hash chain.
-`warden-admin secrets rotate` re-encrypts every webhook URL and secret, and every registry
-password, under the current
+`warden-admin secrets rotate` re-encrypts every webhook URL and secret, every registry
+password and every credential of a dynamic target, under the current
 `WARDEN_SECRETS__KEY` (see "Webhooks and Slack").
 `warden-admin org set-role --org <org id> --email them@example.com --role org_admin` is the
 break-glass path when nobody who manages members can sign in (for example, an admin lost
@@ -131,6 +134,7 @@ docker compose -f docker-compose.prod.yml --profile core --profile s3 --profile 
 | `core` | Postgres, `migrate` (one-shot; the others wait for it), `api` (web UI and API), Caddy (TLS with automatic certificates, HSTS) |
 | `s3` | SeaweedFS and a one-shot bucket init. Leave it out to use another S3 store (delete `sites/s3.caddy`; the bucket needs CORS `PUT` from the web UI's origin) |
 | `scanner` | the worker |
+| `dast` | `worker-dast`, a worker for dynamic scans only (optional, see "Operating dynamic scans") |
 | `mirror` | one-shot `scripts/sync-mirror.sh`; run it daily (`systemd/warden-mirror.timer`) |
 
 - **The worker is root on its host.** It holds the Docker socket to start scanner containers.
@@ -215,6 +219,9 @@ Metrics have no org, project or user labels:
 | `warden_tool_runs_total` | `tool`, `status` |
 | `warden_webhook_deliveries_total` | `status` (`delivered`, `retrying`, `failed`) |
 | `warden_notifications_sent_total` | `channel` (`in_app`, `email`, `webhook`) |
+| `warden_dast_requests_total`, `warden_dast_blocked_requests_total`, `warden_dast_traffic_seconds` | / `reason` / |
+| `warden_dast_halts_total`, `warden_dast_stale_scans_total` | `reason` / |
+| `warden_dast_scheduled_runs_total`, `warden_dast_queue_depth` (worker) | `outcome` / |
 | `warden_intel_feed_age_seconds` (worker) | `source`; grows when the mirror stops being refreshed |
 
 **Backups.** Everything that matters is in Postgres; uploads are short-lived and SBOMs come
@@ -290,11 +297,21 @@ secret can be given as `file:/path`, for Docker and Kubernetes secrets.
 | `WARDEN_SMTP__IMPLICIT_TLS` | `false` | TLS from the first byte (port 465) instead of STARTTLS |
 | `WARDEN_SMTP__PUBLIC_BASE_URL` | `http://localhost:5173` | Web UI address; links in emails are built from it |
 | `WARDEN_SMTP__DIGEST_HOUR` | `8` | UTC hour of the daily SLA digest |
-| `WARDEN_SECRETS__KEY` | | Encrypts webhook URLs and signing secrets, and registry passwords: `<key id>:<base64 of 32 bytes>`, key id `[a-z0-9_-]{1,32}` (e.g. `k1:$(openssl rand -base64 32)`). Without it webhooks and registry credentials are unavailable |
+| `WARDEN_SECRETS__KEY` | | Encrypts webhook URLs and signing secrets, registry passwords, and the credentials of dynamic targets: `<key id>:<base64 of 32 bytes>`, key id `[a-z0-9_-]{1,32}` (e.g. `k1:$(openssl rand -base64 32)`). Without it webhooks, registry credentials and dynamic credentials are unavailable |
 | `WARDEN_SECRETS__OLD_KEYS` | | Comma-separated older keys, used only to decrypt (see "Webhooks and Slack") |
 | `WARDEN_WEBHOOK__ALLOW_HOSTS` | | Development only: exact host names or IPs (no scheme or port) that webhooks may reach over `http` and at private addresses. The worker logs a warning when it is set |
 | `WARDEN_WEBHOOK__FAILURE_LIMIT` | `10` | Failed deliveries in a row before a webhook is turned off (1–1000) |
 | `WARDEN_NOTIFY__READ_RETENTION` / `WARDEN_NOTIFY__UNREAD_RETENTION` | `2160h` / `8760h` | How long read and unread in-app notifications are kept (at least `24h`) |
+| `WARDEN_DAST__ENABLED` | `false` | Dynamic scans (see "Dynamic scans (DAST)"). Set it, and the settings below, the same for the API and every worker |
+| `WARDEN_DAST__ALLOW_PRIVATE_CIDRS` | | Internal networks that targets may be in, as CIDR ranges. Loopback, link-local and cloud metadata can't be allowed |
+| `WARDEN_DAST__DENY_CIDRS` | | Never reached, whatever a project says: your management networks and this deployment's hosts. Warden adds the services it is configured with |
+| `WARDEN_DAST__RESOLVERS` | | DNS servers (`ip:port`) for targets' names; empty: the worker's own |
+| `WARDEN_DAST__SLOTS_PER_NODE` | `1` | Dynamic scans at a time per worker |
+| `WARDEN_DAST__MAX_RPS` / `__MAX_CONNECTIONS` / `__MAX_REQUESTS` / `__MAX_MINUTES` | `50` / `20` / `200000` / `240` | Ceilings on what a target may set as its own limits |
+| `WARDEN_DAST__RATE_LIMIT_PER_HOUR` | `10` | Dynamic scans one user may start |
+| `WARDEN_DAST__IMAGES__EGRESS` / `__ZAP` / `__NUCLEI` | | The warden image (proxy and scenario runner), ZAP and Nuclei; pinned by `@sha256` digest |
+| `WARDEN_DAST__DOCKER_NETWORK` / `WARDEN_DAST__KUBE_NAMESPACE` | `warden-dast-egress` / `warden-dast` | The bridge network proxies reach targets through (Docker); where proxies and dynamic scanners run (Kubernetes) |
+| `WARDEN_WORKER__QUEUES` | `scan,dast,default` | Which jobs this worker takes; `dast` counts only with `WARDEN_DAST__ENABLED` |
 | `WARDEN_LOG__LEVEL` / `WARDEN_LOG__FORMAT` | `info` / `json` | |
 | `WARDEN_OTEL__ENABLED` | `false` | OpenTelemetry traces and metrics |
 
@@ -406,6 +423,8 @@ endpoints are `/healthz`, `/readyz` and `/info`. Every response is an envelope:
 | `/orgs/{org_id}/exceptions` | False-positive and risk-acceptance requests and decisions |
 | `/orgs/{org_id}/webhooks` | Webhooks and Slack channels (org admins, security leads): create (a generic webhook's signing secret is shown once), change, `rotate-secret`, `test`, `deliveries` |
 | `/orgs/{org_id}/scan-rules` | The org's own Opengrep and Gitleaks rules: list, add, change, delete, versions, `validate`, and `tests` on a snippet (org admins, security leads; members see the rules for their projects) |
+| `/orgs/{org_id}/dast` | Dynamic scans: the org's state, `pause`, and the `approvals` inbox |
+| `/orgs/{org_id}/projects/{id}/dast/targets` | Dynamic targets: `verify`, versions, approvals, credentials, API description, endpoints, scenarios, schedules, and `scans` to start one |
 | `/orgs/{org_id}/audit-log` | Hash-chained audit log, and `POST …/verify` to check the chain |
 
 How it behaves:
@@ -437,11 +456,13 @@ How it behaves:
   (org admins) sets `mfa_roles` and `allowed_email_domains`; audited as
   `org.sign_in_policy_changed`. API tokens can call neither.
 - **API tokens** (`wdn_<prefix>_<secret>`) are machine credentials for CI. A project owner or a
-  security lead creates one for one project, with scopes `scan:write` and/or `issues:read` and
+  security lead creates one for one project, with scopes `scan:write`, `issues:read` and/or `dast:run` and
   an expiry of 1 to 365 days; the creator also needs `run_scan` there, because a token acts as
   its creator. The secret is returned once; Warden stores only its SHA-256. A token can only
   create, start, cancel and read scans and read the gate (`scan:write`), and list and read
-  issues and the project's components and targets (`issues:read`), in its own project: any other route is `403 TOKEN_SCOPE`, another
+  issues and the project's components and targets (`issues:read`), and list dynamic targets and
+  start, read, cancel and gate dynamic scans (`dast:run`, the only scope that can), in its own
+  project: any other route is `403 TOKEN_SCOPE`, another
   project or org is `404`. Every request re-checks that the creator is still an active member
   who may run scans in the project. A bad, expired or revoked token gets the same `401` as a
   bad access token. Each token is limited to 60 requests per minute (`429` with `Retry-After`,
@@ -468,7 +489,8 @@ How it behaves:
   rejected; internal errors are logged and returned as a generic `500`.
 - **CSV export.** `GET …/issues/export.csv` takes the issue list's filters and visibility and
   returns fixed columns (key, project, title, severity, status, tool, rule, path, line, target,
-  CVE, KEV, EPSS, assignee, dates): never descriptions, snippets or comments. At most 50,000
+  CVE, KEV, EPSS, assignee, dates, and a dynamic issue's method and path): never descriptions,
+  snippets or comments. At most 50,000
   rows (`X-Warden-Truncated: true` when cut), 30 exports per user per hour, audited as
   `issues.exported` with the filters and row count; not for API tokens. Text from scanned code
   is defused for spreadsheets: a cell whose first visible character is `=`, `+`, `-` or `@`
@@ -492,8 +514,8 @@ How it behaves:
 Changes that someone should hear about write an event to an outbox table in the same
 transaction as the change itself: an issue assigned to you, an issue reopened (its
 assignee, else the project owners), an exception requested (security leads) or decided
-(the requester), a scan finished (whoever started it), and a daily SLA digest of your
-issues that are overdue or due within three days. The worker's `dispatch_notifications`
+(the requester), a dynamic target's approval requested (security leads) or decided (the
+requester), a scan finished (whoever started it), and a daily SLA digest of your issues that are overdue or due within three days. The worker's `dispatch_notifications`
 job (every minute, and right after each event) turns events into in-app notifications,
 re-checking that every recipient is still an active member who can see the object, and
 sends email to those whose preference allows it (on by default, except `scan.finished`).
@@ -510,7 +532,8 @@ breaks are refused.
 Org admins and security leads can send events to a Slack channel (an Incoming Webhook URL) or
 to any HTTPS endpoint (Organization → Integrations, or `/orgs/{org_id}/webhooks`), at most 20
 per org. Each webhook picks its events (`scan.finished`, `issue.assigned`, `issue.reopened`,
-`exception.requested`, `exception.decided`, `component.malicious`), optionally some projects,
+`exception.requested`, `exception.decided`, `dast_approval.requested`, `dast_approval.decided`,
+`component.malicious`), optionally some projects,
 and a minimum severity for issue and malicious-package events. The dispatcher queues one
 delivery per event and webhook in the same transaction as the notifications, and the worker's
 `send_webhooks` job sends them.
@@ -711,6 +734,212 @@ Kubernetes CronJob writing to the mirror volume); Org settings warns when a feed
 days old. Loading uses a temporary table, so the database must keep the default `TEMPORARY`
 privilege for `warden_app` (the component inventory uses one too).
 
+## Dynamic scans (DAST)
+
+A dynamic scan tests a *running* application: it sends requests, attacks included, to a target
+your project registered. It is **off by default**; an operator turns it on with
+`WARDEN_DAST__ENABLED=true` (see "Operating dynamic scans"). Only scan what you own or are
+allowed to test.
+
+A **target** is one origin (`https://staging.example.com`) with its scope, limits, credentials,
+API description and business scenarios. Four checks stand between a target and an attack:
+
+1. **Proof of control.** Publish the target's token as a DNS TXT record at
+   `_warden-verify.<host>` (value `warden-verify=<token>`), or serve it as the whole body of
+   `/.well-known/warden-verify` (status 200, no redirect). A record on a parent domain doesn't
+   count, and a target given as an IP address can only use the file. Warden checks again right
+   before every scan and doesn't start it when the check fails.
+2. **Approval of exactly this version.** Everything but a passive scan needs a security lead to
+   approve the target's current version: scope, methods, limits, environment, API description
+   and who it signs in as. Nobody decides their own request, and an approval lasts at most 180
+   days. Any change makes a new version, which voids the approval and stops a running scan; only
+   replacing a credential's secret doesn't. A scenario's text is approved separately, by a
+   security lead who didn't write it.
+3. **Environment.** `production` targets also need a time window for active scans, and never run
+   business scenarios, whoever approves.
+4. **The kill switch.** A security lead or org admin pauses every dynamic scan of the org
+   (Dynamic scans page, or `PUT /orgs/{org_id}/dast/pause`); an operator uses
+   `warden-admin dast pause --all | --org <org id>` and `dast resume`. Traffic stops within
+   about ten seconds; so does a scan whose approval is revoked or whose target changes. Cancel is as
+   fast, but lets a business scenario remove its test data first (at most 45 seconds).
+
+| Profile | What it does | Needs |
+|---|---|---|
+| `passive` | Crawls with GET, HEAD and OPTIONS, fills in no forms, looks at answers and asks for well-known sensitive files | proof of control |
+| `api` | Attacks the operations of an OpenAPI, Swagger or GraphQL description | approval |
+| `full` | Crawls and attacks | approval |
+| `scenario` | Runs your business scenarios | approval, and not production |
+
+[ZAP](https://www.zaproxy.org/) and [Nuclei](https://github.com/projectdiscovery/nuclei) run the
+first three, with rules and templates chosen and pinned by Warden; Warden's egress proxy itself reports
+problems of the target's certificate. Findings become issues with the endpoint instead of a file
+(`GET /orders/{id}`), and get SLA, exceptions, auto-assign, the gate and notifications like any other.
+
+### How it is contained
+
+```
+ ZAP · Nuclei · scenario runner          warden-egress, one per scan
+ gVisor, no source, no secrets   ─────▶  checks origin, path, method, address    ─────▶  target
+ a network with one other member         counts requests, rate, connections, time
+                                         signs in, hides credentials from scanners
+```
+
+Scanners that read uploads still have no network at all. Dynamic scanners get no upload or
+source and reach nothing but their scan's own proxy, which decides every request again, whatever
+the scanner's settings say. It resolves names itself and checks the address it dials; loopback,
+link-local and cloud metadata are always refused, private ranges unless the operator allows
+them, and so are Warden's own database, object store, identity provider and hosts. Passwords,
+tokens and session cookies stay in the proxy: scanners never see them. It stops by itself within
+seconds when the worker is gone.
+
+Every request carries `X-Warden-Scan: <scan id>`, so the target's operators can recognise and
+filter the traffic. The defaults are 10 requests a second, 4 connections, 20,000 requests and 60
+minutes; the operator sets the ceilings. A Nuclei pass is about 2,000 requests in a passive scan
+and 5,000 in an active one.
+
+### Signing in
+
+A target can have up to 20 credentials (*actors*: "customer A", "customer B", "admin"), stored
+encrypted under `WARDEN_SECRETS__KEY` and never returned: a form or JSON login (with TOTP), a bearer
+token, a header, a cookie, Basic, or OAuth client credentials. A target with credentials needs a **sign-in
+check**: a path that answers one way when signed in and another way when not. The proxy signs in
+again when a session ends; a scan that loses its sign-in for good is cut short and closes nothing.
+
+- Use accounts made for scanning, with passwords of at least 8 characters.
+- Exclude the logout path. Warden signs in again after a logout, but not without limit.
+- Login pages that need a browser (JavaScript, WebAuthn, a CAPTCHA) aren't supported; use a
+  token instead.
+
+### API descriptions
+
+Upload OpenAPI 3.0/3.1, Swagger 2.0 (JSON or YAML) or a GraphQL schema (SDL, not an introspection
+result), at most 900 KiB, in one file: references to other files or URLs are refused. Hosts in it are
+ignored, only the path of the first server counts. Descriptions, examples that look like credentials and
+long values are dropped before anything is stored. A GraphQL endpoint is `/graphql` unless the
+schema has a comment line `# warden-path: /your/path`.
+
+### Business scenarios
+
+Scanners can't know that a voucher works once or that customers mustn't see each other's
+orders. A scenario says so:
+
+```yaml
+key: voucher-once
+title: A voucher can be used only once
+severity: high
+cwe: CWE-841
+actors: [customer_a]            # credentials of the target, by name
+setup:
+  - id: cart
+    as: customer_a
+    request: {method: POST, path: /carts, json: {}}
+    capture: {cart_id: /id}     # a JSON pointer into the answer
+steps:
+  - id: first
+    as: customer_a
+    request: {method: POST, path: "/carts/{cart_id}/voucher", json: {code: TEST10}}
+    require: {status: [200]}    # the premise: the voucher is valid
+  - id: second
+    as: customer_a
+    request: {method: POST, path: "/carts/{cart_id}/voucher", json: {code: TEST10}}
+assert:
+  - {id: rejected, step: second, status: [400, 409, 422]}
+teardown:
+  - as: customer_a
+    request: {method: DELETE, path: "/carts/{cart_id}"}
+```
+
+- Templates for the usual rules are in
+  [`internal/dast/scenario/examples`](backend/internal/dast/scenario/examples): someone else's order (BOLA), an
+  admin function (BFLA), a negative quantity, a skipped step, a voucher used twice, and
+  parallel withdrawals. From an API description Warden drafts access checks to complete. The
+  whole syntax is the package comment of
+  [`scenario.go`](backend/internal/dast/scenario/scenario.go).
+- A scenario is data: no scripts, no regular expressions, only bounded repetition (`repeat`, `parallel`,
+  `rounds`). Never put a secret in one; name an actor.
+- The result is **passed**, **violated** (an issue `biz.<key>`) or **inconclusive**: a premise failed,
+  the target answered 429 or 5xx, an actor wasn't signed in. Inconclusive proves nothing: it
+  opens and closes no issue, and the gate doesn't pass.
+- `teardown` always runs, also when the scan is cancelled or its window closes (only a pause
+  or a withdrawn permission stops it at once). It needs DELETE among the target's methods, if it uses
+  it. What couldn't be removed is listed in the scan.
+- A race that didn't show doesn't prove there is none: close such an issue by hand. Keep
+  `parallel` within the target's connections and rate, or the result is inconclusive.
+- Paths must be in the target's scope. At most 200 scenarios per target, 64 KB each.
+
+### Results, the gate and schedules
+
+- **Auto-fix is strict.** An issue closes only when a complete scan, signed in as every actor all
+  the time, ran the same rule to its end and the same endpoint answered normally; otherwise it
+  stays open. Issues about exposed files need closing by hand, because the endpoint is gone.
+  "Retest" on an issue checks just that rule and endpoint.
+- **The gate** also fails, with a `problem`, when the scan didn't look properly: `truncated`, `auth`,
+  `coverage` (no endpoint reached, or fewer than the target's minimum), `inconclusive` or
+  `tools`. ZAP's low-confidence findings are counted and never block.
+- **Schedules** (at most 10 per target) use the wall clock of their time zone. A run more than an hour
+  late is skipped. A schedule runs with the rights of whoever saved it last, so it stops
+  (`SCHEDULE_CREATOR_NOT_ALLOWED`) when they lose them.
+- **From CI**, after deploying to the target, with a project token of scope `dast:run`:
+
+  ```bash
+  warden dast --url https://warden.example.com --org <org id> --project <project id> \
+    --target <key> [--profile passive|api|full|scenario] [--scenario a,b] \
+    [--fail-on high] [--fail-on-kev] [--timeout 2h] [--wait=false] [--comment auto]
+  ```
+
+  Exit codes are those of `warden scan`: `0` passed, `1` the gate failed, `2` an error or a refused
+  scan. Interrupting the CLI cancels the scan. Approvals can't be given from CI.
+
+### Operating dynamic scans
+
+- **Compose**: set `WARDEN_DAST__ENABLED=true`, run
+  `../../scripts/scanner-images.sh --dast .env` (builds the ZAP image, pins Nuclei) and the `mirror`
+  profile again (Nuclei templates), then start with `--profile dast` too. It adds `worker-dast`,
+  which takes only dynamic scans. Needs Docker 28 or later.
+- **Kubernetes**: `dast.enabled=true` with digest-pinned `dast.images.zap` and `.nuclei` in the
+  chart's values; proxies and scanners run in `dast.namespace`, apart from the sandbox namespace.
+  The CNI must enforce NetworkPolicy, egress included; a canary checks that at startup.
+- **Deny your own network.** List management networks and the hosts of this deployment in
+  `WARDEN_DAST__DENY_CIDRS`. Warden adds the addresses of its own services as it resolves them,
+  but it can't know the rest. Firewall that host's outbound traffic too.
+- **DNS**: Docker's own resolver doesn't answer inside gVisor on a user-defined network; set
+  `WARDEN_DAST__RESOLVERS`. Names are looked up exactly as written: on Kubernetes use
+  `shop.default.svc.cluster.local`, not `shop.default`.
+- **The API** contacts targets as well, to check who controls them, under the same address rules.
+- **Restarts**: stopping a worker ends its dynamic scans as `INTERRUPTED`, after giving scenarios
+  time to clean up; they aren't restarted. A scan whose worker died fails after two minutes.
+
+| When | Do |
+|---|---|
+| A target's owner reports trouble | Find the scan by `X-Warden-Scan`; pause the org, or everything with `warden-admin dast pause --all`; then lower the target's limits |
+| A scan ends with `DAST_EGRESS_FAILED` | See the worker's log: usually the egress image, the Docker version, or the network of `WARDEN_DAST__DOCKER_NETWORK` |
+| `DAST_TARGET_BLOCKED` | The host resolves to an address that isn't allowed; the operator decides whether it belongs in `WARDEN_DAST__ALLOW_PRIVATE_CIDRS` |
+| `DAST_AUTH_FAILED`, `auth_lost` | Test the credential on the target's page; check that the sign-in check fails for someone who isn't signed in, and that the logout path is excluded |
+| `warden_dast_halts_total` or `warden_dast_stale_scans_total` rises | Scans are being stopped, or workers are dying |
+| A credential leaked | Change it at the target, then save the new secret; `warden-admin secrets rotate` only changes the encryption |
+
+### What it doesn't do
+
+- No browser: pages that JavaScript builds aren't crawled. Give seed paths or an API description.
+- No blind injection that needs timing or an out-of-band server, no denial of service, no password
+  guessing, and CVE templates only for vulnerabilities known to be exploited.
+- Signed-in scans don't report missing flags on session cookies, because scanners never see them.
+- No WebSocket, HTTP/2 or gRPC; request bodies over 4 MB are refused, answers cut at 8 MB.
+- An expired certificate hides a wrong name or an untrusted issuer until it is renewed.
+
+How much of the [OWASP Top 10 (2021)](https://owasp.org/Top10/) it can see:
+
+| | Technical scan | Business scenario |
+|---|---|---|
+| A01 Broken access control | open redirects, path traversal, CSRF tokens | someone else's data, admin functions |
+| A02 Cryptographic failures | certificate problems, HSTS, mixed content | |
+| A03 Injection | SQL (by error and by comparison), XSS, command, template and others that show in the answer | |
+| A04 Insecure design | | values, order of steps, reuse, races |
+| A05 Security misconfiguration | headers, exposed files and panels, error pages | |
+| A06 Vulnerable components | JavaScript libraries, known-exploited CVEs (Trivy does this better, from source) | |
+| A07 Authentication failures | panels open without a login | sessions after logout, steps that can be skipped |
+| A08 Integrity failures, A09 Logging, A10 SSRF | little or nothing | what an answer shows |
+
 ## CI integration
 
 The `warden` CLI scans a git checkout from a pipeline and fails the build on blocking issues.
@@ -900,10 +1129,11 @@ warden import --url … --org … --project … --tool gitlab-sast --format gitl
 | `make image` / `make image-smoke` | The container image `warden:dev`, and a smoke test of it: the UI and its CSP, `web-config`, the `docker` CLI |
 | `make fuzz` | Every fuzz target of the hostile-input parsers for `FUZZTIME` each (default `30s`); CI runs it on every pull request |
 | `make backup-drill` | Backup and restore rehearsal with throwaway Postgres containers (Docker only) |
+| `make dast-e2e` | Dynamic scans for real, on gVisor against a deliberately vulnerable app (`scripts/dast-e2e.sh`; needs `make mirror`) |
 | `make e2e` | End-to-end smoke test against the running dev stack (`make up`, `migrate`, `api`, `worker`, `mirror`); creates a new org each run |
 
 Code that handles hostile input (`zipcheck`, `imagecheck`, `sarif`, `trivyjson`, `sbom`,
-`redact`, `intel`, `ecosystem`) has tests for the attacks, not just the happy path. Test fixtures never contain real-looking secrets; they are built
+`redact`, `intel`, `ecosystem`, and `dast` with its proxy, parsers and scenarios) has tests for the attacks, not just the happy path. Test fixtures never contain real-looking secrets; they are built
 at test time.
 
 ### Self-scan
@@ -926,7 +1156,8 @@ through the history pipeline: `… -bundle repo.bundle [-max-commits N]`.
 ```
 backend/                 Go module
   cmd/                   warden-api, warden-worker, warden-migrate, warden-admin,
-                         warden-redact, warden-sarif-gate, selfscan, warden (CI client)
+                         warden-redact, warden-egress and warden-scenario (dynamic scans),
+                         warden-sarif-gate, selfscan, warden (CI client)
   internal/api/          REST API (gin), OpenAPI document
   internal/service/      business rules: permissions, issue workflow, exceptions, scans
   internal/store/        Postgres repositories, hash-chained audit log
@@ -935,6 +1166,8 @@ backend/                 Go module
                          license policy, ecosystem names
   internal/scan/         zipcheck, imagecheck, bundlecheck, sandbox, SARIF and Trivy JSON parsers, SBOM,
                          redactor, orchestrator, result processor (findings → issues), release gate
+  internal/dast/         dynamic scans: egress proxy, scope and address rules, ZAP and Nuclei plans and
+                         parsers, API descriptions, business scenarios, proof of fixes
   internal/intel/        CISA KEV, FIRST EPSS and OSV malicious-package parsers
   internal/storage/      S3-compatible client (presigned uploads and downloads, put, delete)
   internal/notify/       notification dispatch (outbox → notifications), email rendering, SMTP
@@ -1004,14 +1237,31 @@ Changes that weaken one of these need an explicit discussion in the pull request
 - CISA KEV and EPSS only rank issues; they never change severity or status or hide an issue.
   OSV malicious-package advisories may create or reopen Critical issues for scanned or
   inventoried packages; no feed ever closes, hides or downgrades an issue.
-- Scanner containers run with `runsc`, `--network=none`, a read-only rootfs, a non-root
+- A scanner that reads an upload has no network. A dynamic scanner (ZAP, Nuclei, the scenario
+  runner) never gets an upload or source code, and reaches nothing but its own scan's egress proxy.
+- The egress proxy decides every request of a dynamic scan by the approved target version: origin,
+  paths, methods, limits, time window and the address it actually dials. A scanner's own settings
+  only save requests. Loopback, link-local, cloud metadata and Warden's own services can't be allowed.
+  The proxy ends by itself when its worker is gone, and a scan ends at once when its approval,
+  target or the org's switch says so.
+- Active dynamic scans need proof of control of the host, checked again before each scan, and an
+  approval of exactly that version by a security lead who didn't ask for it. The worker checks all
+  of it again. Production targets never run business scenarios.
+- Credentials of dynamic targets are stored only AES-256-GCM-encrypted, bound to their org, row
+  and column, and never returned. Only the proxy gets them: it signs in and removes them and
+  session cookies from what scanners see. Evidence is stored only after Gitleaks screened it in the
+  sandbox; without a screening it is dropped.
+- Business scenarios are data, parsed into a bounded subset and rendered again; nothing a user
+  wrote runs. A dynamic issue is auto-fixed only on proof (`dast.Proof`), never because a scan saw less.
+- Scanner containers run with `runsc`, `--network=none` (a dynamic scan: a network with its proxy
+  only), a read-only rootfs, a non-root
   user and `--cap-drop=ALL`, with no Docker socket. Images are pinned by digest. Only the
   worker (and the mirror job) holds the Docker socket; the API never does. `app.env=prod`
   refuses `runc`, plain-http sign-in and public URLs, and placeholder secrets.
 - On Kubernetes the worker has no Docker socket and no rights outside the sandbox namespace
   (Pods and `pods/exec` there; `get` on its one RuntimeClass); scanner Pods have no
   service-account token, no network (checked by a canary at startup and before each scanner
-  runs) and run under gVisor; input and reports cross only through `warden-sandbox-io`, which
+  runs; dynamic scanners, in a namespace of their own, reach only their proxy) and run under gVisor; input and reports cross only through `warden-sandbox-io`, which
   refuses links, escapes and oversized streams.
 - The admin listener (`/metrics`, worker health) is internal only, and metrics carry no
   org, project or user labels.

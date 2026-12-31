@@ -65,6 +65,7 @@ func TestDASTGateProblem(t *testing.T) {
 		"cut":         {scan("partial", &dast.Summary{Truncated: &cut}), "truncated"},
 		"signed out":  {scan("completed", &dast.Summary{Auth: dast.AuthLost}), "auth"},
 		"too little":  {scan("completed", &dast.Summary{Endpoints: 4, MinEndpoints: 5}), "coverage"},
+		"nothing":     {scan("completed", &dast.Summary{Requests: 9}), "coverage"},
 		"unsure":      {scan("completed", &dast.Summary{Scenarios: []dast.ScenarioOutcome{{Result: dast.Inconclusive}}}), "inconclusive"},
 		"tool failed": {scan("partial", &dast.Summary{Endpoints: 5, MinEndpoints: 5}), "tools"},
 		"both":        {scan("partial", &dast.Summary{Auth: dast.AuthLost}), "auth"},
@@ -73,7 +74,7 @@ func TestDASTGateProblem(t *testing.T) {
 		"running":     {scan("running", nil), ""},
 		"failed":      {scan("failed", nil), ""},
 		"not read":    {scan("completed", DecodeScanSummary([]byte(`{"requests":{}}`))), "truncated"},
-		"read":        {scan("completed", DecodeScanSummary([]byte(`{"requests":1}`))), ""},
+		"read":        {scan("completed", DecodeScanSummary([]byte(`{"requests":1,"endpoints":1}`))), ""},
 		"unknown cut": {scan("completed", DecodeScanSummary([]byte(`{"truncated":"new_reason"}`))), "truncated"},
 	} {
 		if got := dastGateProblem(c.sc); got != c.want {

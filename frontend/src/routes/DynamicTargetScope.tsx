@@ -196,7 +196,7 @@ function ScopeForm({
             {num("max_connections", "Connections", upTo(limits.max_connections))}
             {num("max_requests", "Requests", upTo(limits.max_requests))}
             {num("max_minutes", "Minutes", upTo(limits.max_minutes))}
-            {num("min_endpoints", "Fewest endpoints", "Reaching fewer fails the gate. 0: no minimum.")}
+            {num("min_endpoints", "Fewest endpoints", "Reaching fewer fails the gate. Reaching none always does.")}
           </div>
           <label className="check-row">
             <input type="checkbox" className="check" checked={form.allow_invalid_tls} onChange={(e) => set({ allow_invalid_tls: e.target.checked })} />

@@ -60,7 +60,7 @@ var dastErrors = map[string]string{
 var gateProblems = map[string]string{
 	"truncated":    "it was cut short, so it didn't look at everything",
 	"auth":         "it wasn't signed in to the target the whole time",
-	"coverage":     "it reached fewer endpoints than the target requires",
+	"coverage":     "it reached no endpoint, or fewer endpoints than the target requires",
 	"inconclusive": "a scenario came to no conclusion",
 	"tools":        "a tool failed, or not all it found could be kept",
 }

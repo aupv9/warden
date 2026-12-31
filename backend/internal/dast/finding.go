@@ -165,7 +165,9 @@ func (s Summary) GateProblem() string {
 		return "truncated"
 	case s.Auth == AuthFailed || s.Auth == AuthLost:
 		return "auth"
-	case s.Endpoints < s.MinEndpoints:
+	// Nothing but errors and refusals isn't a scan, whatever the target's
+	// minimum. A scenario may well expect only refusals.
+	case s.Endpoints < s.MinEndpoints, s.Endpoints < 1 && len(s.Scenarios) == 0:
 		return "coverage"
 	case slices.ContainsFunc(s.Scenarios, func(o ScenarioOutcome) bool { return o.Result == Inconclusive }):
 		return "inconclusive"

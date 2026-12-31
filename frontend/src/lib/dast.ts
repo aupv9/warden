@@ -120,7 +120,7 @@ export function scenarioResult(r: string): (typeof SCENARIO_RESULTS)[ScenarioRes
 export const GATE_PROBLEM_TEXT: Record<GateProblem, string> = {
   truncated: "The scan was cut short, so it can't pass the pipeline gate.",
   auth: "The scan wasn't signed in the whole time, so it can't pass the pipeline gate.",
-  coverage: "The scan reached fewer endpoints than the target asks for, so it can't pass the pipeline gate.",
+  coverage: "The scan reached no endpoint, or fewer endpoints than the target asks for, so it can't pass the pipeline gate.",
   inconclusive: "A scenario proved nothing, so the scan can't pass the pipeline gate.",
   tools: "A tool didn't finish, or not everything it found was kept, so the scan can't pass the pipeline gate.",
 };
@@ -128,7 +128,7 @@ export const GATE_PROBLEM_TEXT: Record<GateProblem, string> = {
 export function gateProblem(status: ScanStatus, s: DastSummary): GateProblem | null {
   if (s.truncated) return "truncated";
   if (s.auth === "failed" || s.auth === "lost") return "auth";
-  if (s.endpoints < s.min_endpoints) return "coverage";
+  if (s.endpoints < s.min_endpoints || (s.endpoints < 1 && s.scenarios.length === 0)) return "coverage";
   if (s.scenarios.some((x) => x.result !== "passed" && x.result !== "violated")) return "inconclusive";
   if (status === "partial") return "tools";
   return null;

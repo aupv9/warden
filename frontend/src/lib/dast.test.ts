@@ -213,6 +213,8 @@ describe("results", () => {
     expect(gateProblem("completed", summary())).toBeNull();
     expect(gateProblem("completed", summary({ scenarios: inconclusive }))).toBe("inconclusive");
     expect(gateProblem("completed", summary({ scenarios: inconclusive, min_endpoints: 6 }))).toBe("coverage");
+    expect(gateProblem("completed", summary({ endpoints: 0 }))).toBe("coverage");
+    expect(gateProblem("completed", summary({ endpoints: 0, scenarios: [{ result: "passed" }] as DastSummary["scenarios"] }))).toBeNull();
     expect(gateProblem("completed", summary({ auth: "lost", min_endpoints: 6 }))).toBe("auth");
     expect(gateProblem("completed", summary({ auth: "lost", truncated: "max_requests" }))).toBe("truncated");
     expect(gateProblem("partial", summary({ scenarios: inconclusive }))).toBe("inconclusive");

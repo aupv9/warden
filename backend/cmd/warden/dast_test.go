@@ -222,7 +222,7 @@ func TestDastErrorCodes(t *testing.T) {
 			t.Errorf("%q has no text", s.GateProblem())
 		}
 	}
-	if p := dast.GateProblem("partial", &dast.Summary{}); gateProblems[p] == "" {
+	if p := dast.GateProblem("partial", &dast.Summary{Endpoints: 1}); gateProblems[p] == "" {
 		t.Errorf("%q has no text", p)
 	}
 	for _, p := range dast.Profiles {
