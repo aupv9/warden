@@ -161,6 +161,7 @@ class Driver:
         self.runs = 0
         self.history = []         # one line for each run, for whoever looks into a slow scan
         self.finished = []        # what each finished run found, as files in tmp
+        self.about = {}           # Opengrep's name and version, as in its SARIF
         self.rules = {}           # rule id -> its entry in the SARIF
         self.seen = set()         # files that a finished run had
         self.reduced = []         # those of them that only got the light analysis
@@ -240,12 +241,14 @@ class Driver:
             for n in notes:
                 if n["descriptor"]["id"] == "SemgrepError":
                     return "opengrep: " + n["message"]["text"][:500]
-            rules, results = run["tool"]["driver"]["rules"], run["results"]
+            driver, results = run["tool"]["driver"], run["results"]
+            rules = driver["rules"]
             with open(dest, "w", encoding="utf-8") as f:
                 json.dump([notes, results], f)
         except (OSError, ValueError, LookupError, TypeError, MemoryError, RecursionError) as e:
             return "opengrep wrote no usable SARIF: " + type(e).__name__
         with self.lock:
+            self.about = {k: v for k, v in driver.items() if k != "rules"}
             for r in rules:
                 self.rules.setdefault(r.get("id"), r)
             self.finished.append((dest, len(results)))
@@ -327,7 +330,7 @@ class Driver:
     def write(self):
         """One SARIF of all finished runs, one of them in memory at a time."""
         rel = lambda paths: sorted(os.path.relpath(p, self.src) for p in paths)
-        driver = {"name": "Opengrep OSS", "rules": list(self.rules.values())}
+        driver = {**self.about, "rules": list(self.rules.values())}
         said = {"reduced": rel(self.reduced), "timeout": rel(self.lost["timeout"]), "tool_error": rel(self.lost["tool_error"]),
                 "runs": self.history}
         with open(self.out, "w", encoding="utf-8") as f:

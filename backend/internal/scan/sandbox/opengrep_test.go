@@ -47,7 +47,7 @@ for t in targets:
     if "eval" in body:
         results.append({"ruleId": "r", "locations": [{"physicalLocation": {"artifactLocation": {"uri": t}}}]})
 rules = [{"id": "r"}, {"id": "s"}]
-json.dump({"runs": [{"tool": {"driver": {"rules": rules}}, "results": results,
+json.dump({"runs": [{"tool": {"driver": {"name": "fake", "semanticVersion": "1.2.3", "rules": rules}}, "results": results,
     "invocations": [{"toolExecutionNotifications": notes}]}]}, open(out, "w"))
 sys.exit(2 if notes else 0)
 `
@@ -59,6 +59,7 @@ type driverRun struct {
 	said    struct{ Reduced, Timeout, Tool_error []string }
 	runs    [][]string // the arguments of each Opengrep run
 	rules   int
+	version string
 	took    time.Duration
 }
 
@@ -142,7 +143,12 @@ func runDriver(t *testing.T, seconds int, files map[string]string, env ...string
 	}
 	var doc struct {
 		Runs []struct {
-			Tool       struct{ Driver struct{ Rules []any } }
+			Tool struct {
+				Driver struct {
+					SemanticVersion string
+					Rules           []any
+				}
+			}
 			Properties struct {
 				Warden struct {
 					Reduced, Timeout []string
@@ -160,7 +166,7 @@ func runDriver(t *testing.T, seconds int, files map[string]string, env ...string
 		t.Fatalf("%v: %s", err, raw)
 	}
 	run := doc.Runs[0]
-	r.rules = len(run.Tool.Driver.Rules)
+	r.rules, r.version = len(run.Tool.Driver.Rules), run.Tool.Driver.SemanticVersion
 	r.said.Reduced, r.said.Timeout, r.said.Tool_error = run.Properties.Warden.Reduced, run.Properties.Warden.Timeout, run.Properties.Warden.ToolError
 	for _, x := range run.Results {
 		r.results = append(r.results, strings.TrimPrefix(x.Locations[0].PhysicalLocation.ArtifactLocation.URI, src+"/"))
@@ -174,7 +180,7 @@ func runDriver(t *testing.T, seconds int, files map[string]string, env ...string
 
 func TestOpengrepDriverOrdinaryUpload(t *testing.T) {
 	r := runDriver(t, 60, map[string]string{"a.py": "eval(x)", "b/c.js": "eval(x)", "README": "eval", "ok.go": "package a"})
-	if r.code != 0 || !slices.Equal(r.results, []string{"README", "a.py", "b/c.js"}) || r.rules != 2 {
+	if r.code != 0 || !slices.Equal(r.results, []string{"README", "a.py", "b/c.js"}) || r.rules != 2 || r.version != "1.2.3" {
 		t.Fatalf("%+v", r)
 	}
 	if len(r.said.Reduced)+len(r.said.Timeout)+len(r.said.Tool_error) != 0 {
