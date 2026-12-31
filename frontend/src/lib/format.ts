@@ -35,7 +35,7 @@ export const TOOL_KIND: Record<Tool, string> = {
   opengrep: "code",
   trivy: "dependencies",
   checkov: "IaC",
-  joern: "data flow across files",
+  joern: "data flow",
   external: "imported",
 };
 

@@ -110,7 +110,7 @@ describe("scan page: coverage", () => {
       "Language Files SAST rules Files Joern read",
       "Python 97 163 95",
       "Go 288 131 not read",
-      "a path that passes through a file it couldn't fully read is missed",
+      "a path that passes through a file it couldn't fully read can be missed",
       "Ran out of time",
       "Too large for the scanner",
       "No lockfile · 1 manifest (Trivy)",

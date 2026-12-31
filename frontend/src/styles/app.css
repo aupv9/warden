@@ -5261,7 +5261,7 @@ dialog.dialog.rule-test-dialog {
 }
 .flow-step:not(:last-child)::before {
   top: 15px;
-  bottom: -9px;
+  bottom: -16px;
 }
 .flow-path {
   display: grid;

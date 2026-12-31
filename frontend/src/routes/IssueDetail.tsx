@@ -801,7 +801,7 @@ function DataFlowCard({ issue }: { issue: Issue }) {
                 <span className="flow-path">
                   <FileIcon size={14} />
                   <span>
-                    {r.back && <span className="muted">Back in </span>}
+                    {r.back && <span className="muted small">Back in </span>}
                     <PathText name>{r.path}</PathText>
                   </span>
                 </span>
