@@ -1,60 +1,376 @@
 {
   "language": "python",
   "sources": [
-    {
-      "kind": "call",
-      "code": "(flask\\.)?request\\.(args|form|values|json|GET|POST|cookies|headers|data)\\b.*"
-    }
+    {"note": "The request of Flask, Quart, Django, DRF, Starlette, aiohttp, Tornado, Bottle, Sanic, Pyramid, CherryPy, web.py", "kind": "field", "code": "(((flask|quart|bottle|cherrypy|self|cls|[\\w.]*context)\\.)?request|[\\w.]*context\\[.request.\\]|web\\.ctx|websocket)\\.(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)", "not_type": "(httpx|requests|urllib|scrapy).*"},
+    {"kind": "call", "code": "(?s)(((flask|quart|bottle|cherrypy|self|cls|[\\w.]*context)\\.)?request|[\\w.]*context\\[.request.\\])\\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri)\\(.*", "not_type": "(httpx|requests|urllib|scrapy).*"},
+    {"note": "Forms and serializers check the type, and a string is still any string", "kind": "field", "code": "(?s).*\\b(cleaned_data|validated_data|path_args|path_kwargs)"},
+    {"note": "Tornado, web.py, CGI, websockets, webargs, flask-restful", "kind": "call", "code": "(?s)(self\\.(get_(query_|body_)?arguments?|get_cookie)|web\\.(input|data|cookies)|cgi\\.FieldStorage|(self\\.)?(ws|websocket)\\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str)|\\w*parser\\.parse_args)\\(.*", "not_type": ".*(argparse|optparse).*", "not_name": "__init__"},
+    {"note": "Flask, Bottle, FastAPI, Litestar, Django Ninja, MCP tools, Socket.IO, webargs, CherryPy: the framework fills these parameters from the request. Not unittest.mock's patch", "kind": "param", "method_annotation": "(?s)((\\w+\\.)*(get|post|put|delete|route|api_route|websocket|websocket_route|patch)\\(.*|(\\w+\\.)*(use_args|use_kwargs|arguments|message_handler)\\(.*|(\\w+\\.)*(tool|expose)(\\(.*)?|\\w*(socketio|sio)\\.(on|event)(\\(.*)?)", "not_method_annotation": "(?s)(.*<(int|float|uuid|any\\([^>]*):{name}>.*|(\\w+\\.)*mock\\w*\\..*|patch\\(([^\\\"'/]|[\\\"'][\\w]+\\.).*)", "not_name": "self|cls|request|req|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent|\\w*(_service|_repo|_repository|_client|_db|_session|_manager)", "not_code": "(?s)[\\w*]+\\s*:\\s*(((typing\\.|t\\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\\[\\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\\d?|UUID4|uuid\\.UUID|(Non|Positive|Negative)\\w*(Int|Float)|con(int|float)|StrictInt|IPv\\w+|Literal\\[|\\w*(Type|Enum|Status|Kind|Level|Mode|Order|Direction))\\b|(\\w+\\.)*((Async)?Session|HTTPConnection|Request|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\\w*|\\w*User|\\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))\\b).*|(?s).*\\b(Depends|Security)\\(.*"},
+    {"note": "A parameter that FastAPI reads from the request, also in a dependency. For a lambda the text of a parameter goes on into its body", "kind": "param", "code": "(?s).*\\b(Query|Header|Path|Cookie|Body|Form|File)\\(.*", "not_code": "(?s)[\\w*]+\\s*:\\s*(((typing\\.|t\\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\\[\\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\\d?|UUID4|uuid\\.UUID|(Non|Positive|Negative)\\w*(Int|Float)|con(int|float)|StrictInt|IPv\\w+|Literal\\[|\\w*(Type|Enum|Status|Kind|Level|Mode|Order|Direction))\\b|(\\w+\\.)*((Async)?Session|HTTPConnection|Request|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\\w*|\\w*User|\\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))\\b).*|(?s).*\\b(Depends|Security)\\(.*", "not_method": ".*<lambda>\\d*"},
+    {"note": "A Django or Sanic view: the variables of its URL", "kind": "param", "beside": "_?request", "code": "\\w+(\\s*:\\s*str\\b.*)?", "not_name": "(self|cls|request|req|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent|\\w*(_service|_repo|_repository|_client|_db|_session|_manager)|pk|id|ids|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\\w*_(id|pk|uuid))", "not_method": ".*(\\._\\w*|test\\w*\\.py:.*|\\.(clean|save|has_\\w*permission|get_\\w+|authenticate|process_\\w+|dispatch|__\\w+__))"},
+    {"note": "Class-based views and handlers", "kind": "param", "base": "\\w*(MethodView|MethodResource|Resource|View|ViewSet|HTTPEndpoint|RequestHandler)", "method": ".*\\.(get|post|put|patch|delete)", "not_name": "(self|cls|request|req|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent|\\w*(_service|_repo|_repository|_client|_db|_session|_manager)|pk|id|ids|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\\w*_(id|pk|uuid))", "not_code": "(?s)[\\w*]+\\s*:\\s*(((typing\\.|t\\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\\[\\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\\d?|UUID4|uuid\\.UUID|(Non|Positive|Negative)\\w*(Int|Float)|con(int|float)|StrictInt|IPv\\w+|Literal\\[|\\w*(Type|Enum|Status|Kind|Level|Mode|Order|Direction))\\b|(\\w+\\.)*((Async)?Session|HTTPConnection|Request|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\\w*|\\w*User|\\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))\\b).*|(?s).*\\b(Depends|Security)\\(.*"},
+    {"kind": "call", "name": "<operator>\\.indexAccess|get", "code": "self\\.kwargs(\\[|\\.get\\()(?![\\\"'](pk|id|ids|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\\w*_(id|pk|uuid))[\\\"']).*"},
+    {"note": "An application's own name for it; these attributes only exist on a request that came in", "kind": "field", "code": "([\\w.]+\\.)?\\w+_request\\.(args|form|GET|POST|FILES|query_params|view_args)"},
+    {"note": "http.server", "kind": "field", "code": "self\\.(rfile|path|headers)", "base": ".*HTTPRequestHandler"},
+    {"note": "GraphQL resolvers", "kind": "param", "beside": "_*info", "method": ".*\\.(resolve_\\w+|mutate|mutate_and_get_payload)", "not_name": "(self|cls|request|req|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent|\\w*(_service|_repo|_repository|_client|_db|_session|_manager)|_*info|pk|id|ids|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\\w*_(id|pk|uuid))"},
+    {"kind": "param", "method_annotation": "(strawberry\\.(field|mutation|type)|\\w*([qQ]uery|[mM]utation|resolver)\\.field)(\\(.*)?", "not_name": "(self|cls|request|req|resp|response|db|session|conn|connection|cursor|user|current_user|settings|config|background_tasks|websocket|ws|ctx|context|info|root|_|obj|parent|\\w*(_service|_repo|_repository|_client|_db|_session|_manager)|_*info|pk|id|ids|uuid|uid|guid|page|limit|offset|size|count|year|month|day|format|args|kwargs|\\w*_(id|pk|uuid))", "not_code": "(?s)[\\w*]+\\s*:\\s*(((typing\\.|t\\.)?(Optional|Annotated|Union|List|Sequence|Set|list|set|tuple)\\[\\s*)*(int|float|bool|Decimal|date|datetime|time|timedelta|UUID\\d?|UUID4|uuid\\.UUID|(Non|Positive|Negative)\\w*(Int|Float)|con(int|float)|StrictInt|IPv\\w+|Literal\\[|\\w*(Type|Enum|Status|Kind|Level|Mode|Order|Direction))\\b|(\\w+\\.)*((Async)?Session|HTTPConnection|Request|Response|BackgroundTasks|FastAPI|WebSocket|Context|(Current|Authenticated)\\w*|\\w*User|\\w*(Service|Repo|Repository|Client|Settings|Config|Manager|Session|Dep|Deps|Dependency|Uow|UnitOfWork))\\b).*|(?s).*\\b(Depends|Security)\\(.*"},
+    {"note": "AWS Lambda", "kind": "param", "name": "event", "method": ".*\\.(lambda_)?handler", "beside": "_?context"}
+  ],
+  "sanitizers": [
+    {"note": "A number, a truth value, a hash, a fixed set of values", "kind": "call", "name": "int|float|bool|len|ord|isinstance|hasattr|hexdigest|UUID|Decimal|<operator>\\.(equals|notEquals|lessThan|greaterThan|lessEqualsThan|greaterEqualsThan|logicalNot|not|in|notIn|is|isNot|minus)"},
+    {"note": "Only letters, digits, _ and - are left", "kind": "call", "name": "sub", "code": "(?s)(re\\.)?sub\\(\\s*[rR]?[\"']\\[\\^(\\\\w|[\\w-])+\\]\\+?[\"']\\s*,\\s*[\"'][_-]?[\"'].*"},
+    {"note": "A value of a constant table, picked by the request", "kind": "call", "name": "<operator>\\.indexAccess|get", "code": "(?s)(\\w+\\.)*(?!(GET|POST|FILES|COOKIES|META)\\b)[A-Z][A-Z0-9_]+(\\[|\\.get\\().*"},
+    {"note": "What a file, a server or a database answers isn't the path, the URL or the query", "kind": "call", "method": "(__builtin|io|os|shutil|requests|httpx|urllib|sqlite3|psycopg2)\\b.*[.:](open|stat|listdir|scandir|walk|post|put|patch|delete|head|request|urlopen|execute|executemany|remove|unlink|makedirs|mkdir|copy\\w*|move)"},
+    {"kind": "call", "name": "execute|executemany|exists|isfile|isdir|is_file|is_dir|startswith|endswith|find|rfind|index|count|isdigit|isalnum|isalpha"},
+    {"note": "What a query or a store returns for a request value isn't that value", "kind": "call", "code": "(?s)([\\w.]+\\.objects\\.(?!raw|extra)\\w+|(\\w+\\.)*get_object_or_404|.*\\.get_or_404|[\\w.]+\\.query\\.(get|filter|filter_by)|[\\w.]*session\\.(get|scalar|scalars|query))\\(.*"},
+    {"note": "The same for a record that the application looks up or saves: it is another value than its key", "kind": "call", "name": "get_one|get_one_or_none|get_or_create|get_object|(get|find|fetch|load)_by_\\w+|(find|fetch|scalar|patch|update|create|save|delete)_one(_or_none)?"},
+    {"kind": "call", "name": "save", "code": "(?s)([\\w.]*_)?(form|serializer)\\.save\\(.*"}
+  ],
+  "guards": [
+    {"note": "value in ALLOWED; not a block list and not a test for an empty value", "kind": "call", "name": "<operator>\\.(in|notIn)", "args": [1], "not_code": "(?is).*\\sin\\s+([\\w.]*(block|black|deny|denied|forbid|banned|bad|unsafe|seen|exclude|ignore|reserved)\\w*|[(\\[{]\\s*(\"\"|''|None)).*"},
+    {"kind": "call", "name": "fullmatch"},
+    {"kind": "call", "name": "isalnum|isdigit|isnumeric|isdecimal|isidentifier", "args": [0]},
+    {"kind": "call", "name": "match|search", "args": [2], "where": {"1": "(?s)[rR]?[\"']\\^.*(\\$|\\\\Z)[\"']"}},
+    {"kind": "call", "name": "isinstance", "args": [1], "where": {"2": "(?s).*\\b(int|float|bool|UUID|Enum|datetime|date|Decimal)\\b.*"}}
+  ],
+  "exits": "abort|exit|_exit|quit|<operator>\\.raise",
+  "flows": [
+    {"note": "These put their arguments into the receiver", "name": "append|appendleft|extend|extendleft|insert|add|update|setdefault|write|writelines|writestr|put|put_nowait|send|push|feed", "flows": ["*->-1", "*->0"]},
+    {"note": "A key isn't what is stored under it", "name": "get|pop", "flows": ["0->-1", "2->-1"]},
+    {"name": "getattr", "flows": ["1->-1", "3->-1"]},
+    {"note": "Everything else that isn't in the upload: from the arguments and the receiver to the result only", "name": "\\w+", "flows": ["*->-1"]}
   ],
   "rules": [
     {
       "id": "sql-injection",
-      "message": "Request data reaches a SQL query through several functions.",
+      "message": "Request data is formatted into a SQL statement that is run in another function, so a caller can change the query and read or modify any data the application can reach. Keep the statement constant and pass the values separately: cursor.execute(sql, params), sqlalchemy.text() with bindparams, or the ORM. For names that can't be bound (columns, sort order), pick from a fixed list.",
       "level": "error",
-      "security_severity": "8.8",
-      "confidence": "MEDIUM",
-      "cwe": [
-        "CWE-89: SQL Injection"
-      ],
-      "owasp": [
-        "A03:2021 - Injection"
-      ],
-      "references": [
-        "https://owasp.org/Top10/A03_2021-Injection/"
-      ],
+      "security_severity": "9.3",
+      "confidence": "HIGH",
+      "cwe": ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"],
       "sinks": [
-        {
-          "kind": "call",
-          "name": "execute|executemany|raw",
-          "args": [
-            1
-          ]
-        }
+        {"note": "DB-API, SQLAlchemy, async drivers: the receiver looks like a database", "kind": "call", "name": "execute|executemany|executescript|exec_driver_sql|execute_sql|copy_expert|callproc|mogrify", "code": "(?is)([\\w.()\\[\\]\\\"']*[._])?\\w*(cur|curs|cursor|conn|connection|con|cnx|db|dbh|database|session|sess|engine|tx|transaction|trans|c|cr|crsr|sqlite\\w*|mysql\\w*|postgres\\w*|psycopg\\w*|pg|duckdb|client|connect)(\\([^()]*\\))?\\.\\w+\\(.*", "args": [1, "query", "sql", "statement", "operation"]},
+        {"kind": "call", "name": "execute|executemany|executescript", "type": "(sqlite3|psycopg2?|pymysql|MySQLdb|mysql|sqlalchemy|django|asyncpg|aiosqlite|aiomysql|aiopg|pyodbc|cx_Oracle|oracledb|duckdb|flask_sqlalchemy|snowflake|clickhouse_driver)\\b.*", "args": [1, "query", "sql", "statement", "operation"]},
+        {"kind": "call", "name": "text", "method": "(sqlalchemy|sqlmodel|flask_sqlalchemy).*|.*SQLAlchemy.*", "args": [1, "text"]},
+        {"kind": "call", "name": "text", "code": "(?s)(sa|sqlalchemy|db)\\.text\\(.*", "args": [1, "text"]},
+        {"kind": "call", "name": "literal_column|DDL|RawSQL", "args": [1, "sql", "text"]},
+        {"note": "Django and peewee", "kind": "call", "name": "raw", "code": "(?s)[\\w.()]*(objects|_default_manager|manager|queryset|qs|[A-Z]\\w*)\\.raw\\(.*", "args": [1, "raw_query", "sql"]},
+        {"kind": "call", "name": "extra", "code": "(?s).*\\.(objects|all\\(\\)|filter\\(.*\\)|queryset|qs)\\.extra\\(.*", "args": ["where", "select", "tables"]},
+        {"kind": "call", "name": "read_sql|read_sql_query", "args": [1, "sql"]},
+        {"note": "asyncpg, databases, BigQuery, ClickHouse", "kind": "call", "name": "fetch|fetchrow|fetchval|fetch_all|fetch_one|fetch_val|query|command", "code": "(?s)([\\w.]+\\.)?(\\w*([cC]onn|[cC]onnection|con|cnx|pool|db|[dD]atabase)|_?(bigquery|bq|clickhouse|ch|duckdb|snowflake|mysql|pg|postgres|sql)_?client|spark)\\.\\w+\\(.*", "args": [1, "query", "sql"]}
+      ],
+      "sanitizers": [
+        {"note": "SQLAlchemy binds the values of a statement that it builds. Not str.join and dict.values", "kind": "call", "name": "where|filter|filter_by|having|values|join|outerjoin|select_from|bindparams|bindparam|like|ilike|in_|contains|on_conflict_do_update|select|insert|update|delete|order_by", "code": "(?s)(.*\\.)?\\w+\\(.+\\)", "not_type": "__builtin\\.str.*", "not_code": "(?s)[\"'].*|(\\w*sep\\w*|filter)\\..*"},
+        {"kind": "call", "name": "Identifier|Literal|Placeholder|quote_ident|quote_identifier|quote_name|escape_string|escape_literal"}
       ]
     },
     {
       "id": "command-injection",
-      "message": "Request data reaches a system command through several functions.",
+      "message": "Request data becomes part of a shell command that is run in another function, so a caller can run their own commands on the server. Call subprocess.run with a list of arguments, a fixed program and no shell=True, and accept only values from a fixed list.",
       "level": "error",
       "security_severity": "9.8",
-      "confidence": "MEDIUM",
-      "cwe": [
-        "CWE-78: OS Command Injection"
-      ],
-      "owasp": [
-        "A03:2021 - Injection"
-      ],
-      "references": [
-        "https://owasp.org/Top10/A03_2021-Injection/"
-      ],
+      "confidence": "HIGH",
+      "cwe": ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"],
       "sinks": [
-        {
-          "kind": "call",
-          "code": "(?s)(subprocess\\..*|os\\.(system|popen).*)",
-          "args": [
-            1
-          ]
-        }
+        {"kind": "call", "method": "(os|posix|commands|subprocess|popen2)\\.py:<module>\\.(system|popen[234]?|startfile|getoutput|getstatusoutput)", "args": [1, "cmd", "command"]},
+        {"kind": "call", "name": "run|call|check_call|check_output|Popen|__init__", "method": "subprocess\\.py:<module>\\..*", "where": {"shell": "True"}, "args": [1, "args"]},
+        {"kind": "call", "name": "create_subprocess_shell", "args": [1, "cmd"]},
+        {"kind": "call", "name": "exec_command", "args": [1, "command"]},
+        {"kind": "call", "method": "(pexpect|pty|envoy|delegator|invoke|fabric)(/\\w+)*\\.py:<module>\\.(spawn|run|runu|sudo|local).*", "args": [1, "command"]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "method": "(shlex|pipes)\\.py:<module>\\.(quote|join)"}
+      ]
+    },
+    {
+      "id": "argument-injection",
+      "message": "Request data is an argument of a program that is started in another function, so a value that starts with \"-\" is taken as an option, and some programs have options that run commands or write files. Put \"--\" before the values, refuse those that start with \"-\", or accept only values from a fixed list.",
+      "level": "warning",
+      "security_severity": "6.3",
+      "confidence": "LOW",
+      "cwe": ["CWE-88: Improper Neutralization of Argument Delimiters in a Command ('Argument Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "run|call|check_call|check_output|Popen|__init__", "method": "subprocess\\.py:<module>\\..*", "not_where": {"shell": "True"}, "args": [1, "args"]},
+        {"kind": "call", "name": "create_subprocess_exec"},
+        {"kind": "call", "method": "os\\.py:<module>\\.(exec|spawn|posix_spawn)\\w+"}
+      ],
+      "sanitizers": [
+        {"note": "An absolute path doesn't start with a dash", "kind": "call", "name": "abspath|realpath|resolve|join|mkstemp|mkdtemp|NamedTemporaryFile|write|save"}
+      ],
+      "guards": [
+        {"kind": "call", "name": "startswith", "args": [0]}
+      ]
+    },
+    {
+      "id": "path-traversal",
+      "message": "Request data is used in a file path in another function without checking where it ends up, so \"../\" sequences or an absolute path (os.path.join drops the base for one) reach files outside the intended directory. Resolve the path and require is_relative_to(base), use werkzeug's safe_join or send_from_directory, or keep only os.path.basename(value).",
+      "level": "error",
+      "security_severity": "7.5",
+      "confidence": "HIGH",
+      "cwe": ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "open|open_file", "code": "(?s)((io|codecs|aiofiles|anyio|gzip|bz2|lzma|zipfile|tarfile)\\.)?open(_file)?\\(.*", "not_method": "<unknownFullName>\\..*|(?!(io|codecs|aiofiles|anyio|gzip|bz2|lzma|zipfile|tarfile|builtins)\\b).*\\.py:<module>\\..*", "args": [1, "file", "path", "filename"]},
+        {"kind": "call", "name": "FileResponse|send_file|static_file", "args": [1, "path", "path_or_file", "filename_or_fp"]},
+        {"note": "The directory; the file name is checked by the function", "kind": "call", "name": "send_from_directory", "args": [1, "directory"]},
+        {"kind": "call", "method": "(aiofiles/)?(os|aios)\\.py:<module>\\.(remove|unlink|rmdir|removedirs|listdir|scandir|makedirs|mkdir|truncate|rename|renames|replace|symlink|link|walk|open)", "args": [1, 2, "path", "src", "dst"]},
+        {"kind": "call", "method": "shutil\\.py:<module>\\.(rmtree|copy|copy2|copyfile|copytree|move|unpack_archive|make_archive)", "args": [1, 2, "path", "src", "dst"]},
+        {"note": "pathlib", "kind": "call", "name": "read_text|read_bytes|write_text|write_bytes|unlink|iterdir|rglob|touch|mkdir|rmdir|symlink_to", "args": [0]},
+        {"kind": "call", "name": "open", "code": "(?s)((pathlib\\.)?Path\\(.*\\)|[\\w.]*(path|_file|_dir|dest|target)\\w*)\\.open\\(.*", "args": [0]},
+        {"note": "An uploaded file saved under a name", "kind": "call", "name": "save", "code": "(?s)([\\w.]*(file|upload|image|img|photo|picture|avatar|document|attachment|video|audio|pdf)\\w*|f|(flask\\.)?request\\.files\\[.*\\])\\.save\\(.*", "args": [1, "dst"]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "name": "basename|secure_filename|safe_join|get_valid_filename|slugify|render\\w*"},
+        {"note": "The extension has no directory; the part before it can have one", "kind": "call", "name": "<operator>\\.indexAccess", "code": "(?s).*(splitext\\(.*\\)|\\.r?split\\([\"']\\.[\"'].*\\))\\[-?1\\]"},
+        {"note": "Django's and pathlib's name of a file has no directory", "kind": "call", "name": "<operator>\\.fieldAccess", "code": "(?s)(.*FILES.*|[\\w.]*([fF]ile|[pP]ath|upload)\\w*|(\\w+\\.)?(Pure)?Path\\(.*\\))\\.(name|stem|suffix)"},
+        {"note": "Content, not a name", "kind": "call", "name": "read|BytesIO|StringIO|temporary_file_path|mkstemp|mkdtemp|NamedTemporaryFile|TemporaryDirectory|<operator>\\.fieldAccess", "code": "(?s)(.*\\.(read|temporary_file_path)\\(.*|.*\\.file|(io\\.)?(BytesIO|StringIO)\\(.*|(tempfile\\.)?(mk[sd]temp|NamedTemporaryFile|TemporaryDirectory)\\(.*)"},
+        {"kind": "call", "name": "replace", "where": {"1": "[\"']/[\"']|os(\\.path)?\\.sep"}},
+        {"kind": "call", "name": "(?i)_*(secure_?filename|(safe|secure|sanitiz|sanitis|clean|slug|valid)\\w*(name|path|file|dir|key)\\w*)"}
+      ],
+      "guards": [
+        {"note": "A prefix or a base counts only for a path without \"..\"", "kind": "call", "name": "startswith|is_relative_to|relative_to|commonpath|commonprefix", "after": "(?s).*\\b(realpath|abspath|normpath|resolve|absolute)\\(.*"},
+        {"kind": "call", "name": "<operator>\\.(in|notIn)", "code": "[\"']\\.\\.[/]?[\"']\\s+(not\\s+)?in\\s.*", "args": [2]},
+        {"note": "base in path.parents", "kind": "call", "name": "<operator>\\.(in|notIn)", "code": "(?s).*\\bin\\s.*\\.parents", "args": [2]},
+        {"kind": "call", "name": "(?i)_*(is|check|validate|verify|ensure|assert|require|reject)_*\\w*(safe|path|within|inside|allowed|traversal|filename|subdir|contained)\\w*"}
+      ]
+    },
+    {
+      "id": "archive-entry-path",
+      "message": "The name of an archive's entry is used in another function as a path to write to, so an archive with an entry named \"../../x\" or \"/x\" writes outside the target directory. Extract with ZipFile.extract or tar.extractall(filter=\"data\"), which clean the names, or resolve the path and require is_relative_to(target).",
+      "level": "warning",
+      "security_severity": "6.5",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html"],
+      "sources": [
+        {"note": "zipfile, tarfile, rarfile, py7zr", "kind": "call", "name": "namelist|infolist|getmembers|getnames"}
+      ],
+      "shared_sources": false,
+      "sinks": [
+        {"kind": "call", "name": "open", "code": "(?s)((io|codecs|aiofiles)\\.)?open\\(.*", "not_method": "<unknownFullName>\\..*|(?!(io|codecs|aiofiles|anyio|gzip|bz2|lzma|zipfile|tarfile|builtins)\\b).*\\.py:<module>\\..*", "where": {"2": "[rR]?[\\\"'][wax].*"}, "args": [1, "file"]},
+        {"kind": "call", "name": "write_text|write_bytes|mkdir|touch|symlink_to", "args": [0]},
+        {"kind": "call", "name": "open", "code": "(?s).*\\.open\\([\\\"'][wax].*", "args": [0]},
+        {"kind": "call", "method": "os\\.py:<module>\\.(makedirs|mkdir|rename|renames|replace|symlink|link)", "args": [1, 2, "name", "path", "src", "dst"]},
+        {"kind": "call", "method": "shutil\\.py:<module>\\.(copy|copy2|copyfile|move)", "args": [2, "dst"]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "name": "basename|secure_filename|safe_join|get_valid_filename|slugify|render\\w*"},
+        {"note": "The extension has no directory; the part before it can have one", "kind": "call", "name": "<operator>\\.indexAccess", "code": "(?s).*(splitext\\(.*\\)|\\.r?split\\([\"']\\.[\"'].*\\))\\[-?1\\]"},
+        {"note": "Django's and pathlib's name of a file has no directory", "kind": "call", "name": "<operator>\\.fieldAccess", "code": "(?s)(.*FILES.*|[\\w.]*([fF]ile|[pP]ath|upload)\\w*|(\\w+\\.)?(Pure)?Path\\(.*\\))\\.(name|stem|suffix)"},
+        {"note": "Content, not a name", "kind": "call", "name": "read|BytesIO|StringIO|temporary_file_path|mkstemp|mkdtemp|NamedTemporaryFile|TemporaryDirectory|<operator>\\.fieldAccess", "code": "(?s)(.*\\.(read|temporary_file_path)\\(.*|.*\\.file|(io\\.)?(BytesIO|StringIO)\\(.*|(tempfile\\.)?(mk[sd]temp|NamedTemporaryFile|TemporaryDirectory)\\(.*)"},
+        {"kind": "call", "name": "replace", "where": {"1": "[\"']/[\"']|os(\\.path)?\\.sep"}},
+        {"kind": "call", "name": "(?i)_*(secure_?filename|(safe|secure|sanitiz|sanitis|clean|slug|valid)\\w*(name|path|file|dir|key)\\w*)"}
+      ],
+      "guards": [
+        {"note": "A prefix or a base counts only for a path without \"..\"", "kind": "call", "name": "startswith|is_relative_to|relative_to|commonpath|commonprefix", "after": "(?s).*\\b(realpath|abspath|normpath|resolve|absolute)\\(.*"},
+        {"kind": "call", "name": "<operator>\\.(in|notIn)", "code": "[\"']\\.\\.[/]?[\"']\\s+(not\\s+)?in\\s.*", "args": [2]},
+        {"note": "base in path.parents", "kind": "call", "name": "<operator>\\.(in|notIn)", "code": "(?s).*\\bin\\s.*\\.parents", "args": [2]},
+        {"kind": "call", "name": "(?i)_*(is|check|validate|verify|ensure|assert|require|reject)_*\\w*(safe|path|within|inside|allowed|traversal|filename|subdir|contained)\\w*"}
+      ]
+    },
+    {
+      "id": "ssrf",
+      "message": "The server requests a URL that comes from the request through another function, so a caller can make it reach internal services or the cloud metadata endpoint. Keep the scheme and host fixed, or check the parsed host against an allow-list and refuse private addresses and redirects.",
+      "level": "error",
+      "security_severity": "8.2",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-918: Server-Side Request Forgery (SSRF)"],
+      "owasp": ["A10:2021 - Server-Side Request Forgery (SSRF)"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "get|post|put|delete|patch|head|options|urlopen|urlretrieve|Request|ws_connect|__init__", "method": "(requests|httpx|aiohttp|grequests|niquests|cloudscraper|urllib3|urllib|curl_cffi|tornado/httpclient)(/\\w+)*\\.py:<module>\\.(\\w+\\.|<returnValue>\\.|<member>\\(\\w+\\)\\.)*(get|post|put|delete|patch|head|options|urlopen|urlretrieve|Request(\\.__init__)?|ws_connect)", "args": [1, "url"]},
+        {"kind": "call", "name": "request|stream", "method": "(requests|httpx|aiohttp|niquests|urllib3|curl_cffi)(/\\w+)*\\.py:<module>\\..*", "args": [2, "url"]},
+        {"kind": "call", "name": "get|post|put|delete|patch|head|options", "code": "(?s)(requests|httpx|(self\\.)?_*((http|https|httpx|aiohttp|requests?|async_?http)_?(client|session)))\\.\\w+\\(.*", "args": [1, "url"]},
+        {"kind": "call", "name": "request|stream", "code": "(?s)(requests|httpx|(self\\.)?_*((http|https|httpx|aiohttp|requests?|async_?http)_?(client|session)))\\.\\w+\\(.*", "args": [2, "url"]},
+        {"note": "A session of an unknown type: only with an argument that is called a URL", "kind": "call", "name": "get|post|put|delete|patch|head|options|fetch", "code": "(?s)(self\\.)?_?(session|client|http)\\.\\w+\\(.*", "args": [1, "url"], "arg_code": "(?is).*(url|uri|endpoint|href|link)\\w*"}
+      ],
+      "safe_prefix": "(?s)(https?://[^/?#{}]+|\\{\\})[/?#].*",
+      "sanitizers": [
+        {"kind": "call", "name": "quote|quote_plus|urlencode|url_for|reverse"},
+        {"kind": "call", "name": "(?i)(?!(url_)?(is|has|check|verify|validate)_)_*\\w*(safe|sanitiz|valid|clean|allowed)\\w*"}
+      ],
+      "guards": [
+        {"note": "A comparison of the host", "kind": "call", "name": "<operator>\\.(in|notIn|equals|notEquals)", "code": "(?s).*(hostname|netloc|\\bhost|domain)\\b.*", "not_code": "(?s).*(\\\"\\\"|''|None).*"},
+        {"kind": "call", "name": "startswith", "args": [0], "where": {"1": "(?s)[fF]?[\"']https?://[^/]+/.*"}},
+        {"kind": "call", "name": "(?i)_*(is|check|validate|verify|ensure|assert|allow|allowed|can)_\\w*(safe|private|public|allowed|internal|external|ssrf|trusted|permitted)\\w*|(assert|check|validate|verify)_\\w*(url|host|address)\\w*"}
+      ]
+    },
+    {
+      "id": "open-redirect",
+      "message": "The redirect target comes from the request through another function, so a link to this site can send users to a phishing page. Redirect to a named route, or check the value first (Django: url_has_allowed_host_and_scheme).",
+      "level": "warning",
+      "security_severity": "6.1",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"],
+      "owasp": ["A01:2021 - Broken Access Control"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "redirect|HttpResponseRedirect|HttpResponsePermanentRedirect|RedirectResponse|HTTPFound|HTTPSeeOther|HTTPMovedPermanently|HTTPTemporaryRedirect|HTTPPermanentRedirect|HTTPRedirect|seeother", "args": [1, "url", "location", "to", "redirect_to"]}
+      ],
+      "safe_prefix": "(?s)(https?://[^/?#{}]+|\\{\\}|)[/?#](?![/\\\\]).*",
+      "sanitizers": [
+        {"kind": "call", "name": "url_for|reverse|quote|quote_plus|urlencode"},
+        {"note": "This site's own address", "kind": "call", "code": "(?s).*request\\.(url|path|path_info|full_path|referrer|url_root|host_url|base_url|get_full_path\\(.*|build_absolute_uri\\(\\))"},
+        {"kind": "call", "name": "(?i)(?!(is|has|check|verify|validate)_)_*(\\w*(safe|sanitiz|valid|clean|allowed)\\w*|get_next_(path|url))"}
+      ],
+      "guards": [
+        {"kind": "call", "name": "url_has_allowed_host_and_scheme|is_safe_url"},
+        {"kind": "call", "name": "<operator>\\.(in|notIn|equals|notEquals)", "code": "(?s).*(hostname|netloc|\\bhost|domain)\\b.*"},
+        {"kind": "call", "name": "(?i)_*(is|check|validate|verify|ensure|allow|allowed|can)_\\w*(url|uri|redirect|host|link|next|domain|safe)\\w*"}
+      ]
+    },
+    {
+      "id": "reflected-xss",
+      "message": "Request data is put into HTML in another function without encoding, so a crafted link runs script in the victim's browser. Render it with an autoescaping template, or encode it with html.escape / markupsafe.escape first.",
+      "level": "warning",
+      "security_severity": "6.1",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "mark_safe|SafeString|SafeText|Markup|HTMLResponse|format_html", "args": [1, "content", "s"]},
+        {"kind": "call", "name": "HttpResponse|HttpResponseBadRequest|HttpResponseNotFound|HttpResponseForbidden|HttpResponseServerError", "not_where": {"content_type": ".+", "2": ".+"}, "args": [1, "content"]},
+        {"note": "http.server", "kind": "call", "name": "write", "code": "(?s)self\\.wfile\\.write\\(.*", "args": [1]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "name": "escape|conditional_escape|format_html|format_html_join|clean|linkify|dumps|render|render_template|render_to_string|jsonify|urlencode|quote|striptags|strip_tags|\\w*(sanitiz|escape|bleach)\\w*"}
+      ]
+    },
+    {
+      "id": "code-injection",
+      "message": "Request data is evaluated as Python code in another function, which gives a caller code execution on the server. Don't evaluate request data: parse it with json.loads or ast.literal_eval, or map it to a fixed set of operations.",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "HIGH",
+      "cwe": ["CWE-94: Improper Control of Generation of Code ('Code Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "eval|exec|compile|__import__", "code": "(?s)(builtins\\.)?(eval|exec|compile|__import__)\\(.*", "not_method": "<unknownFullName>\\..*|(?!(io|codecs|aiofiles|anyio|gzip|bz2|lzma|zipfile|tarfile|builtins)\\b).*\\.py:<module>\\..*", "args": [1]},
+        {"kind": "call", "method": "(importlib|runpy|sympy|timeit|cProfile|numexpr)(/\\w+)*\\.py:<module>\\.(import_module|run_path|run_module|sympify|parse_expr|timeit|run|evaluate)", "args": [1]},
+        {"kind": "call", "name": "query|eval", "code": "(?s)(self\\.)?\\w*(df|[dD]ata_?[fF]rame)\\d*\\.(query|eval)\\(.*", "args": [1]}
+      ]
+    },
+    {
+      "id": "template-injection",
+      "message": "Request data becomes part of a template's source in another function, so a caller can run Python code through it. Keep templates constant and pass request data as variables.",
+      "level": "error",
+      "security_severity": "8.8",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine", "CWE-94: Improper Control of Generation of Code ('Code Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://portswigger.net/web-security/server-side-template-injection"],
+      "sinks": [
+        {"note": "Jinja's sandbox is made for templates of users", "kind": "call", "name": "render_template_string|stream_template_string|from_string", "not_type": "(?i).*sandbox.*", "not_code": "(?is)[\\w.]*sandbox\\w*(\\(.*\\))?\\.from_string\\(.*", "args": [1, "source"]},
+        {"kind": "call", "method": "(jinja2|mako|tornado|django|bottle|chameleon|genshi|Cheetah)(/\\w+)*\\.py:<module>\\.(Template|SimpleTemplate|PageTemplate|MarkupTemplate|Environment\\.from_string)(\\.__init__)?", "args": [1, "source", "text", "template_string"]}
+      ]
+    },
+    {
+      "id": "unsafe-deserialization",
+      "message": "Data from the request reaches another function that deserializes it with a format that can run code while loading (pickle, unsafe YAML, jsonpickle), which gives a caller code execution on the server. Exchange data as JSON, and use yaml.safe_load for YAML.",
+      "level": "error",
+      "security_severity": "9.8",
+      "confidence": "HIGH",
+      "cwe": ["CWE-502: Deserialization of Untrusted Data"],
+      "owasp": ["A08:2021 - Software and Data Integrity Failures"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "method": "(pickle|cPickle|_pickle|dill|cloudpickle|joblib|marshal|shelve|jsonpickle)\\.py:<module>\\.(loads?|open|decode|Unpickler(\\.__init__)?)", "args": [1]},
+        {"kind": "call", "name": "read_pickle", "args": [1]},
+        {"kind": "call", "method": "numpy\\.py:<module>\\.load", "where": {"allow_pickle": "True"}, "args": [1]},
+        {"kind": "call", "method": "torch\\.py:<module>\\.load", "not_where": {"weights_only": "True"}, "args": [1]},
+        {"kind": "call", "method": "yaml\\.py:<module>\\.(unsafe_load|unsafe_load_all|full_load|full_load_all)", "args": [1]},
+        {"kind": "call", "method": "yaml\\.py:<module>\\.load(_all)?", "not_where": {"Loader": ".*(Safe|Base)Loader", "2": ".*(Safe|Base)Loader"}, "args": [1]}
+      ]
+    },
+    {
+      "id": "xxe",
+      "message": "An XML document from the request is parsed by lxml in another function, with settings that resolve entities (the default before lxml 5), so a document can name a local file and have its content put into the result, or exhaust the server's memory. Parse it with defusedxml, or pass a parser made with resolve_entities=False and no_network=True.",
+      "level": "warning",
+      "security_severity": "6.5",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-611: Improper Restriction of XML External Entity Reference"],
+      "owasp": ["A05:2021 - Security Misconfiguration"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "method": "lxml(/\\w+)*\\.py:<module>\\.(<member>\\(\\w+\\)\\.|\\w+\\.)?(parse|fromstring|XML|iterparse|fromstringlist)", "not_where": {"2": ".+", "parser": ".+"}, "args": [1]}
+      ]
+    },
+    {
+      "id": "ldap-injection",
+      "message": "Request data is formatted into an LDAP filter that is run in another function, so a caller can change which entries match, for example to bypass a login. Escape the value with ldap.filter.escape_filter_chars or ldap3.utils.conv.escape_filter_chars.",
+      "level": "warning",
+      "security_severity": "6.5",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query ('LDAP Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"],
+      "sinks": [
+        {"kind": "call", "name": "search_s|search_st|search_ext_s|search_ext", "args": [3, "filterstr"]},
+        {"kind": "call", "name": "search|paged_search", "code": "(?is)[\\w.]*(ldap|conn|connection|server|directory|standard)\\w*\\.\\w+\\(.*", "args": [1, 2, "search_filter", "search_base"]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "name": "escape_filter_chars|filter_format|escape_dn_chars|escape_rdn"}
+      ]
+    },
+    {
+      "id": "xpath-injection",
+      "message": "Request data is formatted into an XPath expression that is evaluated in another function, so a caller can select other parts of the document, for example to bypass a login. Use a constant expression with XPath variables: tree.xpath(\"//user[@name=$n]\", n=value).",
+      "level": "warning",
+      "security_severity": "6.5",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-643: Improper Neutralization of Data within XPath Expressions ('XPath Injection')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://owasp.org/www-community/attacks/XPATH_Injection"],
+      "sinks": [
+        {"kind": "call", "name": "xpath|XPath|ETXPath", "args": [1]}
+      ]
+    },
+    {
+      "id": "nosql-injection",
+      "message": "A value of the request's JSON body is used in a MongoDB filter in another function. A caller can send an object with operators ({\"$ne\": null}) instead of a string and so change which documents match. Convert the value with str(), or check its type first.",
+      "level": "warning",
+      "security_severity": "6.5",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html"],
+      "sources": [
+        {"kind": "call", "code": "(?s)(((flask|quart|bottle|cherrypy|self|cls|[\\w.]*context)\\.)?request|[\\w.]*context\\[.request.\\])\\.(get_json|json)\\(.*"},
+        {"kind": "field", "code": "(((flask|quart|bottle|cherrypy|self|cls|[\\w.]*context)\\.)?request|[\\w.]*context\\[.request.\\])\\.(json|data)"}
+      ],
+      "shared_sources": false,
+      "sinks": [
+        {"kind": "call", "name": "find|find_one|find_one_and_update|find_one_and_delete|find_one_and_replace|update_one|update_many|delete_one|delete_many|replace_one|count_documents|aggregate", "code": "(?s)[\\w.\\[\\]\\\"']*(mongo|db|coll|collection|users|accounts)\\w*(\\.\\w+|\\[[^\\]]*\\])*\\.\\w+\\(.*", "args": [1, "filter"]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "name": "str|ObjectId|<operator>.formatString"}
+      ]
+    },
+    {
+      "id": "header-injection",
+      "message": "Request data is sent as a response header by http.server in another function. It doesn't refuse line breaks, so a caller can add headers of their own or a body. Remove \"\\r\" and \"\\n\" from the value.",
+      "level": "warning",
+      "security_severity": "5.4",
+      "confidence": "MEDIUM",
+      "cwe": ["CWE-113: Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')"],
+      "owasp": ["A03:2021 - Injection"],
+      "references": ["https://owasp.org/www-community/attacks/HTTP_Response_Splitting"],
+      "sinks": [
+        {"kind": "call", "name": "send_header", "args": [1, 2]}
+      ],
+      "sanitizers": [
+        {"kind": "call", "name": "quote|quote_plus|urlencode|url_for"},
+        {"kind": "call", "name": "replace|splitlines|split"}
       ]
     }
   ]

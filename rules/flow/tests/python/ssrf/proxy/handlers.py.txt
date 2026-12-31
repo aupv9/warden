@@ -1,0 +1,20 @@
+from aiohttp import web
+
+from .client import fetch, fetch_known, fetch_user, load
+
+
+async def proxy(request):
+    return web.Response(body=await fetch(request.query["url"]))
+
+
+async def user(request):
+    return web.Response(body=await fetch_user(request.match_info["name"]))
+
+
+async def known(request):
+    return web.Response(body=await fetch_known(request.query["url"]))
+
+
+async def preview(request):
+    body = await request.json()
+    return web.Response(body=load(body["image"]))

@@ -1,0 +1,28 @@
+from sqlalchemy import select, text
+
+from .models import Customer
+from .tables import User, session
+
+
+def search(term):
+    return Customer.objects.raw("SELECT * FROM shop_customer WHERE name LIKE '%" + term + "%'")  # flow: sql-injection
+
+
+def search_bound(term):
+    return Customer.objects.raw("SELECT * FROM shop_customer WHERE name LIKE %s", ["%" + term + "%"])
+
+
+def filtered(term):
+    return Customer.objects.filter(name__contains=term)
+
+
+def users(name):
+    return session.execute(text("SELECT * FROM users WHERE name = '%s'" % name))  # flow: sql-injection
+
+
+def users_bound(name):
+    return session.execute(text("SELECT * FROM users WHERE name = :name"), {"name": name})
+
+
+def users_built(name):
+    return session.execute(select(User).where(User.name == name))

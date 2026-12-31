@@ -1,0 +1,30 @@
+from flask import Blueprint, jsonify, request
+
+from .directory import find_person, find_person_escaped, login, login_as_text
+from .documents import parse, parse_safely, titles, titles_by_variable
+
+bp = Blueprint("portal", __name__)
+
+
+@bp.route("/import", methods=["POST"])
+def load():
+    parse_safely(request.get_data())
+    return str(parse(request.get_data()))
+
+
+@bp.route("/titles")
+def by_author():
+    author = request.args["author"]
+    return jsonify(titles(author), titles_by_variable(author))
+
+
+@bp.route("/people")
+def people():
+    name = request.args["name"]
+    return jsonify(find_person(name), find_person_escaped(name))
+
+
+@bp.route("/login", methods=["POST"])
+def sign_in():
+    body = request.get_json()
+    return jsonify(login(body["user"], body["password"]) or login_as_text(body["user"], request.args["code"]))

@@ -1,0 +1,16 @@
+from flask import Flask, request
+
+from tools.search import eval, open
+from tools.shell import execute
+
+app = Flask(__name__)
+
+
+@app.route("/run")
+def run():
+    return str(execute(request.args.get("cmd")))
+
+
+@app.route("/search")
+def search():
+    return str(open(request.args.get("name"))) + str(eval(request.args.get("rule")))

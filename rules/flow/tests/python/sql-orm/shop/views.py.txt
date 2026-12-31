@@ -1,0 +1,12 @@
+from django.http import JsonResponse
+
+from .queries import filtered, search, search_bound, users, users_bound, users_built
+
+
+def customers(request):
+    term = request.GET.get("q", "")
+    return JsonResponse([len(list(search(term))), len(list(search_bound(term))), len(filtered(term))], safe=False)
+
+
+def people(request, name):
+    return JsonResponse([str(users(name)), str(users_bound(name)), str(users_built(name))], safe=False)

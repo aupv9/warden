@@ -1,0 +1,19 @@
+import os
+from pathlib import Path
+
+
+def write(target, name, content):
+    with open(os.path.join(target, name), "wb") as f:  # flow: archive-entry-path
+        f.write(content)
+
+
+def write_checked(target, name, content):
+    path = (Path(target) / name).resolve()
+    if not path.is_relative_to(target):
+        raise ValueError("entry outside of the target")
+    path.write_bytes(content)
+
+
+def write_flat(target, name, content):
+    with open(os.path.join(target, os.path.basename(name)), "wb") as f:
+        f.write(content)

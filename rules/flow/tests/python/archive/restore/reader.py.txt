@@ -1,0 +1,22 @@
+import zipfile
+
+from restore.writer import write, write_checked, write_flat
+
+
+def restore(path, target):
+    with zipfile.ZipFile(path) as archive:
+        for entry in archive.infolist():
+            write(target, entry.filename, archive.read(entry))
+
+
+def restore_checked(path, target):
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            write_checked(target, name, archive.read(name))
+            write_flat(target, name, archive.read(name))
+
+
+def restore_by_zipfile(path, target):
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            archive.extract(name, target)

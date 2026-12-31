@@ -1,0 +1,17 @@
+from jinja2 import Environment
+from jinja2.sandbox import SandboxedEnvironment
+
+environment = Environment()
+sandboxed = SandboxedEnvironment()
+
+
+def greeting_in_sandbox(text):
+    return sandboxed.from_string("Hello " + text).render()
+
+
+def greeting(text):
+    return environment.from_string("Hello " + text).render()  # flow: template-injection
+
+
+def greeting_constant(name):
+    return environment.from_string("Hello {{ name }}").render(name=name)

@@ -1,0 +1,41 @@
+import re
+import uuid
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from api import jobs
+
+router = APIRouter()
+
+
+class Ping(BaseModel):
+    host: str
+    count: int
+
+
+@router.post("/ping")
+def ping(body: Ping):
+    return jobs.ping(body.host)
+
+
+@router.post("/ping/quoted")
+def ping_quoted(body: Ping):
+    return jobs.ping_quoted(body.host)
+
+
+@router.post("/ping/checked")
+def ping_checked(body: Ping):
+    if not re.fullmatch(r"[a-z0-9.-]+", body.host):
+        raise HTTPException(400)
+    return jobs.ping_checked(body.host)
+
+
+@router.get("/jobs/{job}")
+def job(job: uuid.UUID, lines: int):
+    return jobs.show(job, lines)
+
+
+@router.get("/clone")
+def clone(url: str):
+    return jobs.clone(url), jobs.clone_after_dashes(url)

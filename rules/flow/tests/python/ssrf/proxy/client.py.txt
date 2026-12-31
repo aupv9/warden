@@ -1,0 +1,31 @@
+from urllib.parse import urlparse
+
+import aiohttp
+import requests
+
+API = "https://api.example.com"
+HOSTS = {"img.example.com", "cdn.example.com"}
+
+
+async def fetch(url):
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url) as response:  # flow: ssrf
+            return await response.read()
+
+
+async def fetch_user(name):
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"{API}/users/{name}") as response:
+            return await response.read()
+
+
+async def fetch_known(url):
+    if urlparse(url).hostname not in HOSTS:
+        raise ValueError("unknown host")
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url) as response:
+            return await response.read()
+
+
+def load(address):
+    return requests.request("GET", url="https://" + address, timeout=5).content  # flow: ssrf

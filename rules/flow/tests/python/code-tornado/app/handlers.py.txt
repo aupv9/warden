@@ -1,0 +1,26 @@
+import tornado.web
+
+from app.formulas import evaluate, evaluate_literal, evaluate_known, load_plugin
+from app.mail import greeting, greeting_constant, greeting_in_sandbox
+from app.state import restore, restore_json, restore_yaml, restore_yaml_safe
+
+
+class Formula(tornado.web.RequestHandler):
+    def get(self):
+        formula = self.get_argument("formula")
+        self.write(str([evaluate(formula), evaluate_literal(formula), evaluate_known(formula)]))
+
+    def post(self):
+        self.write(greeting(self.get_body_argument("greeting")) + greeting_constant(self.get_body_argument("name")))
+        self.write(greeting_in_sandbox(self.get_body_argument("greeting")))
+
+
+class Session(tornado.web.RequestHandler):
+    def get(self, plugin):
+        load_plugin(plugin)
+        restore(self.get_cookie("state"))
+        restore_json(self.get_cookie("state"))
+
+    def put(self):
+        restore_yaml(self.request.body)
+        restore_yaml_safe(self.request.body)

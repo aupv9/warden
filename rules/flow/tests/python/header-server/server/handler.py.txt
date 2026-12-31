@@ -1,0 +1,22 @@
+import json
+from http.server import BaseHTTPRequestHandler
+
+from .replies import go_on, set_language, set_language_clean, set_owner
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(200))
+        set_language(self, body["language"])
+        set_language_clean(self, body["language"])
+        self.end_headers()
+
+    def do_GET(self):
+        go_on(self, self.path.partition("?next=")[2])
+
+
+class Job:
+    path = "/var/spool/job"
+
+    def answer(self, handler):
+        set_owner(handler, self.path)
