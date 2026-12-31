@@ -46,8 +46,9 @@ type Issue struct {
 
 var (
 	// Tools a rule can match: Warden's scanners, and external for any imported
-	// tool (an issue's tool is external whatever its external_tool).
-	Tools = []string{"gitleaks", "opengrep", "trivy", "checkov", "external"}
+	// tool (an issue's tool is external whatever its external_tool), and those
+	// of dynamic scans, whose issues have no file for a path glob to match.
+	Tools = []string{"gitleaks", "opengrep", "trivy", "checkov", "external", "zap", "nuclei", "scenario", "tls"}
 	// Severities, most severe first.
 	Severities = []string{"critical", "high", "medium", "low", "info"}
 )
@@ -81,7 +82,7 @@ func Validate(r Rule) map[string]string {
 		}
 	}
 	if m.Tool != nil && !slices.Contains(Tools, *m.Tool) {
-		errs["match.tool"] = "must be one of gitleaks, opengrep, trivy, checkov, external"
+		errs["match.tool"] = "must be one of " + strings.Join(Tools, ", ")
 	}
 	if m.SeverityAtLeast != nil && !slices.Contains(Severities, *m.SeverityAtLeast) {
 		errs["match.severity_at_least"] = "must be one of critical, high, medium, low, info"

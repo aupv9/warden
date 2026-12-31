@@ -8,12 +8,14 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/domain/autoassign"
 	"github.com/aupv9/warden/backend/internal/domain/fingerprint"
 	"github.com/aupv9/warden/backend/internal/domain/issuestate"
@@ -194,7 +196,7 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 	if err := json.Unmarshal(rawPolicy, &policy); err != nil {
 		return Plan{}, fmt.Errorf("organization.license_policy: %w", err)
 	}
-	if err := checkImport(in); err != nil {
+	if err := errors.Join(checkImport(in), checkNotDAST(in)); err != nil {
 		return Plan{}, err
 	}
 	findings := in.Findings
@@ -277,6 +279,15 @@ func checkImport(in Input) error {
 				return fmt.Errorf("a finding of %s among %s's", f.Tool, tool)
 			}
 		}
+	}
+	return nil
+}
+
+// checkNotDAST: "not found" fixes an issue here, which it never may for a
+// dynamic one (ProcessDAST).
+func checkNotDAST(in Input) error {
+	if strings.HasPrefix(in.Target, dast.TargetPrefix) || slices.ContainsFunc(in.Runs, func(r sandbox.ToolRun) bool { return dast.IsTool(r.Tool) }) {
+		return errors.New("a dynamic scan's results")
 	}
 	return nil
 }

@@ -39,14 +39,25 @@ type span struct{ first, last int }
 // would store: the tool's version and each result's rule id, title,
 // message, rule description and help, and path.
 func (r *Report) Screen() *Screen {
+	strs := []string{r.ToolVersion}
+	for _, res := range r.Results {
+		strs = append(strs, res.RuleID, res.Title, res.Message, res.Description, res.Remediation, res.Path)
+	}
+	return NewScreen(strs)
+}
+
+// NewScreen lists every distinct non-empty string of strs. They must have
+// been through CleanText or CleanLine: another kind of line break would make
+// Gitleaks count lines differently.
+func NewScreen(strs []string) *Screen {
 	s := &Screen{ids: map[string]int{}}
 	line := 1
-	add := func(str string) {
+	for _, str := range strs {
 		if str == "" {
-			return
+			continue
 		}
 		if _, dup := s.ids[str]; dup {
-			return
+			continue
 		}
 		n := strings.Count(str, "\n")
 		s.ids[str] = len(s.spans)
@@ -54,12 +65,6 @@ func (r *Report) Screen() *Screen {
 		line += n + 1
 		s.data.WriteString(str)
 		s.data.WriteByte('\n')
-	}
-	add(r.ToolVersion)
-	for _, res := range r.Results {
-		for _, str := range []string{res.RuleID, res.Title, res.Message, res.Description, res.Remediation, res.Path} {
-			add(str)
-		}
 	}
 	return s
 }
@@ -73,12 +78,10 @@ func (s *Screen) Empty() bool { return len(s.spans) == 0 }
 // Lines are the lines of one Gitleaks finding (1-based, inclusive).
 type Lines struct{ Start, End int }
 
-// Apply drops every string of the report on a line in matches: a matched
-// rule id or path drops its result (counted in Dropped), a matched title,
-// message, description, help or tool version becomes "" (the title then
-// falls back to the rule id). Screened counts the distinct strings matched.
-// A string missing from s counts as matched: nothing unscreened is kept.
-func (r *Report) Apply(s *Screen, matches []Lines) {
+// Matched maps matches back to the strings. The function reports whether a
+// string is on a matched line; one missing from s counts as matched, so
+// nothing unscreened is kept. n counts the distinct strings matched.
+func (s *Screen) Matched(matches []Lines) (matched func(string) bool, n int) {
 	// Which spans a match covers: the first whose last line is at or after
 	// its start, through the last whose first line is at or before its end.
 	// Counted with a difference array, so many wide matches stay linear.
@@ -95,20 +98,28 @@ func (r *Report) Apply(s *Screen, matches []Lines) {
 		}
 	}
 	hit := make([]bool, len(s.spans))
-	r.Screened = 0
-	for i, n := 0, 0; i < len(s.spans); i++ {
-		n += diff[i]
-		if hit[i] = n > 0; hit[i] {
-			r.Screened++
+	for i, open := 0, 0; i < len(s.spans); i++ {
+		open += diff[i]
+		if hit[i] = open > 0; hit[i] {
+			n++
 		}
 	}
-	matched := func(str string) bool {
+	return func(str string) bool {
 		if str == "" {
 			return false
 		}
 		i, ok := s.ids[str]
 		return !ok || hit[i]
-	}
+	}, n
+}
+
+// Apply drops every string of the report on a line in matches: a matched
+// rule id or path drops its result (counted in Dropped), a matched title,
+// message, description, help or tool version becomes "" (the title then
+// falls back to the rule id). Screened counts the distinct strings matched.
+func (r *Report) Apply(s *Screen, matches []Lines) {
+	matched, n := s.Matched(matches)
+	r.Screened = n
 	kept := r.Results[:0]
 	for _, res := range r.Results {
 		if matched(res.RuleID) || matched(res.Path) {

@@ -254,6 +254,12 @@ func cleanText(s string, max int) string {
 	return strings.TrimSpace(capBytes(strings.TrimSpace(s), max))
 }
 
+// CleanText and CleanLine are cleanText and cleanLine for the other hostile
+// texts that are screened (dynamic findings).
+func CleanText(s string, maxBytes int) string { return cleanText(s, maxBytes) }
+
+func CleanLine(s string, maxRunes int) string { return cleanLine(s, maxRunes) }
+
 // cleanLine is cleanText for one-line strings (titles, rule ids, versions):
 // whitespace runs, newlines included, become one space; cut to max runes.
 func cleanLine(s string, max int) string {

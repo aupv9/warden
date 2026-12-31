@@ -88,7 +88,7 @@ func gather(t *testing.T, c prometheus.Collector) string {
 func TestDBGauges(t *testing.T) {
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 	db := dbtest.Loose(t,
-		dbtest.Step{Prefix: "SELECT count(*) FROM river_job WHERE queue = 'scan'", Rows: [][]any{{int64(4)}}},
+		dbtest.Step{Prefix: "SELECT count(*) FILTER (WHERE queue = 'scan')", Rows: [][]any{{int64(4), int64(2)}}},
 		dbtest.Step{Prefix: "SELECT name, coalesce(loaded_at, updated_at) FROM vuln_intel_source", Rows: [][]any{
 			{"kev", now.Add(-90 * time.Second)}, {"epss", now.Add(-time.Hour)},
 		}},
@@ -96,7 +96,7 @@ func TestDBGauges(t *testing.T) {
 	g := metrics.NewDBGauges(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	g.Now = func() time.Time { return now }
 	out := gather(t, g)
-	for _, want := range []string{"warden_scan_queue_depth 4", "warden_intel_feed_age_seconds source=kev 90", "warden_intel_feed_age_seconds source=epss 3600"} {
+	for _, want := range []string{"warden_scan_queue_depth 4", "warden_dast_queue_depth 2", "warden_intel_feed_age_seconds source=kev 90", "warden_intel_feed_age_seconds source=epss 3600"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}

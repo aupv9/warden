@@ -313,8 +313,9 @@ func (r *resolver) resolve(ctx context.Context, ev outboxRow) ([]note, error) {
 			return nil, err
 		}
 		var by uuid.UUID
-		err := r.db.QueryRow(ctx, `SELECT s.created_by, s.status::text, p.id, p.key FROM scan s JOIN project p ON p.id = s.project_id
-			WHERE s.id = $1`, *p.ScanID).Scan(&by, &c.Status, &project, &c.ProjectKey)
+		var target string
+		err := r.db.QueryRow(ctx, `SELECT s.created_by, s.status::text, p.id, p.key, s.target FROM scan s JOIN project p ON p.id = s.project_id
+			WHERE s.id = $1`, *p.ScanID).Scan(&by, &c.Status, &project, &c.ProjectKey, &target)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
@@ -323,6 +324,9 @@ func (r *resolver) resolve(ctx context.Context, ev outboxRow) ([]note, error) {
 		}
 		c.ProjectID = project.String()
 		c.Title = "Scan of " + c.ProjectKey + " finished: " + c.Status
+		if name, ok := DynamicTarget(target); ok {
+			c.Title = "Dynamic scan of " + c.ProjectKey + " target " + name + " finished: " + c.Status
+		}
 		c.Link = "/orgs/" + r.org.String() + "/projects/" + project.String() + "/scans"
 		users = []uuid.UUID{by}
 	case SLADueSoon, SLAOverdue:

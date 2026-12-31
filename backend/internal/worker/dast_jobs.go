@@ -14,6 +14,8 @@ const QueueDAST = "dast"
 type RunDASTArgs struct {
 	OrgID  uuid.UUID `json:"org_id"`
 	ScanID uuid.UUID `json:"scan_id"`
+	// ScenarioKeys are launch.Request's: the scan row has no place for them.
+	ScenarioKeys []string `json:"scenario_keys,omitempty"`
 }
 
 func (RunDASTArgs) Kind() string { return "run_dast" }

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/aupv9/warden/backend/internal/dast"
 	"github.com/aupv9/warden/backend/internal/ids"
 	"github.com/aupv9/warden/backend/internal/metrics"
 	"github.com/aupv9/warden/backend/internal/notify"
@@ -38,6 +39,9 @@ const (
 // finalizeTimeout bounds the writes after Execute; they use a context detached
 // from the job's, which may already be past its deadline.
 const finalizeTimeout = 5 * time.Minute
+
+// errNotSource: a run_scan job must never settle a dynamic scan's row.
+var errNotSource = errors.New("a dynamic scan runs as run_dast")
 
 type scanRow struct {
 	Status        string
@@ -117,6 +121,9 @@ func (e *Env) RunScan(ctx context.Context, job orchestrator.Job, attempt int) er
 		if sc, err = loadScan(ctx, db, scanID); err != nil {
 			return err
 		}
+		if sc.Kind == dast.Kind {
+			return errNotSource
+		}
 		if sc.Status == string(orchestrator.Queued) || sc.Status == string(orchestrator.Running) {
 			if orgRules, err = loadOrgRules(ctx, db, org, sc.ProjectID, ruleTools(sc), log); err != nil {
 				return err
@@ -132,6 +139,9 @@ func (e *Env) RunScan(ctx context.Context, job orchestrator.Job, attempt int) er
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return river.JobCancel(fmt.Errorf("scan %s not found", scanID))
+	}
+	if errors.Is(err, errNotSource) {
+		return river.JobCancel(err)
 	}
 	if err != nil {
 		return err // database unavailable: retry

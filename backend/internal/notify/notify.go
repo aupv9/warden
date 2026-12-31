@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -123,3 +124,10 @@ func Insert(ctx context.Context, db Execer, e Event) error {
 
 // ID returns a pointer to id (payload fields).
 func ID(id uuid.UUID) *uuid.UUID { return &id }
+
+// DynamicTarget returns the target's key when target (scan.target) is a dynamic
+// scan's. It repeats dast.TargetPrefix: package dast can't be imported here
+// (it uses webhook, which uses notify); a test keeps the two the same.
+func DynamicTarget(target string) (key string, ok bool) {
+	return strings.CutPrefix(target, "(dast) ")
+}

@@ -110,8 +110,11 @@ type Env struct {
 	// Mailer sends notification email; nil disables email.
 	Mailer notify.Sender
 	Settings
-	Now func() time.Time
-	Log *slog.Logger
+	// DAST runs dynamic scans (dast.go).
+	DAST     DASTSettings
+	dastStop stopSignal
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 const (
@@ -185,8 +188,13 @@ func NewEnv(cfg *config.Config, pool *pgxpool.Pool, store Store, log *slog.Logge
 	}
 	hooks := WebhookSettings{Keys: keys, FailureLimit: cfg.Webhook.FailureLimit,
 		Client: webhook.NewClient(webhook.Policy{AllowHosts: cfg.Webhook.AllowHosts}, webhook.ClientOptions{})}
+	dyn, err := newDASTSettings(cfg, keys, sb, log)
+	if err != nil {
+		return nil, err
+	}
 	return &Env{
-		Tx: PoolTx(pool), Store: store, Sandbox: sb, Kube: kb, Mailer: mailer, Now: time.Now, Log: log,
+		DAST: dyn,
+		Tx:   PoolTx(pool), Store: store, Sandbox: sb, Kube: kb, Mailer: mailer, Now: time.Now, Log: log,
 		Settings: Settings{
 			ScratchDir: scratch, MirrorDir: mirror, Runtime: s.SandboxRuntime, Images: s.Images,
 			HMACMaster: master, GuardRatio: s.AutocloseGuardRatio, ScanTimeout: s.Timeout,

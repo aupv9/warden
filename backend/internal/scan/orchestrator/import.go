@@ -135,6 +135,12 @@ func loadImport(ctx context.Context, job Job, deps Deps, scanDir string) (*impor
 	return importer.Parse(raw, job.Import.Format)
 }
 
+// RunScreen runs Gitleaks over s for a dynamic scan, as an import does. scanDir
+// must exist and hold nothing yet. job needs ScanID, OrgID and OrgRules.
+func RunScreen(ctx context.Context, job Job, deps Deps, scanDir string, s *importer.Screen) (lines []importer.Lines, cancelled bool, err error) {
+	return runScreen(ctx, job, deps, scanDir, s)
+}
+
 // runScreen writes the screening file to src/ (read-only, the only file
 // there) and runs Gitleaks over it, with the org's Gitleaks rules and its
 // HMAC key as in a source scan, polling for cancellation. The run is
