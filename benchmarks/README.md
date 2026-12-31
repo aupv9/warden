@@ -490,7 +490,42 @@ At night the scans are split over 8 jobs (`-flow-shard 1/8` …) and scored in o
 ### Benchmark cases with Joern
 
 <!-- joern-results:begin (written by warden-bench -update) -->
-Not measured yet.
+2026-12-31, Joern 4.0.708, image sha256:20cd24eb03cd, `java @/opt/warden/flow.args 780 /src /out/result.sarif`
+
+| Corpus | Tools | TP | FN | FP | TN | Recall | FPR | Precision | Youden |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| owasp-java | Opengrep | 651 | 59 | 153 | 513 | 92% | 23% | 81% | 69% |
+| owasp-java | Joern | 183 | 527 | 136 | 530 | 26% | 20% | 57% | 5% |
+| owasp-java | both | 654 | 56 | 219 | 447 | 92% | 33% | 75% | 59% |
+| owasp-python | Opengrep | 212 | 240 | 181 | 597 | 47% | 23% | 54% | 24% |
+| owasp-python | Joern | 158 | 294 | 116 | 662 | 35% | 15% | 58% | 20% |
+| owasp-python | both | 254 | 198 | 237 | 541 | 56% | 30% | 52% | 26% |
+| warden-interfile/java | Opengrep | 1 | 1 | 1 | 1 | 50% | 50% | 50% | 0% |
+| warden-interfile/java | Joern | 2 | 0 | 0 | 2 | 100% | 0% | 100% | 100% |
+| warden-interfile/java | both | 2 | 0 | 1 | 1 | 100% | 50% | 67% | 50% |
+| warden-interfile/kotlin | Opengrep | 0 | 2 | 0 | 2 | 0% | 0% | - | 0% |
+| warden-interfile/kotlin | Joern | 2 | 0 | 0 | 2 | 100% | 0% | 100% | 100% |
+| warden-interfile/kotlin | both | 2 | 0 | 0 | 2 | 100% | 0% | 100% | 100% |
+| warden-interfile/python | Opengrep | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% |
+| warden-interfile/python | Joern | 2 | 0 | 0 | 2 | 100% | 0% | 100% | 100% |
+| warden-interfile/python | both | 2 | 0 | 2 | 0 | 100% | 100% | 50% | 0% |
+| warden/java | Opengrep | 11 | 2 | 0 | 14 | 85% | 0% | 100% | 85% |
+| warden/java | Joern | 10 | 3 | 0 | 14 | 77% | 0% | 100% | 77% |
+| warden/java | both | 11 | 2 | 0 | 14 | 85% | 0% | 100% | 85% |
+| warden/kotlin | Opengrep | 16 | 5 | 0 | 21 | 76% | 0% | 100% | 76% |
+| warden/kotlin | Joern | 14 | 7 | 1 | 20 | 67% | 5% | 93% | 62% |
+| warden/kotlin | both | 17 | 4 | 1 | 20 | 81% | 5% | 94% | 76% |
+| warden/python | Opengrep | 21 | 1 | 8 | 15 | 96% | 35% | 72% | 61% |
+| warden/python | Joern | 17 | 5 | 1 | 22 | 77% | 4% | 94% | 73% |
+| warden/python | both | 21 | 1 | 9 | 14 | 96% | 39% | 70% | 56% |
+
+| Joern on | Versions scanned | Finished | Incomplete | Out of time | Out of memory | Failed | Too large | Files in the graph | Median | 90% within | Longest | Memory, median | Findings | High or above | per 10,000 lines |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| owasp-java | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 100% | 52 s | 52 s | 52 s | 1.5 GB | 319 | 304 | 22.2 |
+| owasp-python | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 100% | 25 s | 25 s | 25 s | 1.2 GB | 274 | 148 | 34.9 |
+| warden/java | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 100% | 4 s | 4 s | 4 s | 0.4 GB | 15 | 12 | 380.7 |
+| warden/kotlin | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 100% | 7 s | 7 s | 7 s | 0.4 GB | 17 | 0 | 353.4 |
+| warden/python | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 100% | 3 s | 3 s | 3 s | 0.2 GB | 20 | 15 | 428.3 |
 <!-- joern-results:end -->
 
 ### Real CVEs with Joern
