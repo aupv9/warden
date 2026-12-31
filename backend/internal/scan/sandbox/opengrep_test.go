@@ -79,7 +79,11 @@ func runDriver(t *testing.T, seconds int, files map[string]string, env ...string
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		write := func() error { return os.WriteFile(p, []byte(body), 0o644) }
+		if to, ok := strings.CutPrefix(body, "LINK "); ok {
+			write = func() error { return os.Symlink(to, p) }
+		}
+		if err := write(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -214,7 +218,12 @@ func TestOpengrepDriverHostileNames(t *testing.T) {
 // A link is not a file of the upload (zipcheck lets none through anyway), and
 // a file over the size limit is left out, as when Opengrep walks /src itself.
 func TestOpengrepDriverSkipsLinksAndTooLarge(t *testing.T) {
-	r := runDriver(t, 60, map[string]string{"a.py": "eval", "big.py": "eval" + strings.Repeat("\n#", OpengrepMaxTargetBytes/2)})
+	outside := filepath.Join(t.TempDir(), "x.py")
+	if err := os.WriteFile(outside, []byte("eval"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := runDriver(t, 60, map[string]string{"a.py": "eval", "big.py": "eval" + strings.Repeat("\n#", OpengrepMaxTargetBytes/2),
+		"link.py": "LINK " + outside, "dir": "LINK " + filepath.Dir(outside), "loop": "LINK ."})
 	if r.code != 0 || !slices.Equal(r.results, []string{"a.py"}) {
 		t.Fatalf("%+v", r)
 	}

@@ -240,3 +240,44 @@ func TestPartlyParsedFilesAreCounted(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// What a report says about files is only ever taken for files of the upload,
+// by their one clean name.
+func FuzzDriverNotes(f *testing.F) {
+	for _, s := range []string{
+		`{"reduced":["a.py"],"timeout":["a"]}`, `{"timeout":["../a.py"]}`, `{"reduced":["/src/a.py"]}`, `{"tool_error":["dir//a.py","a.py"]}`,
+		`{"timeout":"a.py"}`, `{"reduced":[1,null,{}]}`, `[]`, `{"reduced":["a.py"],"timeout":["a.py"]}`,
+	} {
+		f.Add(s)
+	}
+	tree := []string{"a.py", "a", "dir/a.py"}
+	f.Fuzz(func(t *testing.T, said string) {
+		v, err := sarif.Decode(strings.NewReader(`{"runs":[{"properties":{"warden":` + said + `}}]}`))
+		if err != nil {
+			t.Skip()
+		}
+		doc, ok := v.(map[string]any)
+		if !ok {
+			t.Skip()
+		}
+		got, err := sarif.ParseNotifications(doc, inTree(tree...))
+		if err != nil {
+			if !errors.Is(err, sarif.ErrSARIF) {
+				t.Fatal(err)
+			}
+			return
+		}
+		lost := 0
+		for _, f := range got.Files {
+			if !slices.Contains(tree, f.Path) || f.Rules != nil {
+				t.Fatalf("%+v", f)
+			}
+			if f.Reason != coverage.Limited {
+				lost++
+			}
+		}
+		if lost != got.Unanalyzed {
+			t.Fatalf("%d of %d files not analyzed: %+v", lost, got.Unanalyzed, got)
+		}
+	})
+}
