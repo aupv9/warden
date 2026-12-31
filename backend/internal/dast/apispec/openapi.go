@@ -88,17 +88,25 @@ func parseOpenAPI(p *problems, body []byte, limit int) *API {
 
 // externalRefs refuses every reference out of the document, also those in
 // parts that are otherwise ignored: Warden fetches nothing, and a person
-// should know that part is missing.
+// should know that part is missing. Vendor extensions aren't part of the API.
 func externalRefs(p *problems, n *node) {
-	if r := n.get("$ref"); r != nil && r.kind == kindString && !strings.HasPrefix(r.text, "#") {
-		p.node(r, "external reference %s: Warden reads no other document; bundle the description into one file", quote(r.text))
-	}
+	external(p, n.get("$ref"))
 	for _, k := range n.keys {
-		externalRefs(p, n.fields[k])
+		if !strings.HasPrefix(k, "x-") {
+			externalRefs(p, n.fields[k])
+		}
 	}
 	for _, c := range n.list {
 		externalRefs(p, c)
 	}
+}
+
+func external(p *problems, r *node) bool {
+	if r == nil || r.kind != kindString || strings.HasPrefix(r.text, "#") {
+		return false
+	}
+	p.node(r, "external reference %s: Warden reads no other document; bundle the description into one file", quote(r.text))
+	return true
 }
 
 // deref follows references within the document. It returns nil, after a
@@ -108,6 +116,9 @@ func (b *builder) deref(n *node) *node {
 		r := n.get("$ref")
 		if r == nil || r.kind != kindString {
 			return n
+		}
+		if external(b.problems, r) { // reached through an extension
+			return nil
 		}
 		if hops == maxRefHops {
 			b.node(r, "reference %s goes round in a circle", quote(r.text))
@@ -189,9 +200,10 @@ func (b *builder) api() *API {
 				break
 			}
 			// Paths that differ only in their parameters' names are one endpoint.
+			// OpenAPI forbids them but real descriptions have them (/cards/{id}
+			// and /cards/{filter}): the first stands for both.
 			key := m + " " + shape(path)
 			if seen[key] {
-				b.node(op, "%s %s is described twice", m, quote(path))
 				continue
 			}
 			seen[key] = true

@@ -266,7 +266,7 @@ func TestRefused(t *testing.T) {
 		"partial segment":    {openapi(`{"/a/{id}.json":` + op + `}`), "whole segment", 1},
 		"relative path":      {openapi(`{"a":` + op + `}`), "start with /", 1},
 		"same param twice":   {openapi(`{"/{a}/{a}":` + op + `}`), "twice", 1},
-		"same endpoint":      {openapi(`{"/{a}":` + op + `,"/{b}":` + op + `}`), "described twice", 1},
+		"ref in extension":   {openapi(`{"/a":{"$ref":"#/paths/x-a"},"x-a":{"$ref":"https://evil.example/a"}}`), "external reference", 1},
 		"bad base":           {`{"openapi":"3.0.0","servers":[{"url":"https://a.example/%2e%2e/x"}],"paths":{"/a":` + op + `}}`, "server's path", 1},
 		"base variable":      {`{"openapi":"3.0.0","servers":[{"url":"/{v}"}],"paths":{"/a":` + op + `}}`, "server's path", 1},
 		"param name":         {openapi(`{"/a":{"get":{"parameters":[{"in":"query","name":"a\u0000b"}]}}}`), "printable", 1},
@@ -278,6 +278,14 @@ func TestRefused(t *testing.T) {
 				t.Fatalf("%v %+v", a, ps)
 			}
 		})
+	}
+}
+
+func TestTolerated(t *testing.T) {
+	a := mustParse(t, openapi(`{"/c/{id}":{"get":{}},"/c/{filter}":{"get":{},"put":{}},"/d":{"get":{"x-policy":{"$ref":"../policies.yaml"}}}}`))
+	checkAPI(t, a)
+	if got := strings.Join(a.Templates(), " "); got != "/c/{filter} /c/{filter} /d" {
+		t.Fatal(got)
 	}
 }
 

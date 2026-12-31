@@ -28,13 +28,23 @@ const awkward = `{"openapi":"3.1.0","info":{"title":"x"},"servers":[{"url":"http
 "/list":{"get":{"parameters":[{"in":"query","name":"ids[]","schema":{"type":"array","items":{"type":"integer"}}},{"in":"header","name":"X-Trace","required":true,"schema":{"type":"string","enum":["abc"]}}]}}},
 "components":{"schemas":{"Node":{"type":["object","null"],"properties":{"name":{"type":"string","example":"root"},"any":{},"children":{"type":"array","items":{"$ref":"#/components/schemas/Node"}}}}}}}`
 
+const schema = `# warden-path: /api/graphql
+interface Node { id: ID! }
+type User implements Node @key(fields: "id") { id: ID! name(upper: Boolean = false): String friends(f: Filter): [User!]! born: Date }
+input Filter { name: String! = "x" nested: Filter kind: Kind }
+enum Kind { A B }
+scalar Date
+union Hit = User
+type Query { me: User search(q: String!): [Hit] }
+type Mutation { rename(id: ID!, name: String!): User }`
+
 // ZAP's importer accepts what OpenAPI renders and sends every operation to the
 // one server in it. Skipped when the image isn't there: it is large.
 func TestZAPImportsRenderedDescription(t *testing.T) {
 	if err := exec.Command("docker", "image", "inspect", zapImage).Run(); err != nil {
 		t.Skip("no ", zapImage)
 	}
-	for name, src := range map[string]string{"shop": string(dasttest.OpenAPI()), "awkward": awkward} {
+	for name, src := range map[string]string{"shop": string(dasttest.OpenAPI()), "awkward": awkward, "graphql": schema} {
 		t.Run(name, func(t *testing.T) {
 			api, ps := apispec.Parse([]byte(src))
 			if len(ps) > 0 {
@@ -56,6 +66,10 @@ func TestZAPImportsRenderedDescription(t *testing.T) {
 			dir := t.TempDir()
 			plan := "env:\n  contexts: [{name: t, urls: ['" + srv.URL + "']}]\n  parameters: {failOnError: true, progressToStdout: true}\n" +
 				"jobs:\n  - {type: openapi, parameters: {apiFile: /plan/api.json, targetUrl: '" + srv.URL + "', context: t}}\n"
+			if api.Format == "graphql" {
+				doc = []byte(api.SDL)
+				plan = plan[:strings.Index(plan, "jobs:")] + "jobs:\n  - {type: graphql, parameters: {endpoint: '" + srv.URL + api.GraphQLPath + "', schemaFile: /plan/api.json}}\n"
+			}
 			for f, b := range map[string][]byte{"api.json": doc, "plan.yaml": []byte(plan)} {
 				if err := os.WriteFile(filepath.Join(dir, f), b, 0o644); err != nil {
 					t.Fatal(err)
