@@ -263,6 +263,14 @@
       }
     }
   },
+  "realworld/backend": {
+    "min_recall_pct": 97,
+    "max_fpr_pct": 13
+  },
+  "realworld/web": {
+    "min_recall_pct": 30,
+    "max_fpr_pct": 4
+  },
   "warden+joern/java": {
     "min_recall_pct": 81,
     "max_fpr_pct": 3

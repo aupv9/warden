@@ -393,7 +393,49 @@ above, and "FPR" the share of the wrong ones. A finding is a rule at a line, so 
 commit needs new labels.
 
 <!-- realworld-results:begin (written by warden-bench -update) -->
-Not measured yet.
+2026-12-31, Opengrep 1.30.2, rules 332310ff1538e96d284a831c85d9f2211fdda65016da74c9fa8d5fad11333ae8 in 33 files, `python3 -I -c <opengrep_driver.py> 1320 opengrep scan --config /data/rules --disable-nosem --x-ignore-semgrepignore-files --no-git-ignore --max-target-bytes 5000000 --taint-intrafile --dataflow-traces --timeout 10 --timeout-threshold 20 -j 2 --sarif --output /out/result.sarif /src`
+
+Opengrep reported: realworld.BookStackApp__BookStack-173fd868bc41: Other syntax error ×2; realworld.BookStackApp__BookStack-173fd868bc41: Shorter analysis ×14; realworld.BookStackApp__BookStack-173fd868bc41: Syntax error ×11; realworld.BookStackApp__BookStack-173fd868bc41: Timeout ×8; realworld.OrchardCMS__OrchardCore-99e5a5f2d5e7: Internal matching error ×1; realworld.OrchardCMS__OrchardCore-99e5a5f2d5e7: Not analyzed, out of time ×6740; realworld.OrchardCMS__OrchardCore-99e5a5f2d5e7: Syntax error ×78; realworld.OrchardCMS__OrchardCore-99e5a5f2d5e7: Timeout ×10; realworld.TryGhost__Ghost-161d7cb4e42f: Not analyzed, out of time ×5; realworld.TryGhost__Ghost-161d7cb4e42f: Other syntax error ×1; realworld.TryGhost__Ghost-161d7cb4e42f: Shorter analysis ×1; realworld.TryGhost__Ghost-161d7cb4e42f: Syntax error ×76; realworld.TryGhost__Ghost-161d7cb4e42f: Timeout ×14; realworld.bitwarden__android-f4f84af7a8b3: Internal matching error ×6; realworld.bitwarden__android-f4f84af7a8b3: Syntax error ×38; realworld.bitwarden__server-927625a8e0c9: Other syntax error ×1; realworld.bitwarden__server-927625a8e0c9: Syntax error ×69; realworld.discourse__discourse-a646047fa723: Internal matching error ×14; realworld.discourse__discourse-a646047fa723: Not analyzed, out of time ×9889; realworld.discourse__discourse-a646047fa723: Other syntax error ×499; realworld.discourse__discourse-a646047fa723: Syntax error ×53; realworld.discourse__discourse-a646047fa723: Timeout ×27; realworld.filebrowser__filebrowser-833d908884d5: Syntax error ×2; realworld.getredash__redash-9c5f14bc6e26: Syntax error ×20; realworld.go-gitea__gitea-c1aad5808596: Syntax error ×11; realworld.gotify__server-7a747e80e8a8: Syntax error ×7; realworld.halo-dev__halo-ee52cd97d6c9: Other syntax error ×7; realworld.halo-dev__halo-ee52cd97d6c9: Syntax error ×11; realworld.healthchecks__healthchecks-5be35706cf0a: Other syntax error ×3; realworld.healthchecks__healthchecks-5be35706cf0a: Shorter analysis ×5; realworld.healthchecks__healthchecks-5be35706cf0a: Syntax error ×86; realworld.healthchecks__healthchecks-5be35706cf0a: Timeout ×2; realworld.jellyfin__jellyfin-d812dd316f22: Lexical error ×2; realworld.jellyfin__jellyfin-d812dd316f22: Syntax error ×13; realworld.ktorio__ktor-samples-2725b11d1e6e: Other syntax error ×1; realworld.ktorio__ktor-samples-2725b11d1e6e: Shorter analysis ×1; realworld.ktorio__ktor-samples-2725b11d1e6e: Syntax error ×7; realworld.lobsters__lobsters-3eef2f6151c7: Other syntax error ×1; realworld.lobsters__lobsters-3eef2f6151c7: Syntax error ×11; realworld.mastodon__mastodon-aa681189f3ef: Other syntax error ×188; realworld.mastodon__mastodon-aa681189f3ef: Syntax error ×11; realworld.mealie-recipes__mealie-efc9de66ce18: Other syntax error ×1; realworld.mealie-recipes__mealie-efc9de66ce18: Syntax error ×34; realworld.miniflux__v2-39078c520d6c: Syntax error ×36; realworld.monicahq__monica-2f9b39887133: Lexical error ×1; realworld.monicahq__monica-2f9b39887133: Shorter analysis ×1; realworld.monicahq__monica-2f9b39887133: Syntax error ×17; realworld.outline__outline-8f4ed21880ac: Syntax error ×14; realworld.paperless-ngx__paperless-ngx-ec954f8008a5: Syntax error ×35; realworld.phpmyadmin__phpmyadmin-d091662b51f9: Syntax error ×17; realworld.searxng__searxng-66aa12c6f5fa: Other syntax error ×4; realworld.searxng__searxng-66aa12c6f5fa: Shorter analysis ×2; realworld.searxng__searxng-66aa12c6f5fa: Syntax error ×42; realworld.searxng__searxng-66aa12c6f5fa: Timeout ×3; realworld.symfony__demo-2057831c670e: Syntax error ×2; realworld.usememos__memos-33c4e2df26bc: Syntax error ×14. **Some findings were lost to timeouts or errors of this run: the recall is a lower bound.**
+
+| Labels | Right, High | Wrong, High | Precision of High | Right, no longer High | Wrong, no longer High |
+|---|--:|--:|--:|--:|--:|
+| realworld/backend | 3 | 6 | 33% | 0 | 56 |
+| realworld/web | 1 | 2 | 33% | 2 | 336 |
+
+| Project | Lines | High findings | Right | Wrong | Unsure | Unlabelled | High per 10,000 lines |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| BookStackApp/BookStack | 276387 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| OrchardCMS/OrchardCore | 923336 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| TryGhost/Ghost | 1406776 | 1 | 0 | 0 | 0 | 1 | 0.0 |
+| apache/shiro | 104825 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| bitwarden/android | 491506 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| bitwarden/server | 2418382 | 1 | 0 | 0 | 0 | 1 | 0.0 |
+| discourse/discourse | 2376599 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| filebrowser/filebrowser | 29727 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| getredash/redash | 120638 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| go-gitea/gitea | 568728 | 2 | 0 | 0 | 0 | 2 | 0.0 |
+| gotify/server | 26539 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| halo-dev/halo | 415944 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| healthchecks/healthchecks | 48512 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| jellyfin/jellyfin | 380679 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| ktorio/ktor-samples | 13887 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| lobsters/lobsters | 36518 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| macrozheng/mall | 85204 | 2 | 2 | 0 | 0 | 0 | 0.2 |
+| mastodon/mastodon | 302509 | 1 | 0 | 0 | 0 | 1 | 0.0 |
+| mealie-recipes/mealie | 163885 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| miniflux/v2 | 96926 | 2 | 0 | 1 | 0 | 1 | 0.2 |
+| monicahq/monica | 577075 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| outline/outline | 425040 | 1 | 1 | 0 | 0 | 0 | 0.0 |
+| paperless-ngx/paperless-ngx | 249262 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| phpmyadmin/phpmyadmin | 279745 | 6 | 0 | 6 | 0 | 0 | 0.2 |
+| searxng/searxng | 60198 | 1 | 0 | 1 | 0 | 0 | 0.2 |
+| spring-projects/spring-petclinic | 4324 | 1 | 1 | 0 | 0 | 0 | 2.3 |
+| symfony/demo | 4779 | 0 | 0 | 0 | 0 | 0 | 0.0 |
+| usememos/memos | 286786 | 1 | 0 | 0 | 0 | 1 | 0.0 |
+| all | 12174716 | 19 | 4 | 8 | 0 | 7 | 0.0 |
+
+Precision of High findings that are labelled right or wrong: 33% of 12. 0 projects couldn't be fetched or scanned.
+160 labelled findings are gone from files that Opengrep didn't analyze in full; they aren't in the tables.
 <!-- realworld-results:end -->
 
 ### Projects the rules weren't tuned on, 2026-12-31
