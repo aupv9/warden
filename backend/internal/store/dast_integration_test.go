@@ -418,7 +418,7 @@ func TestDASTCredentialVersionsAgainstSchema(t *testing.T) {
 	// As many and as long as they may be, they fit the version's row.
 	fields := map[string]string{strings.Repeat(`"`, 128): "{username}", strings.Repeat(`\`, 128): "{password}"}
 	for i := range 18 {
-		fields[strings.Repeat(`"`, 126)+fmt.Sprintf("%02d", i)] = ""
+		fields[strings.Repeat(`"`, 5)+fmt.Sprintf("%02d", i)] = "" // 510 of 512 bytes, with the CSRF field
 	}
 	user := "alice@" + strings.Repeat(strings.Repeat("a", 63)+".", 7) + "example"
 	for i := range 18 {
