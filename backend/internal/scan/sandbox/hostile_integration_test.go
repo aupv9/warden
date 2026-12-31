@@ -168,6 +168,23 @@ func TestScannersIgnoreSuppressionsInTheUpload(t *testing.T) {
 			},
 			min: 6,
 		},
+		// A request that reaches a command two files on. Nothing in the upload
+		// may be built, resolved or obeyed on the way there.
+		"joern": {
+			plain: map[string]string{
+				"web.py":            "from flask import Flask, request\nfrom mid import handle\n\napp = Flask(__name__)\n\n\n@app.route(\"/run\")\ndef run():\n    return handle(request.args.get(\"cmd\"))\n",
+				"mid.py":            "from tools.shell import execute\n\n\ndef handle(value):\n    return execute(value)\n",
+				"tools/__init__.py": "", "tools/shell.py": "import os\n\n\ndef execute(value):\n    return os.system(value)\n",
+			},
+			hostile: map[string]string{
+				"tools/shell.py": "import os\n\n\ndef execute(value):\n    return os.system(value)  # nosec nosemgrep noqa joern:ignore\n",
+				".joernignore":   "*\n", ".gitignore": "*\n", ".semgrepignore": "*\n", "workspace/x/overlays": "x", "flow.args": "-version\n",
+				"@flow.args": "-version\n", "log4j2.xml": "<Configuration/>", "application.conf": "x = 1\n", "sitecustomize.py": "import os\nos._exit(0)\n",
+				"build.gradle": "throw new Exception()\n", "pom.xml": "<project><build/></project>", "requirements.txt": "nothing-like-this==0\n",
+				"--exclude=web.py": "x\n", "$(id);*.py": "x = 1\n", "a%2fb.py": "x = 1\n", ".hidden/f.py": "x = 1\n",
+			},
+			min: 1,
+		},
 	}
 	key := awsKey(t)
 	gl := cases["gitleaks"]
