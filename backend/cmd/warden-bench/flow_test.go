@@ -145,7 +145,7 @@ func TestFlowCache(t *testing.T) {
 
 	// A broken entry, or one stopped before its metadata, is no result.
 	base := filepath.Join(s.cache, s.key(one))
-	if err := os.WriteFile(base+".sarif.gz", []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(base+".sarif", []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	scan(1, one)

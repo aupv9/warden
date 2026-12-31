@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -147,16 +146,12 @@ func (s *flowScanner) load(j flowJob) *flowResult {
 	if !r.report() {
 		return r
 	}
-	f, err := os.Open(base + ".sarif.gz")
+	f, err := os.Open(base + ".sarif")
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	z, err := gzip.NewReader(f)
-	if err != nil {
-		return nil
-	}
-	v, err := sarif.Decode(z)
+	v, err := sarif.Decode(f)
 	if err != nil {
 		return nil
 	}
@@ -189,15 +184,14 @@ func (s *flowScanner) store(j flowJob, m flowMeta, report string) error {
 		return os.Rename(f.Name(), name)
 	}
 	if report != "" {
-		err := write(base+".sarif.gz", func(w io.Writer) error {
+		err := write(base+".sarif", func(w io.Writer) error {
 			in, err := os.Open(report)
 			if err != nil {
 				return err
 			}
 			defer in.Close()
-			z := gzip.NewWriter(w)
-			_, err = io.Copy(z, in)
-			return errors.Join(err, z.Close())
+			_, err = io.Copy(w, in)
+			return err
 		})
 		if err != nil {
 			return err
