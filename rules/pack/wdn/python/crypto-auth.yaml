@@ -194,6 +194,13 @@ rules:
           - metavariable-regex:
               metavariable: $ATTR
               regex: ^(args|form|forms|values|json|json_body|data|files|cookies|headers|query_string|full_path|fullpath|path|raw_path|path_qs|url|uri|view_args|GET|POST|COOKIES|FILES|META|body|query_params|path_params|path_info|match_info|matchdict|params|query|query_args|query_arguments|body_arguments|arguments|rel_url|stream|text|content|env|environ|referrer|user_agent)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
       - patterns:
           - pattern: $OBJ.$ATTR
           - metavariable-regex:
@@ -204,6 +211,13 @@ rules:
           - metavariable-regex:
               metavariable: $CALLEE
               regex: ^((((flask|quart|bottle|cherrypy|self)\.)?request\.(get_json|get_data|json|form|body|post|text|read|multipart|get_argument|getHeader|get_full_path|build_absolute_uri))|self\.(get_(query_|body_)?arguments?|get_cookie)|web\.(input|data|cookies)|cgi\.FieldStorage|(self\.)?\w*([wW]s|[wW]eb_?[sS]ocket|[sS]ocket|[sS]ock|self\.request)\.(recv|receive|receive_text|receive_json|receive_bytes|receive_str|recvfrom|recv_multipart|recv_string|recv_json|recv_pyobj|iter_text|iter_json|iter_bytes)|(st|streamlit)\.(text_input|text_area|chat_input|file_uploader|experimental_get_query_params)|(self\.)?_?(stream_)?reader\.(readline|readuntil|readexactly)|\w+\.get_filename)$
+          - pattern-not-inside:
+              patterns:
+                - pattern: |
+                    def $FUNC(..., request: $T, ...): ...
+                - metavariable-regex:
+                    metavariable: $T
+                    regex: ^(httpx|requests|urllib\w*|scrapy\w*)\.
       - patterns:
           - pattern-inside: |
               async for $MESSAGE in $SOCKET: ...
@@ -301,10 +315,19 @@ rules:
                       regex: ^(\w+\.)+(register_function|Interface|ChatInterface|click|submit|change|upload)$
               - patterns:
                   - pattern-inside: |
+                      def $FUNC($ROOT, $INFO, ..., $P, ...): ...
+                  - metavariable-regex:
+                      metavariable: $INFO
+                      regex: ^_*info$
+                  - metavariable-regex:
+                      metavariable: $FUNC
+                      regex: ^(resolve_\w+|mutate)$
+              - patterns:
+                  - pattern-inside: |
                       def $FUNC(...): ...
                   - metavariable-regex:
                       metavariable: $FUNC
-                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|resolve_\w+|mutate|lambda_handler|on_message)$
+                      regex: ^(GET|POST|PUT|DELETE|on_(get|post|put|patch|delete)\w*|lambda_handler|on_message)$
               - patterns:
                   - pattern-inside: |
                       def $FUNC(request, ..., $P, ...): ...

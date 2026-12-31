@@ -79,3 +79,28 @@ async def others(pool, client):
     client.query(name)
     # ruleid: sql-injection
     db.select("t", where="n = '" + name + "'")
+
+
+class UserDAO:
+    def find(self, conn, name, number: int):
+        # ruleid: sql-value-in-quotes
+        a = f"SELECT id FROM users WHERE name = '{name}'"
+        # ruleid: sql-value-in-quotes
+        b = "SELECT id FROM users WHERE name = '%s'" % name
+        # ruleid: sql-value-in-quotes
+        c = "INSERT INTO users (name) VALUES ('%(name)s')" % {"name": name}
+        # ruleid: sql-value-in-quotes
+        d = "SELECT id FROM users WHERE name LIKE '%{}%'".format(name)
+        # ruleid: sql-value-in-quotes
+        e = "DELETE FROM users WHERE name = '" + name + "'"
+        # ok: sql-value-in-quotes
+        f = f"SELECT id FROM users WHERE number = '{number}'"
+        # A name of a table can't be bound.
+        # ok: sql-value-in-quotes
+        g = f"SELECT id FROM {name}"
+        # ok: sql-value-in-quotes
+        h = f"SELECT id FROM users WHERE name = '{escape_string(name)}'"
+        # ok: sql-value-in-quotes
+        i = f"No user '{name}' in the list to select from"
+        # ok: sql-value-in-quotes
+        conn.execute("SELECT id FROM users WHERE name = %s", (name,))

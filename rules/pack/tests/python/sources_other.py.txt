@@ -222,6 +222,18 @@ def resolve_report(root, info, name):
     open("/srv/reports/" + name)
 
 
+def resolve_transcription(video_data, service):
+    # Not GraphQL: no "info"
+    # ok: path-traversal
+    open("/srv/reports/" + video_data)
+
+
+def pinned(request: httpx.Request, address):
+    # This program's own request
+    # ok: ssrf
+    requests.get(request.url)
+
+
 def attachments(mail):
     for part in mail.walk():
         # ruleid: path-traversal

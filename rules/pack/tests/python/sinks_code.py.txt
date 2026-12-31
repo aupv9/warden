@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import torch
 import yaml
+from PIL import ImageMath
 from bottle import template
 from django.template import Engine, Template as DjangoTemplate
 from flask import render_template, request
@@ -32,6 +33,8 @@ def code():
     sympify(expression)
     # ruleid: code-injection
     importlib.import_module("plugins." + expression)
+    # ruleid: code-injection
+    ImageMath.eval(expression, img=img)
     # ok: code-injection
     session.query(expression)
     # ok: code-injection

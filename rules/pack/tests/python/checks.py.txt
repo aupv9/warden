@@ -210,6 +210,7 @@ def command_compiled_open_ended():
 def host_suffix_without_dot():
     url = request.args["url"]
     # notexample.com ends in example.com.
+    # ruleid: url-host-check
     if not urlparse(url).netloc.endswith("example.com"):
         abort(400)
     # ruleid: ssrf
@@ -219,6 +220,7 @@ def host_suffix_without_dot():
 def host_suffix_without_dot_later():
     url = request.args["url"]
     parsed = urlparse(url)
+    # ruleid: url-host-check
     if not parsed.hostname.endswith("example.com"):
         abort(400)
     # ruleid: ssrf
@@ -228,6 +230,7 @@ def host_suffix_without_dot_later():
 def host_suffix_with_dot():
     url = request.args["url"]
     parsed = urlparse(url)
+    # ok: url-host-check
     if not parsed.hostname.endswith(".example.com"):
         abort(400)
     # ok: ssrf
@@ -324,3 +327,51 @@ def redirect_without_host():
         abort(400)
     # ok: open-redirect
     return redirect(target)
+
+
+# --- the check alone, where the value comes from is not known ----------------
+
+
+def inside(path, root):
+    resolved = os.path.realpath(path)
+    # ruleid: path-prefix-check
+    if resolved.startswith(root):
+        return True
+    # ruleid: path-prefix-check
+    if str(Path(path).resolve()).startswith(str(root)):
+        return True
+    # ok: path-prefix-check
+    if resolved.startswith(root + os.sep):
+        return True
+    # ok: path-prefix-check
+    if os.path.commonpath([resolved, root]) == root:
+        return True
+    # Not a path
+    # ok: path-prefix-check
+    return name.startswith(root)
+
+
+def inside_with_separator(path):
+    resolved = os.path.abspath(path)
+    root = os.path.join(BASE, "")
+    # ok: path-prefix-check
+    if resolved.startswith(root):
+        return True
+    prefix = BASE + "/"
+    # ok: path-prefix-check
+    return resolved.startswith(prefix)
+
+
+def trusted(url):
+    parsed = urlparse(url)
+    # ruleid: url-host-check
+    if "example.com" in parsed.netloc:
+        return True
+    # ok: url-host-check
+    if parsed.hostname in ("example.com", "example.org"):
+        return True
+    # ok: url-host-check
+    if parsed.netloc.endswith(":443"):
+        return True
+    # ok: url-host-check
+    return parsed.hostname == "example.com" or parsed.hostname.endswith(".example.com")

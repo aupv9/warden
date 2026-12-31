@@ -40,7 +40,7 @@ def user():
 
 
 def find(name):
-    # ruleid: sql-injection
+    # ruleid: sql-injection, sql-value-in-quotes
     cursor.execute("DELETE FROM users WHERE name = '" + name + "'")
 
 
