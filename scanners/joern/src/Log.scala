@@ -23,6 +23,10 @@ object Dropped {
   /** Full names of the methods whose data flow Joern didn't compute (too many definitions). */
   val methods: java.util.Set[String] = ConcurrentHashMap.newKeySet[String]()
 
+  /** Where Joern failed on a file or a method, a few of them. */
+  val crashes: java.util.Set[String] = ConcurrentHashMap.newKeySet[String]()
+  def crash(e: Throwable): Unit = if (crashes.size < 20) crashes.add(Log.where(e))
+
   /** How often the search was cut short: "Too many arguments…", "Too many new tasks in expansion…". */
   val searches = new AtomicInteger
 

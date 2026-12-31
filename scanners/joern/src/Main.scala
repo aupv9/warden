@@ -38,6 +38,7 @@ object Main {
     val src = Path.of(args(1)).toAbsolutePath.normalize
     val specs = Frontends.all.map(f => f -> Spec.parse(Files.readString(rules.resolve(s"${f.language}.json")), f.language))
     val (listings, whole) = Upload.list(src, Frontends.all)
+    for ((l, x) <- listings if x.unnamed > 0) System.err.println(s"$l: ${x.unnamed} files with names that can't be told")
     if (!whole) System.err.println("warden-flow: a directory or file can't be read")
 
     val tmp = Files.createTempDirectory("warden-flow")

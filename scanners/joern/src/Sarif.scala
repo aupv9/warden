@@ -32,7 +32,7 @@ object Sarif {
     * upload's fault, not the engine's.
     */
   def complete(p: Main.Part, whole: Boolean): Boolean =
-    whole && p.ran && p.result.graph && p.spec.rules.forall(r => p.result.complete.contains(r.id)) &&
+    whole && p.ran && p.listing.unnamed == 0 && p.result.graph && p.spec.rules.forall(r => p.result.complete.contains(r.id)) &&
       !(p.listing.lost.valuesIterator ++ p.result.lost.valuesIterator).exists(w => w == Lost.Tool || w == Lost.Time)
 
   def render(parts: List[Main.Part], whole: Boolean): String = {
@@ -67,7 +67,7 @@ object Sarif {
     def listed(why: String) = Arr.from(lost.collect { case (f, w) if w == why => f }.sorted)
     val languages = parts.filter(_.listing.present > 0).map { p =>
       // A file with a syntax error is in the graph, but not all of it.
-      val out = p.listing.lost.size + p.result.lost.count(_._2 != Lost.Parse)
+      val out = p.listing.lost.size + p.listing.unnamed + p.result.lost.count(_._2 != Lost.Parse)
       Obj("name" -> p.spec.language, "files" -> p.listing.present, "analyzed" -> (if (p.result.graph) p.listing.present - out else 0),
         "complete" -> complete(p, whole))
     }

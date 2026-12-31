@@ -136,6 +136,7 @@ class PythonFrontend extends Frontend {
     new PythonTypeRecoveryPassGenerator(cpg).generate().foreach(_.createAndApply())
     new PythonTypeHintCallLinker(cpg).createAndApply()
     new PythonNames(cpg).createAndApply()
+    new PythonInherited(cpg).createAndApply()
     new PythonCalls(cpg).createAndApply()
   }
 }

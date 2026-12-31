@@ -2,7 +2,7 @@
 # Runs a flow-analysis image (scanners/joern/Dockerfile) as the worker's sandbox does: no network, read-only root,
 # no capabilities, /tmp without exec, 2 CPUs and 4 GB.
 #   scripts/flow-image-smoke.sh IMAGE
-# The upload is the engine's own Java, Kotlin and Python test projects plus a file name that isn't ASCII; the image's
+# The upload is the rules' own fixtures (rules/flow/tests) under names that aren't ASCII; the image's
 # rules must find something in each language and the run must be complete. Needs docker and jq.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

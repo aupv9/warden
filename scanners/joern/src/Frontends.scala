@@ -21,6 +21,7 @@ object Lost {
   val Tool = "tool_error"
   val Large = "too_large"
   val Time = "timeout"
+  val Name = "name"
 }
 
 /** A language: which files are its, and how its code property graph is built.
@@ -90,6 +91,7 @@ trait Frontend {
     val semantics = new LibrarySemantics(cpg, (Nil :: spec.rules.map(_.flows)).distinct.map(_ ++ spec.flows))
     new DataFlow(cpg, semantics).createAndApply()
     done("data flow")
+    Dropped.crashes.asScala.foreach(c => log(s"$language: crashed: $c"))
     Graph(cpg, lost(cpg, files, report, crashed))
   }
 
@@ -126,6 +128,7 @@ trait Frontend {
     catch {
       case e: OutOfMemoryError => throw e
       case e: Throwable =>
+        Dropped.crash(e)
         report.warn(Category.FileProcessing, "crashed", Some(file))
         report.updateReport(file, false, 0)
     }
@@ -141,7 +144,7 @@ private class DataFlow(cpg: Cpg, semantics: LibrarySemantics) extends ReachingDe
     try { compute(own, m); diff.absorb(own) }
     catch {
       case e: OutOfMemoryError => throw e
-      case _: Throwable => Dropped.methods.add(m.fullName)
+      case e: Throwable => Dropped.crash(e); Dropped.methods.add(m.fullName)
     }
   }
 }

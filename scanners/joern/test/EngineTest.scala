@@ -156,11 +156,11 @@ object EngineTest {
     }
 
     // Names. What Joern leaves out by itself is among them.
-    val odd = List("a b.py", "new\nline.py", "quo\"te'.py", "..py/x.py", "...py", "per%2Fcent.py", "back\\slash.py", "ü/ñ.py", "\u202eevil.py",
+    val odd = List("a b.py", "new\nline.py", "quo\"te'.py", "..py/x.py", "...py", "per%2Fcent.py", "ü/ñ.py", "\u202eevil.py",
       ".hidden/x.py", "venv/x.py", "test/x.py", "-rf.py", "<b>.py", ".py", "$(id).py", "a\t.py")
     val names = tree("names")((odd.map(_ -> pythonSink) ++ List("venv/pyvenv.cfg" -> "", "setup.cfg" -> "[x]", "build/fixtures/target/test/K.kt" -> kotlinSink,
       ".idea/J.java" -> javaSink("J"), "lombok.config" -> "import /etc/passwd\nconfig.stopBubbling = false", "module-info.java" -> "module x { requires java.sql; }",
-      "package-info.java" -> "package x;", "notes.py/readme.txt" -> "a directory with a file's name")) *)
+      "package-info.java" -> "package x;", "back\\slash.py" -> pythonSink, "notes.py/readme.txt" -> "a directory with a file's name")) *)
     // Bytes that aren't UTF-8 can't be written from Java.
     val sh = new ProcessBuilder("sh", "-c", """cp ü/ñ.py "$(printf 'bad\377\376name.py')"; ln -s /etc etc; ln -s /etc/passwd passwd.py; ln -s "$PWD" loop; ln -s nowhere gone.py""")
     sh.environment.put("LC_ALL", "C.UTF-8")
@@ -168,8 +168,9 @@ object EngineTest {
     val r1 = scan(rules, names)
     val want = (odd.map(n => s"$n:4") ++ List("build/fixtures/target/test/K.kt:2", ".idea/J.java:2")).sorted
     check("every regular file is scanned, whatever its name; no link is followed", r1.exit == 10 && r1.places == want &&
-      r1.language("python").get("files").num == odd.size + 1 && r1.language("java").get("files").num == 3, s"missing ${want.diff(r1.places)}, extra ${r1.places.diff(want)}, $r1")
-    check("a name that isn't UTF-8 is reported", r1.list("tool_error") == List("bad\uFFFDname.py"), r1)
+      r1.language("python").get("files").num == odd.size + 2 && r1.language("java").get("files").num == 3, s"missing ${want.diff(r1.places)}, extra ${r1.places.diff(want)}, $r1")
+    check("names that a report can't tell are counted", r1.list("tool_error").isEmpty && !r1.complete("python") && r1.complete("java") &&
+      r1.language("python").get("files").num - r1.language("python").get("analyzed").num == 2, r1)
     check("no text of the upload in the log", !List("evil", "slash", "venv", "RequestParam", "passwd").exists(r1.log.contains), r1.log)
 
     // Files that can't be analyzed must be named, and mustn't take others along.
@@ -230,6 +231,13 @@ object EngineTest {
     val r3 = scan(rules, evil)
     check("nothing of the upload runs", r3.exit == 0 && !Files.exists(canary) && r3.places == List("Good.java:2", "k.kt:2", "p.py:4"), r3)
     check("the upload isn't touched", Using.resource(Files.walk(evil))(_.iterator.asScala.map(p => p -> Files.getLastModifiedTime(p)).toMap) == before)
+
+    // Classes with more ways up than anyone can walk.
+    val up = tree("up")("good.py" -> pythonSink, "up.py" -> ((0 to 19).map(k => s"class L0_$k: pass").mkString("\n") + "\n" +
+      (1 to 20).flatMap(i => (0 to 19).map(k => s"class L${i}_$k(${(0 to 19).map(j => s"L${i - 1}_$j").mkString(", ")}): pass")).mkString("\n") +
+      "\ndef f():\n    L20_0(1).nothing()\n    super().other()\n"))
+    val r9 = scan(rules, up, budget = 100)
+    check("a deep and wide class hierarchy", r9.exit == 0 && r9.places == List("good.py:4"), r9)
 
     // A method with more definitions than Joern computes, and a graph that doesn't fit into memory.
     val long = tree("long")("Good.java" -> javaSink("Good"),
