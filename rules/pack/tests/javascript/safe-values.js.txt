@@ -201,3 +201,14 @@ app.get('/go-valid-redirect', (req, res) => {
   // ok: open-redirect
   res.redirect(target);
 });
+
+// A stored value is as dangerous as the request's in code, templates and addresses.
+app.get('/stored-code', async (req, res) => {
+  const user = await User.findOne({ where: { id: req.params.id } });
+  // ruleid: code-injection
+  eval(user.name);
+  // ruleid: template-injection
+  pug.compile('p ' + user.name);
+  // ruleid: ssrf
+  await axios.get(user.webhook);
+});

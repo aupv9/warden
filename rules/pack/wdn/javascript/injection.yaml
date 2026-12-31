@@ -635,13 +635,6 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
-      # A record found by a request value isn't that value.
-      - exact: true
-        patterns:
-          - pattern: $MODEL.$FIND(...)
-          - metavariable-regex:
-              metavariable: $FIND
-              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
@@ -867,13 +860,6 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
-      # A record found by a request value isn't that value.
-      - exact: true
-        patterns:
-          - pattern: $MODEL.$FIND(...)
-          - metavariable-regex:
-              metavariable: $FIND
-              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
@@ -1082,7 +1068,8 @@ rules:
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
       - pattern: $X.replace(/\.\./g, "...")
       - pattern: $X.replaceAll("..", "...")
-      # A record found by a request value isn't that value.
+      # A record found by a request value isn't that value. (Not in the rules for code,
+      # commands, templates and requests: there a stored value is as dangerous.)
       - exact: true
         patterns:
           - pattern: $MODEL.$FIND(...)
@@ -1384,13 +1371,6 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
-      # A record found by a request value isn't that value.
-      - exact: true
-        patterns:
-          - pattern: $MODEL.$FIND(...)
-          - metavariable-regex:
-              metavariable: $FIND
-              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
@@ -1706,7 +1686,8 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
-      # A record found by a request value isn't that value.
+      # A record found by a request value isn't that value. (Not in the rules for code,
+      # commands, templates and requests: there a stored value is as dangerous.)
       - exact: true
         patterns:
           - pattern: $MODEL.$FIND(...)
@@ -2318,13 +2299,6 @@ rules:
           - metavariable-regex:
               metavariable: $RE
               regex: ^/\^(?!.*(\.[*+{]|\[\^|\\[SDW])).*\$/[a-ln-z]*$
-      # A record found by a request value isn't that value.
-      - exact: true
-        patterns:
-          - pattern: $MODEL.$FIND(...)
-          - metavariable-regex:
-              metavariable: $FIND
-              regex: ^(find(One|Unique|First|Many|All|ByPk|ById)|findOne(By|OrFail|ByOrFail|AndUpdate)|find(Unique|First)OrThrow|findByIdAndUpdate|findAndCountAll)$
       # Placeholders made from a list's length, not from its values
       - exact: true
         patterns:
