@@ -483,10 +483,12 @@ func TestRunCancelAndTimeout(t *testing.T) {
 func TestRunPodReplacedOrDeleted(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		c := newCluster(t)
+		done := make(chan struct{})
 		name := sandbox.ContainerName(testScan, "opengrep")
 		c.onCreate = func(p *corev1.Pod) {
 			p.Status = corev1.PodStatus{Phase: corev1.PodPending}
 			go func() {
+				defer close(done)
 				time.Sleep(100 * time.Millisecond)
 				must(t, c.cs.CoreV1().Pods(ns).Delete(context.Background(), name, metav1.DeleteOptions{}))
 				if replace {
@@ -500,6 +502,7 @@ func TestRunPodReplacedOrDeleted(t *testing.T) {
 			}()
 		}
 		r := c.b.Run(context.Background(), sandbox.Tools["opengrep"], runConfig(scanDir(t, false, false)))
+		<-done // Run may see the deletion before the replacement exists
 		if r.Status != sandbox.Failed || !(strings.Contains(r.Error, "replaced") || strings.Contains(r.Error, "deleted")) {
 			t.Fatalf("replace=%v: %+v", replace, r)
 		}
