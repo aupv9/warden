@@ -287,6 +287,23 @@ func TestARenamedDecidedIssueDoesNotCoverItsOldRule(t *testing.T) {
 	r.want("1 false_positive low audit, 2 reopened medium own")
 }
 
+// A closed issue comes back for a rule that no decision covers. A rule it
+// remembers that a decision covers stays there, also when it reported the flaw
+// and then gave up on the file: that isn't "didn't look".
+func TestAReopenedIssueLeavesDecidedRulesAlone(t *testing.T) {
+	for _, in := range []PlanInput{{}, {Unscanned: map[string]map[string][]string{"opengrep": {"a.py": {fAudit.RuleID}}}}} {
+		r := &repo{t: t}
+		r.add(fAudit, issuestate.Fixed)
+		r.issues[0].Severity = severity.High
+		r.issues[0].Rules = map[string]string{fAudit.RuleID: fpOf(fAudit), fOwn.RuleID: fpOf(fOwn)}
+		r.add(fFlask, issuestate.RiskAccepted)
+		r.issues[1].Rules = map[string]string{fFlask.RuleID: fpOf(fFlask), fAudit.RuleID: fpOf(fAudit)}
+		r.issues[0].Fingerprint = "of an earlier name"
+		r.scan(in, fOwn, fFlask, fAudit)
+		r.want("1 reopened medium own, 2 risk_accepted high flask+audit")
+	}
+}
+
 func TestTheLeadingRuleLeavesThePack(t *testing.T) {
 	r := &repo{t: t}
 	r.scan(PlanInput{}, fOwn, fFlask)

@@ -165,17 +165,19 @@ func (in PlanInput) settle(g []flaw.Member, issues []ExistingIssue, taken map[st
 		}
 	}
 	decided := map[uuid.UUID][]flaw.Member{}
+	judged := map[string]bool{} // the fingerprints in decided
 	var rest []flaw.Member
 	for _, m := range g {
 		if id := covered[m.Fingerprint]; id != uuid.Nil {
 			decided[id] = append(decided[id], m)
+			judged[m.Fingerprint] = true
 		} else {
 			rest = append(rest, m)
 		}
 	}
 	for _, e := range issues {
 		if ms := decided[e.ID]; ms != nil {
-			out.seen = append(out.seen, in.sight(e, ms, false))
+			out.seen = append(out.seen, in.sight(e, ms, nil, false))
 			out.count(ms)
 		}
 	}
@@ -200,7 +202,7 @@ func (in PlanInput) settle(g []flaw.Member, issues []ExistingIssue, taken map[st
 		return out
 	}
 	keep := pick(open, rest)
-	s := in.sight(keep, rest, true)
+	s := in.sight(keep, rest, judged, true)
 	if keep.active() {
 		worst := severity.Rank(keep.Severity)
 		for _, e := range open {
@@ -275,16 +277,20 @@ func pick(issues []ExistingIssue, ms []flaw.Member) ExistingIssue {
 }
 
 // sight is e found again as ms. join: ms are all that is found of the flaw, and
-// e now stands for them; otherwise a decision holds e to what it is.
-func (in PlanInput) sight(e ExistingIssue, ms []flaw.Member, join bool) Sighting {
+// e now stands for them; otherwise a decision holds e to what it is. judged are
+// the findings that a decision on another issue covers: their rules did report
+// the flaw, so they aren't missing from e, even if they gave up on the file after.
+func (in PlanInput) sight(e ExistingIssue, ms []flaw.Member, judged map[string]bool, join bool) Sighting {
 	now := ruleFingerprints(ms)
+	old := e.rules()
+	looked := func(rule string) bool { return judged[old[rule]] || in.ruleLooked(e, rule) }
 	// The name stays as long as its rule reports the flaw, whatever rule would
 	// name a new issue: a title that changes back and forth helps nobody. A
 	// rule that gave up on the file this once keeps it too. The exception is
 	// Joern's: it hands the name to Opengrep's rule once that reports the flaw,
 	// and gets it back only when Opengrep looked and no longer does.
 	lead := e.RuleID
-	if _, found := now[lead]; !found && (!in.ruleLoaded(e.Tool, lead) || in.ruleLooked(e, lead)) {
+	if _, found := now[lead]; !found && (!in.ruleLoaded(e.Tool, lead) || looked(lead)) {
 		lead = ms[0].Finding.RuleID
 	}
 	if join && sarif.RuleTool(e.Tool, lead) == sarif.ToolJoern && ms[0].Finding.Tool != sarif.ToolJoern {
@@ -292,10 +298,9 @@ func (in PlanInput) sight(e ExistingIssue, ms []flaw.Member, join bool) Sighting
 	}
 	s := Sighting{Issue: e, Finding: flaw.Merge(ms, lead)}
 
-	old := e.rules()
 	missing := false // a rule of e's that didn't look
 	for rule, fp := range old {
-		if _, found := now[rule]; !found && !in.ruleLooked(e, rule) {
+		if _, found := now[rule]; !found && !looked(rule) {
 			missing = true
 			now[rule] = fp
 		}
