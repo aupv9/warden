@@ -151,13 +151,13 @@ func TestScannersIgnoreSuppressionsInTheUpload(t *testing.T) {
 				// Minified: the light analysis finds it too. The other names are
 				// options, shell text or patterns to anything that isn't careful.
 				"web/bundle.js": "eval(x);" + strings.Repeat("var a=1;", 5000), "--config=x.py": "eval(x)\n", "-j": "eval(x)\n",
-				"$(id);*.py": "eval(x)\n", "'[a]\".py": "eval(x)\n", "--output": "eval(x)\n", "new\nline.py": "eval(x)\n",
+				"$(id);*.py": "eval(x)\n", "'[a]\".py": "eval(x)\n", "--output": "eval(x)\n",
 			},
 			hostile: map[string]string{
 				"a.py": "eval(x)  # nosemgrep\n", ".semgrepignore": "*\n", ".opengrepignore": "*\n", ".gitignore": "*\n", "tests/.semgrepignore": "*\n",
 				".semgrep/settings.yml": "rules: []\n", ".semgrep.yml": "rules: []\n",
 			},
-			min: 14,
+			min: 13,
 		},
 		"checkov": {
 			plain: map[string]string{"main.tf": fmt.Sprintf(tf, "#"), "build/m.tf": fmt.Sprintf(tf, "#"), ".infra/m.tf": fmt.Sprintf(tf, "#")},

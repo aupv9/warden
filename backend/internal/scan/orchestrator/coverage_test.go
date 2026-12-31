@@ -191,6 +191,26 @@ func TestDetectLanguage(t *testing.T) {
 	}
 }
 
+// Opengrep's driver tells code from data by the same extensions as the
+// coverage report: code it doesn't know of would never get the light analysis.
+func TestDriverKnowsCodeExtensions(t *testing.T) {
+	raw, err := os.ReadFile("../sandbox/opengrep_driver.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(raw), `CODE = set("""`)
+	list, _, ok := strings.Cut(list, `""".split())`)
+	if !ok {
+		t.Fatal("no CODE in the driver")
+	}
+	known := strings.Fields(list)
+	for ext, lang := range langByExt {
+		if slices.Contains(known, ext[1:]) == (dataLangs[lang] || lang == "json") {
+			t.Errorf("%s (%s): in the driver's list %t", ext, lang, slices.Contains(known, ext[1:]))
+		}
+	}
+}
+
 func TestLanguageReportIsBounded(t *testing.T) {
 	files := map[langKey]int{}
 	for i := range 200 {

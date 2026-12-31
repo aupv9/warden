@@ -35,10 +35,12 @@ LONG_LINE = 1_000
 
 # The light analysis. With --taint-intrafile Opengrep first reads the whole file
 # in a step that --timeout doesn't stop: TinyMCE's 432 KB kept it busy for as
-# long as it was let run, and it takes 14 s without. Every rule gets its turn, for a short
-# time: with a threshold, those after the first slow ones never see the file.
+# long as it was let run, and take 14 s without. Every rule gets its turn, for a
+# shorter time: with a threshold, those after the first slow ones never see the
+# file. Parsing has the same limit, and a file that isn't parsed is seen by next
+# to no rule: 2 s was too little for 1.6 MB of JavaScript on a busy machine.
 LIGHT_DROPS = {"--taint-intrafile"}
-LIGHT_FLAGS = {"--timeout": "2", "--timeout-threshold": "0"}
+LIGHT_FLAGS = {"--timeout": "5", "--timeout-threshold": "0"}
 
 # A batch holds this much weight: about 100 CPU seconds of JavaScript.
 BATCH_WEIGHT = 4_000_000
