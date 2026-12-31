@@ -1,0 +1,162 @@
+package dast
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseBaseURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://Shop.Example.com":      "https://shop.example.com",
+		"https://shop.example.com:443/": "https://shop.example.com",
+		"http://shop.example.com:8080":  "http://shop.example.com:8080",
+		"http://10.1.2.3":               "http://10.1.2.3",
+		"https://[2606:4700::1]:8443":   "https://[2606:4700::1]:8443",
+	} {
+		o, err := ParseBaseURL(in)
+		if err != nil || o.String() != want {
+			t.Errorf("%s: %v %v", in, o, err)
+		}
+	}
+	for _, in := range []string{
+		"", "shop.example.com", "ftp://a.example", "https://a.example/x", "https://a.example/?q", "https://a.example?", "https://a.example#",
+		"https://u:p@a.example", "https://a.example\\@b.example", "https://a.example:", "https://a.example:0", "https://a.example:99999",
+		"http://2130706433", "http://127.1", "http://0x7f.1", "http://0177.0.0.1", "http://[::ffff:127.0.0.1]", "http://[fe80::1%25eth0]",
+		"https://a_b.example", "https://bücher.example", "https://a..example", "https://a.example.", "https://a.example /", "https:a.example",
+	} {
+		if o, err := ParseBaseURL(in); err == nil {
+			t.Errorf("accepted %q as %v", in, o)
+		}
+	}
+}
+
+func TestScope(t *testing.T) {
+	s := Scope{Include: []string{"/shop"}, Exclude: []string{"/shop/admin", "/shop/logout"}, Methods: []string{"GET"}}
+	for _, p := range []string{"/shop", "/shop/", "/shop/a%20b", "/shop/administrator", "/shop/100%", "/shop/x;v=1"} {
+		if !s.Allows("GET", p) {
+			t.Errorf("refused %s", p)
+		}
+	}
+	for _, p := range []string{
+		"", "shop", "/", "/shopping", "/shop/../x", "/shop/%2e%2e/x", "/shop/%252e%252e/x", "/shop/..%2fx", "/shop/..\\x", "/shop/..%5cx",
+		"/shop/admin", "/shop/Admin/x", "/shop/%61dmin", "/shop/%2561dmin", "/shop//admin", "/shop/./admin", "/shop/x/../admin",
+		"/shop/admin;x=1/y", "/shop/a;/../admin", "/shop/%00", "/shop/%25252525252561",
+	} {
+		if s.Allows("GET", p) {
+			t.Errorf("allowed %s", p)
+		}
+	}
+	if s.Allows("POST", "/shop") || s.Allows("get", "/shop") {
+		t.Error("method not checked")
+	}
+	if got := (Config{IncludePaths: []string{"/"}, Methods: []string{"POST"}}).Scope(Passive); got.Allows("POST", "/") || !got.Allows("GET", "/") {
+		t.Error("a passive scan may only read")
+	}
+}
+
+func TestAddressPolicy(t *testing.T) {
+	priv, err := ParseAllowPrivate([]string{"10.20.0.0/16", "fd12::/32"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := AddressPolicy{AllowPrivate: priv, Deny: []netip.Prefix{netip.MustParsePrefix("10.20.0.5/32"), netip.MustParsePrefix("8.8.8.8/32")}}
+	for s, want := range map[string]bool{
+		"1.1.1.1": true, "10.20.1.1": true, "::ffff:10.20.1.1": true, "fd12::1": true, "2606:4700::1": true,
+		"10.21.0.1": false, "10.20.0.5": false, "::ffff:10.20.0.5": false, "8.8.8.8": false, "64:ff9b::808:808": false, "2002:808:808::1": false,
+		"127.0.0.1": false, "::1": false, "::": false, "0.0.0.0": false, "169.254.169.254": false, "::ffff:169.254.169.254": false,
+		"100.100.100.200": false, "168.63.129.16": false, "fd00:ec2::254": false, "fe80::1": false, "192.168.1.1": false, "64:ff9b::a14:101": false,
+	} {
+		if got := a.Allows(netip.MustParseAddr(s)); got != want {
+			t.Errorf("%s: %v", s, got)
+		}
+	}
+	if (AddressPolicy{}).Allows(netip.Addr{}) {
+		t.Error("invalid address allowed")
+	}
+	for _, s := range []string{"0.0.0.0/0", "127.0.0.0/8", "169.254.0.0/16", "::/0", "10.0.0.1/8", "10.0.0.1", "100.64.0.0/10", "fd00::/8"} {
+		if _, err := ParseAllowPrivate([]string{s}); err == nil {
+			t.Errorf("accepted %s", s)
+		}
+	}
+}
+
+func TestTemplate(t *testing.T) {
+	d := []string{"/users/{userId}", "/users/me", "/users/{userId}/orders/{order-id}"}
+	for in, want := range map[string]string{
+		"/users/7": "/users/{userId}", "/users/me": "/users/me", "/users/bob/orders/x?a=1": "/users/{userId}/orders/{order-id}",
+		"/items/7": "/items/{id}", "/items/7/": "/items/{id}", "": "/", "/": "/", "/v1/a": "/v1/a",
+		"/f/0b0e7f3a-1c2d-4e5f-8a9b-0c1d2e3f4a5b/x": "/f/{id}/x", "/a\x00b": "/ab",
+	} {
+		if got := Template(in, d); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	if n := len(Template("/"+strings.Repeat("é", 2000), nil)); n > maxTemplate {
+		t.Error(n)
+	}
+}
+
+func TestWindow(t *testing.T) {
+	w := Window{Days: []int{5}, Start: "22:00", End: "04:00", Timezone: "Asia/Ho_Chi_Minh"} // Friday night
+	loc, _ := time.LoadLocation(w.Timezone)
+	at := func(day, h, m int) time.Time { return time.Date(2027, 1, day, h, m, 0, 0, loc).UTC() } // 1 Jan 2027 is a Friday
+	for _, c := range []struct {
+		t    time.Time
+		open bool
+	}{{at(1, 21, 59), false}, {at(1, 22, 0), true}, {at(2, 3, 59), true}, {at(2, 4, 0), false}, {at(2, 23, 0), false}, {at(1, 3, 0), false}} {
+		end, ok := w.Closes(c.t)
+		if ok != c.open || ok && !end.Equal(at(2, 4, 0)) {
+			t.Errorf("%v: %v %v", c.t, end, ok)
+		}
+	}
+	for _, bad := range []Window{{}, {Days: []int{8}, Start: "01:00", End: "02:00", Timezone: "UTC"}, {Days: []int{1}, Start: "1:00", End: "02:00", Timezone: "UTC"},
+		{Days: []int{1}, Start: "01:00", End: "01:00", Timezone: "UTC"}, {Days: []int{1}, Start: "01:00", End: "02:00", Timezone: "Nope/Nope"}} {
+		if _, ok := bad.Closes(at(1, 1, 30)); ok || bad.Valid() {
+			t.Errorf("%+v accepted", bad)
+		}
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	caps := Caps{RPS: 50, Connections: 20, Requests: 200_000, Minutes: 240}
+	if m := DefaultConfig().Validate(caps); m != nil {
+		t.Fatal(m)
+	}
+	c := DefaultConfig()
+	c.IncludePaths, c.ExcludePaths, c.SeedPaths = []string{"/a"}, []string{"/a/../b"}, []string{"/b"}
+	c.Methods, c.MaxRPS, c.AuthCheck = []string{"CONNECT"}, 51, &AuthCheck{Path: "/b", Status: 200}
+	m := c.Validate(caps)
+	for _, f := range []string{"exclude_paths", "seed_paths", "methods", "max_rps", "auth_check"} {
+		if m[f] == "" {
+			t.Errorf("%s not reported: %v", f, m)
+		}
+	}
+}
+
+func TestProofAndGate(t *testing.T) {
+	p := Proof{Complete: true, Rules: map[string]map[string]bool{ToolZAP: {"40012": true}},
+		Normal: map[EndpointKey]bool{{ToolZAP, "GET", "/a"}: true}, Passed: map[[2]string]bool{{"biz.x", "a1"}: true}}
+	if !p.Fixed(ToolZAP, "40012", "GET", "/a", "q") || !p.Fixed(ToolScenario, "biz.x", "POST", "/z", "a1") {
+		t.Error("proved fixes refused")
+	}
+	if p.Fixed(ToolZAP, "1", "GET", "/a", "") || p.Fixed(ToolZAP, "40012", "POST", "/a", "") || p.Fixed(ToolNuclei, "40012", "GET", "/a", "") ||
+		p.Fixed(ToolScenario, "biz.x", "POST", "/z", "a2") || (Proof{}).Fixed(ToolZAP, "40012", "GET", "/a", "") {
+		t.Error("unproved fix accepted")
+	}
+	p.Complete = false
+	if p.Fixed(ToolZAP, "40012", "GET", "/a", "q") {
+		t.Error("a truncated scan proves nothing")
+	}
+	cut := CutTime
+	for want, s := range map[string]Summary{"": {Auth: AuthOK}, "truncated": {Truncated: &cut}, "auth": {Auth: AuthLost}, "coverage": {MinEndpoints: 1},
+		"inconclusive": {Scenarios: []ScenarioOutcome{{Result: Inconclusive}}}} {
+		if got := s.GateProblem(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	if !Staging.Allows(Scenario) || Production.Allows(Scenario) || !Production.Allows(Full) || Environment("x").Allows(Passive) {
+		t.Error("environment rules")
+	}
+}

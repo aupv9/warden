@@ -31,5 +31,21 @@ DO $$ BEGIN
     -- change the credential itself and record its last use (00015_registry_pulls.sql).
     REVOKE UPDATE, TRUNCATE ON registry_credential FROM warden_app;
     GRANT UPDATE (username, password_enc, key_id, updated_at, last_used_at, last_error) ON registry_credential TO warden_app;
+    -- Dynamic scans (00017_dast.sql). A target's origin, project and token are
+    -- fixed; versions are append-only (a scenario version may only be
+    -- approved); approvals change only by their decision; nothing a past scan
+    -- refers to is deleted.
+    REVOKE UPDATE, DELETE, TRUNCATE ON dast_target FROM warden_app;
+    GRANT UPDATE (name, environment, current_version, verified_method, verified_at, verify_checked_at, verify_error,
+      archived_at, updated_at) ON dast_target TO warden_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON dast_target_version FROM warden_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON dast_approval FROM warden_app;
+    GRANT UPDATE (status, decided_by, decided_at, note) ON dast_approval TO warden_app;
+    REVOKE UPDATE, TRUNCATE ON dast_credential FROM warden_app;
+    GRANT UPDATE (is_default, kind, config, secret_enc, key_id, updated_at, last_used_at, last_error) ON dast_credential TO warden_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON dast_scenario FROM warden_app;
+    GRANT UPDATE (title, severity, enabled, current_version, updated_at, deleted_at) ON dast_scenario TO warden_app;
+    REVOKE UPDATE, DELETE, TRUNCATE ON dast_scenario_version FROM warden_app;
+    GRANT UPDATE (approved_by, approved_at) ON dast_scenario_version TO warden_app;
   END IF;
 END $$;

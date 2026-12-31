@@ -1494,6 +1494,549 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orgs/{org_id}/dast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        /** Dynamic scanning in this org */
+        get: operations["getDast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/dast/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The org's kill switch (approve_dast or org admin)
+         * @description Audited as dast.paused or dast.resumed.
+         */
+        put: operations["setDastPaused"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/dast/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        /** Approval requests of the projects the caller can see */
+        get: operations["listDastApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/dast/approvals/{approval_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve, reject or revoke (approve_dast; revoke also manage_dast_targets)
+         * @description The requester can't approve their own request.
+         */
+        post: operations["decideDastApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        /** The project's targets (view_results) */
+        get: operations["listDastTargets"];
+        put?: never;
+        /**
+         * Add a target (manage_dast_targets)
+         * @description At most 100 per project. Nothing is sent to it before it is verified.
+         */
+        post: operations["createDastTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** A target (view_results) */
+        get: operations["getDastTarget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change a target (manage_dast_targets) */
+        patch: operations["updateDastTarget"];
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that the org controls the host (manage_dast_targets)
+         * @description Looks up the TXT record, then the file. The outcome is in verification. 20 per target per hour.
+         */
+        post: operations["verifyDastTarget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** Its versions, newest first (view_results) */
+        get: operations["listDastTargetVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** Its approvals, newest first (view_results) */
+        get: operations["listDastTargetApprovals"];
+        put?: never;
+        /** Ask to let active profiles run on the current version (manage_dast_targets) */
+        post: operations["requestDastApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** Its credentials, without secrets (manage_dast_targets) */
+        get: operations["listDastCredentials"];
+        put?: never;
+        /**
+         * Add a credential (manage_dast_targets)
+         * @description At most 20 per target. Not for API tokens.
+         */
+        post: operations["createDastCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/credentials/{credential_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a credential (manage_dast_targets) */
+        delete: operations["deleteDastCredential"];
+        options?: never;
+        head?: never;
+        /** Change a credential (manage_dast_targets) */
+        patch: operations["updateDastCredential"];
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/credentials/{credential_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try to sign in (manage_dast_targets)
+         * @description Queued: the egress proxy signs in and runs the target's auth check, nothing else. last_used_at or last_error change when it is done. 10 per credential per hour.
+         */
+        post: operations["testDastCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** Coverage: endpoints scans reached (view_results) */
+        get: operations["listDastEndpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** Its schedules (view_results) */
+        get: operations["listDastSchedules"];
+        put?: never;
+        /**
+         * Add a schedule (manage_dast_targets)
+         * @description At most 10 per target. A run that can't start is skipped, with last_error.
+         */
+        post: operations["createDastSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/schedules/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a schedule (manage_dast_targets) */
+        put: operations["updateDastSchedule"];
+        post?: never;
+        /** Delete a schedule (manage_dast_targets) */
+        delete: operations["deleteDastSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan a target (run_dast)
+         * @description API tokens with dast:run may call it. One scan per target at a time; never retried automatically.
+         */
+        post: operations["createDastScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        /** Its business scenarios (view_results) */
+        get: operations["listDastScenarios"];
+        put?: never;
+        /**
+         * Add a scenario (manage_dast_scenarios)
+         * @description At most 200 per target. 422 SCENARIO_INVALID lists the problems.
+         */
+        post: operations["createDastScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a scenario without storing it (manage_dast_scenarios) */
+        post: operations["validateDastScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drafts from the API description and two actors (manage_dast_scenarios) */
+        post: operations["draftDastScenarios"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/{scenario_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        /** A scenario (view_results) */
+        get: operations["getDastScenario"];
+        put?: never;
+        post?: never;
+        /** Delete a scenario; its issues stay (manage_dast_scenarios) */
+        delete: operations["deleteDastScenario"];
+        options?: never;
+        head?: never;
+        /** Change a scenario (manage_dast_scenarios) */
+        patch: operations["updateDastScenario"];
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/{scenario_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        /** Its versions, newest first (view_results) */
+        get: operations["listDastScenarioVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/{project_id}/dast/targets/{target_id}/scenarios/{scenario_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the current version (approve_dast; not its author) */
+        post: operations["approveDastScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/issues/{issue_id}/retest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                issue_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan again for one dynamic issue (run_dast)
+         * @description Runs only that rule on that endpoint, with the profile it needs. The issue is fixed only if the endpoint answered normally and the rule ran to the end.
+         */
+        post: operations["retestIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     event: {
@@ -1532,10 +2075,10 @@ export interface components {
         /** @enum {string} */
         ToolStatus: "queued" | "running" | "succeeded" | "failed" | "timeout" | "skipped";
         /**
-         * @description Warden's scanners, and external for issues and scans imported from another tool (POST …/scans/import); external is never accepted where a scan's tools are chosen.
+         * @description Warden's scanners, and external for issues and scans imported from another tool (POST …/scans/import); external is never accepted where a scan's tools are chosen. zap, nuclei, scenario and tls belong to dynamic scans (kind dast); a scan's profile decides them.
          * @enum {string}
          */
-        Tool: "gitleaks" | "opengrep" | "trivy" | "checkov" | "external";
+        Tool: "gitleaks" | "opengrep" | "trivy" | "checkov" | "external" | "zap" | "nuclei" | "scenario" | "tls";
         SeverityCounts: {
             critical: number;
             high: number;
@@ -1676,7 +2219,7 @@ export interface components {
             /** @description The API token that created the scan, if any (created_by is the token's creator). */
             via_token: components["schemas"]["TokenRef"] | null;
             kind: components["schemas"]["ScanKind"];
-            /** @description Image repository for image scans (no tag); (history) for history scans; '(import) <tool>[ <category>]' for import scans; empty for source scans. */
+            /** @description Image repository for image scans (no tag); (history) for history scans; '(import) <tool>[ <category>]' for import scans; empty for source scans. '(dast) <key>' for dynamic scans. */
             target: string;
             /** @description The image reference given at upload, for display (image scans only). */
             image_ref: string | null;
@@ -1697,6 +2240,8 @@ export interface components {
             pulled: boolean;
             /** @description Set on import scans (kind import), whose target is '(import) <tool>[ <category>]' and tools ['external']. */
             import: components["schemas"]["ScanImport"] | null;
+            /** @description Dynamic scans only. */
+            dast: components["schemas"]["DastScanInfo"] | null;
         };
         Upload: {
             /** @enum {string} */
@@ -1734,7 +2279,7 @@ export interface components {
             past_sla: boolean;
             /** Format: date-time */
             updated_at: string;
-            /** @description Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code. */
+            /** @description Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code. '(dast) <key>' for dynamic findings. */
             target: string;
             /** @description One of the issue's CVEs is in the CISA Known Exploited Vulnerabilities catalog. */
             kev: boolean;
@@ -1747,6 +2292,9 @@ export interface components {
             license_category: "forbidden" | "restricted" | "reciprocal" | "notice" | "permissive" | "unencumbered" | "unknown" | null;
             /** @description The tool an imported issue (tool external) came from; null otherwise. */
             external_tool: components["schemas"]["ImportTool"] | null;
+            /** @description Dynamic findings only, with http_path. */
+            http_method: string | null;
+            http_path: string | null;
         };
         Issue: {
             /** Format: uuid */
@@ -1796,7 +2344,7 @@ export interface components {
             can_request_exception: boolean;
             /** Format: uuid */
             pending_exception_id: string | null;
-            /** @description Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code. */
+            /** @description Image repository for issues found in image scans; (history) for secrets found in git history; empty for source code. '(dast) <key>' for dynamic findings. */
             target: string;
             /** @description One of the issue's CVEs is in the CISA Known Exploited Vulnerabilities catalog. */
             kev: boolean;
@@ -1844,6 +2392,13 @@ export interface components {
             } | null;
             /** @description The tool an imported issue (tool external) came from; null otherwise. */
             external_tool: components["schemas"]["ImportTool"] | null;
+            /** @description Dynamic findings only, with http_path. */
+            http_method: string | null;
+            http_path: string | null;
+            http: components["schemas"]["HttpLocation"] | null;
+            related: components["schemas"]["RelatedIssue"][];
+            /** @description POST …/retest would be accepted (role, and a verified target). */
+            can_retest: boolean;
         };
         IssueEvent: {
             /** @description Numeric event id, as a string. */
@@ -1988,9 +2543,9 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            code: "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "VERSION_CONFLICT" | "INVALID_TRANSITION" | "USER_NOT_FOUND" | "UPLOAD_MISMATCH" | "RATE_LIMITED" | "MFA_REQUIRED" | "MFA_NOT_ENABLED" | "TOKEN_SCOPE" | "PROJECT_ARCHIVED" | "PAYLOAD_TOO_LARGE" | "METHOD_NOT_ALLOWED" | "INTERNAL" | "WEBHOOK_LIMIT" | "SECRETS_KEY_MISSING" | "RULE_INVALID";
+            code: "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "VERSION_CONFLICT" | "INVALID_TRANSITION" | "USER_NOT_FOUND" | "UPLOAD_MISMATCH" | "RATE_LIMITED" | "MFA_REQUIRED" | "MFA_NOT_ENABLED" | "TOKEN_SCOPE" | "PROJECT_ARCHIVED" | "PAYLOAD_TOO_LARGE" | "METHOD_NOT_ALLOWED" | "INTERNAL" | "WEBHOOK_LIMIT" | "SECRETS_KEY_MISSING" | "RULE_INVALID" | "DAST_DISABLED" | "DAST_PAUSED" | "DAST_NOT_VERIFIED" | "DAST_NOT_APPROVED" | "DAST_OUTSIDE_WINDOW" | "DAST_SCAN_RUNNING" | "SCENARIO_INVALID";
             message: string;
-            /** @description VALIDATION_FAILED: {fields: {field: message}}. RATE_LIMITED: {retry_after: seconds}. RULE_INVALID: {problems: [RuleProblem]}. */
+            /** @description VALIDATION_FAILED: {fields: {field: message}}. RATE_LIMITED: {retry_after: seconds}. RULE_INVALID: {problems: [RuleProblem]}. SCENARIO_INVALID: {problems: [RuleProblem]}. */
             metadata?: {
                 fields?: {
                     [key: string]: string;
@@ -2102,10 +2657,10 @@ export interface components {
             items: components["schemas"]["AssignRule"][];
         };
         /**
-         * @description scan:write: create, start, cancel and read scans and read the gate in the token's project. issues:read: list and read issues in the token's project.
+         * @description scan:write: create, start, cancel and read scans and read the gate in the token's project. issues:read: list and read issues in the token's project. dast:run: list the project's dynamic scan targets, scan them, read and cancel those scans and their gate; it can't change a target, its scope or its credentials.
          * @enum {string}
          */
-        TokenScope: "scan:write" | "issues:read";
+        TokenScope: "scan:write" | "issues:read" | "dast:run";
         ApiToken: {
             /** Format: uuid */
             id: string;
@@ -2159,6 +2714,11 @@ export interface components {
             kev: number;
             /** @description Ids from blocking that this scan created or reopened (the rest were already open), for `warden scan --comment`. */
             blocking_new: string[];
+            /**
+             * @description Dynamic scans: why the scan can't pass whatever it found; it didn't look at everything it should have.
+             * @enum {string|null}
+             */
+            problem: "truncated" | "auth" | "coverage" | "inconclusive" | null;
         };
         SignInPolicy: {
             mfa_roles: components["schemas"]["OrgRole"][];
@@ -2202,7 +2762,7 @@ export interface components {
             policy: components["schemas"]["SignInPolicy"];
         };
         /** @enum {string} */
-        ScanKind: "source" | "image" | "history" | "import";
+        ScanKind: "source" | "image" | "history" | "import" | "dast";
         SbomDownload: {
             /**
              * Format: uri
@@ -2726,6 +3286,540 @@ export interface components {
             dropped: number | null;
             /** @description Strings dropped because Gitleaks matched them, once processed. */
             screened: number | null;
+        };
+        /**
+         * @description passive: crawl and read (GET, HEAD, OPTIONS). api: active rules on the described API. full: crawl and active rules. scenario: the approved business scenarios. All but passive need an approval; production never runs scenario.
+         * @enum {string}
+         */
+        DastProfile: "passive" | "api" | "full" | "scenario";
+        /** @enum {string} */
+        DastEnvironment: "production" | "staging" | "ephemeral";
+        /** @description How to tell an actor is signed in: GET path answers status, with body_contains in the body if not empty. */
+        DastAuthCheck: {
+            /** @description Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments. */
+            path: string;
+            status: number;
+            body_contains: string;
+        };
+        /** @description What a scan may do. Every change makes a new version, which voids the approval. The server's ceilings are in GET /orgs/{org_id}/dast. */
+        DastTargetConfig: {
+            include_paths: string[];
+            exclude_paths: string[];
+            /** @description What active profiles may send; passive scans only read. */
+            methods: ("GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE")[];
+            seed_paths: string[];
+            max_rps: number;
+            max_connections: number;
+            max_requests: number;
+            max_minutes: number;
+            /** @description A scan that saw fewer endpoints answer doesn't pass the gate. */
+            min_endpoints: number;
+            allow_invalid_tls: boolean;
+            auth_check: components["schemas"]["DastAuthCheck"] | null;
+        };
+        /** @description Proof that the org controls the host. Checked again before every scan. */
+        DastVerification: {
+            verified: boolean;
+            /** @enum {string|null} */
+            method: "dns" | "http" | null;
+            /** Format: date-time */
+            verified_at: string | null;
+            /** Format: date-time */
+            checked_at: string | null;
+            /** @enum {string|null} */
+            error: "not_found" | "mismatch" | "unreachable" | "blocked" | null;
+            token: string;
+            /** @description Create a TXT record here… */
+            dns_name: string;
+            /** @description …with this value, */
+            dns_value: string;
+            /** @description or serve the token as the whole body of this URL. */
+            http_url: string;
+        };
+        /**
+         * @description Of the target's current version.
+         * @enum {string}
+         */
+        DastApprovalState: "none" | "pending" | "approved" | "expired";
+        /** @description The API description Warden rendered from the one uploaded. */
+        DastApiSpec: {
+            /** @enum {string} */
+            format: "openapi" | "graphql";
+            title: string;
+            operations: number;
+        };
+        DastTarget: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            key: string;
+            name: string;
+            base_url: string;
+            environment: components["schemas"]["DastEnvironment"];
+            version: number;
+            config: components["schemas"]["DastTargetConfig"];
+            api_spec: components["schemas"]["DastApiSpec"] | null;
+            verification: components["schemas"]["DastVerification"];
+            approval: components["schemas"]["DastApprovalState"];
+            /** Format: date-time */
+            approval_expires_at: string | null;
+            last_scan: components["schemas"]["DastLastScan"] | null;
+            open_issues: number;
+            /** @description Names of the target's credentials. */
+            actors: string[];
+            archived: boolean;
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DastLastScan: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ScanStatus"];
+            profile: components["schemas"]["DastProfile"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        CreateDastTargetRequest: {
+            key: string;
+            name: string;
+            /** @description http(s)://host[:port]; fixed once created. */
+            base_url: string;
+            environment: components["schemas"]["DastEnvironment"];
+            /** @description Defaults when left out. */
+            config?: components["schemas"]["DastTargetConfig"];
+            /** @description OpenAPI 2/3 (JSON or YAML) or a GraphQL SDL schema. External references are refused. */
+            api_spec?: string;
+        };
+        UpdateDastTargetRequest: {
+            name?: string;
+            /** @description Changing it makes a new version. */
+            environment?: components["schemas"]["DastEnvironment"];
+            config?: components["schemas"]["DastTargetConfig"];
+            /** @description null removes it. */
+            api_spec?: string | null;
+            archived?: boolean;
+            /** @description The version being changed (409 VERSION_CONFLICT if it isn't current); required with config, environment or api_spec. */
+            version?: number;
+        };
+        DastTargetVersion: {
+            version: number;
+            config: components["schemas"]["DastTargetConfig"];
+            api_spec: components["schemas"]["DastApiSpec"] | null;
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        DastWindow: {
+            /** @description ISO weekdays, 1 Monday; the day the window starts. */
+            days: number[];
+            start: string;
+            /** @description Before start: the next day. */
+            end: string;
+            /** @description IANA name. */
+            timezone: string;
+        };
+        DastApproval: {
+            /** Format: uuid */
+            id: string;
+            target: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                project_id: string;
+                key: string;
+                name: string;
+                base_url: string;
+                environment: components["schemas"]["DastEnvironment"];
+            };
+            version: number;
+            /** @description Whether version is still the target's current one. */
+            current: boolean;
+            reason: string;
+            window: components["schemas"]["DastWindow"] | null;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected" | "revoked" | "expired";
+            requested_by: components["schemas"]["UserRef"];
+            decided_by: components["schemas"]["UserRef"] | null;
+            note: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description approve_dast, and not the requester. */
+            can_decide: boolean;
+        };
+        CreateDastApprovalRequest: {
+            reason: string;
+            /** @description Required for production. */
+            window?: components["schemas"]["DastWindow"] | null;
+            expires_in_days: number;
+        };
+        DastDecisionRequest: {
+            /**
+             * @description approve and reject a pending request; revoke an approved one.
+             * @enum {string}
+             */
+            decision: "approve" | "reject" | "revoke";
+            /** @description Required to reject or revoke. */
+            note?: string;
+        };
+        /** @enum {string} */
+        DastCredentialKind: "header" | "bearer" | "basic" | "cookie" | "oauth2_client_credentials" | "login";
+        DastLogin: {
+            /** @description Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments. */
+            path: string;
+            /** @enum {string} */
+            format: "form" | "json";
+            /** @description Values may be {username}, {password} or {totp}. */
+            fields: {
+                [key: string]: string;
+            };
+            /** @description Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments. */
+            csrf_path?: string;
+            csrf_field?: string;
+            /** @description JSON pointer of a bearer token in the answer; leave out when the session is a cookie. */
+            token_pointer?: string;
+        };
+        /** @description By kind: header needs header_name, cookie cookie_name, oauth2_client_credentials token_path, login login. Nothing here is secret. */
+        DastCredentialConfig: {
+            header_name?: string;
+            cookie_name?: string;
+            /** @description Starts with /, written plainly: no query, no escapes, no dot segments. Prefixes match whole segments. */
+            token_path?: string;
+            scope?: string;
+            login?: components["schemas"]["DastLogin"];
+        };
+        /** @description Write-only: stored encrypted, given only to the scan's egress proxy, never to a scanner and never returned. */
+        DastCredentialSecret: {
+            value?: string;
+            username?: string;
+            password?: string;
+            client_id?: string;
+            client_secret?: string;
+            /** @description Base32. */
+            totp_secret?: string;
+        };
+        DastCredential: {
+            /** Format: uuid */
+            id: string;
+            actor: string;
+            /** @description The actor crawls and active scans use. */
+            is_default: boolean;
+            kind: components["schemas"]["DastCredentialKind"];
+            config: components["schemas"]["DastCredentialConfig"];
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** @enum {string|null} */
+            last_error: "auth_failed" | "auth_lost" | "unreachable" | "blocked" | null;
+        };
+        CreateDastCredentialRequest: {
+            actor: string;
+            is_default?: boolean;
+            kind: components["schemas"]["DastCredentialKind"];
+            config?: components["schemas"]["DastCredentialConfig"];
+            secret: components["schemas"]["DastCredentialSecret"];
+        };
+        UpdateDastCredentialRequest: {
+            is_default?: boolean;
+            kind?: components["schemas"]["DastCredentialKind"];
+            config?: components["schemas"]["DastCredentialConfig"];
+            /** @description Replaces the whole secret; required when kind or config changes. */
+            secret?: components["schemas"]["DastCredentialSecret"];
+        };
+        DastEndpoint: {
+            method: string;
+            path: string;
+            /** @description 0: no answer. */
+            last_status: number;
+            requests: number;
+            /** @description In the API description. */
+            described: boolean;
+            /** Format: uuid */
+            last_scan_id: string;
+            /** Format: date-time */
+            first_seen_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        DastCoverage: {
+            items: components["schemas"]["DastEndpoint"][];
+            next_cursor: string | null;
+            total: number;
+            /** @description Operations in the API description (0 without one). */
+            described_total: number;
+            described_seen: number;
+        };
+        DastSchedule: {
+            /** Format: uuid */
+            id: string;
+            profile: components["schemas"]["DastProfile"];
+            weekdays: number[];
+            time: string;
+            timezone: string;
+            enabled: boolean;
+            /** Format: date-time */
+            next_run_at: string;
+            /** Format: date-time */
+            last_run_at: string | null;
+            /** Format: uuid */
+            last_scan_id: string | null;
+            /** @description Why the last run didn't start (an error code). */
+            last_error: string | null;
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        DastScheduleRequest: {
+            profile: components["schemas"]["DastProfile"];
+            weekdays: number[];
+            time: string;
+            timezone: string;
+            enabled: boolean;
+        };
+        CreateDastScanRequest: {
+            profile: components["schemas"]["DastProfile"];
+            /** @description Only these (profile scenario); default all enabled and approved. */
+            scenario_keys?: string[];
+        };
+        DastScenarioSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            target_id: string;
+            key: string;
+            /** @description biz.<key> */
+            rule_id: string;
+            title: string;
+            severity: components["schemas"]["Severity"];
+            enabled: boolean;
+            version: number;
+            /** @description The current version is approved; only approved versions run. */
+            approved: boolean;
+            actors: string[];
+            /** @description Methods it sends. */
+            methods: string[];
+            /** @enum {string|null} */
+            last_result: "passed" | "violated" | "inconclusive" | null;
+            /** Format: date-time */
+            last_run_at: string | null;
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DastScenario: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            target_id: string;
+            key: string;
+            /** @description biz.<key> */
+            rule_id: string;
+            title: string;
+            severity: components["schemas"]["Severity"];
+            enabled: boolean;
+            version: number;
+            /** @description The current version is approved; only approved versions run. */
+            approved: boolean;
+            actors: string[];
+            /** @description Methods it sends. */
+            methods: string[];
+            /** @enum {string|null} */
+            last_result: "passed" | "violated" | "inconclusive" | null;
+            /** Format: date-time */
+            last_run_at: string | null;
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            updated_at: string;
+            /** @description YAML as Warden rendered it from the parsed scenario. */
+            body: string;
+            version_created_by: components["schemas"]["UserRef"];
+            approved_by: components["schemas"]["UserRef"] | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** @description approve_dast, and didn't write this version. */
+            can_approve: boolean;
+        };
+        CreateDastScenarioRequest: {
+            body: string;
+            enabled?: boolean;
+        };
+        UpdateDastScenarioRequest: {
+            /** @description Same key as before; makes a new, unapproved version. */
+            body?: string;
+            enabled?: boolean;
+            version: number;
+        };
+        DastScenarioVersion: {
+            version: number;
+            body: string;
+            sha256: string;
+            created_by: components["schemas"]["UserRef"];
+            /** Format: date-time */
+            created_at: string;
+            approved_by: components["schemas"]["UserRef"] | null;
+            /** Format: date-time */
+            approved_at: string | null;
+        };
+        DastScenarioValidation: {
+            ok: boolean;
+            key: string | null;
+            title: string | null;
+            severity: components["schemas"]["Severity"] | null;
+            actors: string[];
+            methods: string[];
+            body: string | null;
+            problems: components["schemas"]["RuleProblem"][];
+        };
+        DastScenarioDraftsRequest: {
+            /**
+             * @description bola: each object of one actor read as another. bfla: each operation as an actor who shouldn't have it.
+             * @enum {string}
+             */
+            kind: "bola" | "bfla";
+            /** @description Actor who may. */
+            owner: string;
+            /** @description Actor who may not. */
+            other: string;
+            /** @description From the API description; default all that fit. */
+            operations?: {
+                method: string;
+                path: string;
+            }[];
+        };
+        /** @description Drafts to review and save; nothing is stored. */
+        DastScenarioDrafts: {
+            items: {
+                key: string;
+                title: string;
+                body: string;
+            }[];
+            skipped: {
+                method: string;
+                path: string;
+                reason: string;
+            }[];
+        };
+        DastOrg: {
+            /** @description dast.enabled on the server. */
+            enabled: boolean;
+            /** @description The org's kill switch: running dynamic scans stop within seconds and none start. */
+            paused: boolean;
+            limits: {
+                max_rps: number;
+                max_connections: number;
+                max_requests: number;
+                max_minutes: number;
+            };
+            pending_approvals: number;
+        };
+        DastPauseRequest: {
+            paused: boolean;
+        };
+        DastSummary: {
+            requests: number;
+            /** @description Requests the egress proxy refused, by reason: client, origin, scope, address, budget, request. */
+            blocked: {
+                [key: string]: number;
+            };
+            endpoints: number;
+            min_endpoints: number;
+            /** @enum {string} */
+            auth: "none" | "ok" | "failed" | "lost";
+            /** @enum {string|null} */
+            truncated: "max_requests" | "max_minutes" | "window_closed" | "target_errors" | "auth_lost" | null;
+            warnings: string[];
+            scenarios: {
+                key: string;
+                version: number;
+                /** @enum {string} */
+                result: "passed" | "violated" | "inconclusive";
+                reason: string | null;
+                asserts: {
+                    id: string;
+                    /** @enum {string} */
+                    result: "passed" | "violated" | "inconclusive";
+                }[];
+                /** @description Teardown steps that failed: test data left on the target. */
+                leftover: string[];
+            }[];
+        };
+        DastScanInfo: {
+            /** Format: uuid */
+            target_id: string;
+            target_key: string;
+            target_name: string;
+            base_url: string;
+            version: number;
+            profile: components["schemas"]["DastProfile"];
+            /** Format: uuid */
+            retest_issue_id: string | null;
+            /** @description Set when the scan finished. */
+            summary: components["schemas"]["DastSummary"] | null;
+        };
+        /** @description The only traffic kept: allow-listed headers and at most 2 KB of matched text, screened for secrets. All of it comes from the target: show it as text. */
+        HttpEvidence: {
+            url: string;
+            request_line: string;
+            request_headers: {
+                [key: string]: string;
+            };
+            attack: string;
+            match: string;
+            status: number;
+            response_headers: {
+                [key: string]: string;
+            };
+            steps: {
+                id: string;
+                actor: string;
+                request: string;
+                expected: string;
+                actual: string;
+                ok: boolean;
+            }[];
+        };
+        HttpLocation: {
+            method: string;
+            /** @description Endpoint, e.g. /users/{id}. */
+            path: string;
+            param: string | null;
+            /** @description Pages a site-wide finding was seen on. */
+            url_count: number | null;
+            /**
+             * @description low never fails the gate.
+             * @enum {string}
+             */
+            confidence: "high" | "medium" | "low";
+            evidence: components["schemas"]["HttpEvidence"] | null;
+        };
+        /** @description A suggestion: a static finding of the same weakness (cwe), in code that names the same route (cwe_route). */
+        RelatedIssue: {
+            /** Format: uuid */
+            id: string;
+            key: string;
+            title: string;
+            tool: components["schemas"]["Tool"];
+            severity: components["schemas"]["Severity"];
+            status: components["schemas"]["IssueStatus"];
+            /** @enum {string} */
+            reason: "cwe" | "cwe_route";
+        };
+        ApproveDastScenarioRequest: {
+            /** @description Must be the current one: what the approver read. */
+            version: number;
         };
     };
     responses: never;
@@ -4813,14 +5907,16 @@ export interface operations {
                 /** @description Only issues with a CVE in KEV. */
                 kev?: boolean;
                 epss_min?: number;
-                /** @description Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external). */
-                source?: "code" | "image" | "history" | "import";
+                /** @description Issues from source scans, image scans, history scans (secrets in git history), or imports (tool external), or dynamic scans. */
+                source?: "code" | "image" | "history" | "import" | "dast";
                 /** @description Issues from image scans of this repository. History issues are filtered with source=history. */
                 target?: string;
                 /** @description Imported issues of this tool (implies tool=external). */
                 external_tool?: components["schemas"]["ImportTool"];
                 /** @description Title, rule_id or file_path substring, or an issue key such as WEB-41. */
                 q?: string;
+                /** @description Issues of the dynamic scan target with this key (implies source=dast). */
+                dast_target?: string;
                 sort?: "due_at" | "-severity" | "-updated_at" | "-epss";
                 limit?: number;
                 /** @description Opaque, from next_cursor. */
@@ -8864,6 +9960,2555 @@ export interface operations {
                 headers: {
                     /** @description Seconds until a scan can be created again. */
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getDast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastOrg"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    setDastPaused: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DastPauseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastOrg"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastApprovals: {
+        parameters: {
+            query?: {
+                status?: "pending" | "approved" | "rejected" | "revoked" | "expired";
+                limit?: number;
+                /** @description Opaque, from next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastApproval"][];
+                            next_cursor: string | null;
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decideDastApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DastDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastApproval"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request isn't in a state that allows it, or its version is no longer current. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastTargets: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastTarget"][];
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createDastTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDastTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastTarget"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The key is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getDastTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastTarget"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateDastTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDastTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastTarget"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VERSION_CONFLICT. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    verifyDastTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastTarget"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests (Retry-After says when to retry). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastTargetVersions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque, from next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastTargetVersion"][];
+                            next_cursor: string | null;
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastTargetApprovals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastApproval"][];
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    requestDastApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDastApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastApproval"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A request is pending already, or the target isn't verified. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastCredential"][];
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createDastCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDastCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastCredential"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The actor is taken, or SECRETS_KEY_MISSING. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteDastCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateDastCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDastCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastCredential"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description SECRETS_KEY_MISSING. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    testDastCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastCredential"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DAST_DISABLED, DAST_PAUSED, DAST_NOT_VERIFIED, DAST_NOT_APPROVED, DAST_OUTSIDE_WINDOW, DAST_SCAN_RUNNING or PROJECT_ARCHIVED. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests (Retry-After says when to retry). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastEndpoints: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque, from next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastCoverage"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastSchedules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastSchedule"][];
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createDastSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DastScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastSchedule"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateDastSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DastScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastSchedule"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteDastSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createDastScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDastScanRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Scan"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DAST_DISABLED, DAST_PAUSED, DAST_NOT_VERIFIED, DAST_NOT_APPROVED, DAST_OUTSIDE_WINDOW, DAST_SCAN_RUNNING or PROJECT_ARCHIVED. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests (Retry-After says when to retry). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastScenarios: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastScenarioSummary"][];
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createDastScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDastScenarioRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastScenario"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The key is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    validateDastScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDastScenarioRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastScenarioValidation"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    draftDastScenarios: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DastScenarioDraftsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastScenarioDrafts"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getDastScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastScenario"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteDastScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateDastScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDastScenarioRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastScenario"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VERSION_CONFLICT. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDastScenarioVersions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque, from next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DastScenarioVersion"][];
+                            next_cursor: string | null;
+                        };
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approveDastScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                project_id: string;
+                target_id: string;
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveDastScenarioRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DastScenario"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description VERSION_CONFLICT. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal error (details are logged, never returned). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retestIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Non-members get 404. */
+                org_id: string;
+                issue_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Scan"];
+                        error: null;
+                        meta?: components["schemas"]["Meta"];
+                    };
+                };
+            };
+            /** @description Missing, invalid or expired token (generic message). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden (inactive account, or missing permission). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found, or not visible to the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description DAST_DISABLED, DAST_PAUSED, DAST_NOT_VERIFIED, DAST_NOT_APPROVED, DAST_OUTSIDE_WINDOW, DAST_SCAN_RUNNING or PROJECT_ARCHIVED. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too many requests (Retry-After says when to retry). */
+            429: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {

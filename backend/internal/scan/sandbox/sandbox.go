@@ -42,6 +42,11 @@ type ToolSpec struct {
 	// "" when the tool runs Warden's rules only. Set by WithOrgRules and
 	// RuleTestTool, never from the upload.
 	OrgRules string
+	// Network: a dynamic scan's tool, run on the network of RunConfig.Egress
+	// (see network.go). Never set for a tool that reads an upload.
+	Network bool
+	// Pids overrides the process limit (default 256).
+	Pids int
 }
 
 // ArtifactSpec is one extra report: its file name under /out and the largest
@@ -391,6 +396,9 @@ type RunConfig struct {
 	Image     string // must be pinned by digest
 	Runtime   string // runsc in CI/prod
 	MirrorDir string
+	// Egress is the scan's proxy; required by, and only used for, tools with
+	// ToolSpec.Network.
+	Egress EgressRef
 }
 
 func DockerArgv(spec ToolSpec, c RunConfig) ([]string, error) {

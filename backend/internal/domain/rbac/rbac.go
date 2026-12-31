@@ -43,12 +43,22 @@ const (
 	// ManageRegistries: credentials Warden pulls images with (stored
 	// encrypted; they open the org's private registries to Warden).
 	ManageRegistries Perm = "manage_registries"
+	// Dynamic scans (internal/dast) send requests to a running application, so
+	// what may be scanned, who allowed it and who may start it are apart.
+	// ManageDASTTargets: targets, their scope and credentials.
+	ManageDASTTargets Perm = "manage_dast_targets"
+	// ApproveDAST: allow active profiles on a target version, and scenario
+	// versions; never one's own request.
+	ApproveDAST Perm = "approve_dast"
+	RunDAST     Perm = "run_dast"
+	// ManageDASTScenarios: write business scenarios (internal/dast/scenario).
+	ManageDASTScenarios Perm = "manage_dast_scenarios"
 )
 
 var AllPerms = []Perm{
 	ManageUsers, CreateArchiveProject, ManageProjectMembers, RunScan, ViewResults, AssignIssue,
 	UpdateIssue, ProposeException, DecideException, ConfigurePolicy, ViewDashboard, ViewAuditLog,
-	ManageIntegrations, ManageRules, ManageRegistries,
+	ManageIntegrations, ManageRules, ManageRegistries, ManageDASTTargets, ApproveDAST, RunDAST, ManageDASTScenarios,
 }
 
 var Matrix = map[Perm][]Role{
@@ -67,6 +77,10 @@ var Matrix = map[Perm][]Role{
 	ManageIntegrations:   {OrgAdmin, SecurityLead},
 	ManageRules:          {OrgAdmin, SecurityLead},
 	ManageRegistries:     {OrgAdmin, SecurityLead},
+	ManageDASTTargets:    {OrgAdmin, SecurityLead, Owner},
+	ApproveDAST:          {SecurityLead},
+	RunDAST:              {SecurityLead, Owner, Developer},
+	ManageDASTScenarios:  {SecurityLead, Owner},
 }
 
 // ownIssueOnlyForDeveloper: developers may only update issues assigned to them.
