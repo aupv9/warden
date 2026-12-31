@@ -530,6 +530,42 @@ At night the scans are split over 8 jobs (`-flow-shard 1/8` …) and scored in o
 
 ### Real CVEs with Joern
 
+**On this sample Joern isn't worth its cost as a default.** Over all 59 CVEs, Opengrep finds 25 and both together 26: Joern
+adds one, in Python, and 3 more fixed versions are still flagged (14 instead of 11). It adds none of the 2 sampled CVEs that
+Opengrep misses because the data crosses files. 25 of its 67 scans were incomplete: large projects need more time or
+memory than a scan has. The sample is small, so a gain of a few points can't be ruled out. This is why Joern is optional and off by
+default. The sample's size was set after a trial of eight scans with placeholder rules, before any result with the real ones.
+
 <!-- cve-joern-results:begin (written by warden-bench -update) -->
-Not measured yet.
+2026-12-31, Joern 4.0.708, image sha256:20cd24eb03cd, `java @/opt/warden/flow.args 780 /src /out/result.sarif`
+
+| Data set | Tools | CVEs | Found | Found, High or above | Fixed versions | Still flagged | Recall (95% interval) | FPR | Precision | Found, any step of a flow | Still flagged, any step |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| cve-java | Opengrep | 19 | 7 | 5 | 18 | 3 | 37% (19–59%) | 17% | 70% | 7 | 3 |
+| cve-java | Joern | 19 | 5 | 5 | 18 | 3 | 26% (12–49%) | 17% | 62% | 5 | 3 |
+| cve-java | both | 19 | 7 | 5 | 18 | 5 | 37% (19–59%) | 28% | 58% | 7 | 5 |
+| cve-python | Opengrep | 20 | 15 | 6 | 20 | 7 | 75% (53–89%) | 35% | 68% | 15 | 7 |
+| cve-python | Joern | 20 | 2 | 2 | 20 | 2 | 10% (3–30%) | 10% | 50% | 2 | 2 |
+| cve-python | both | 20 | 15 | 6 | 20 | 7 | 75% (53–89%) | 35% | 68% | 15 | 7 |
+| fresh-java | Opengrep | 10 | 2 | 1 | 10 | 1 | 20% (6–51%) | 10% | 67% | 2 | 1 |
+| fresh-java | Joern | 10 | 0 | 0 | 10 | 0 | 0% (0–28%) | 0% | - | 0 | 0 |
+| fresh-java | both | 10 | 2 | 1 | 10 | 1 | 20% (6–51%) | 10% | 67% | 2 | 1 |
+| fresh-python | Opengrep | 10 | 1 | 0 | 10 | 0 | 10% (2–40%) | 0% | 100% | 1 | 0 |
+| fresh-python | Joern | 10 | 1 | 1 | 10 | 1 | 10% (2–40%) | 10% | 50% | 2 | 2 |
+| fresh-python | both | 10 | 2 | 1 | 10 | 1 | 20% (6–51%) | 10% | 67% | 3 | 2 |
+
+| Joern on | Versions scanned | Finished | Incomplete | Out of time | Out of memory | Failed | Too large | Files in the graph | Median | 90% within | Longest | Memory, median | Findings | High or above | per 10,000 lines |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| cve-java | 23 | 13 | 9 | 0 | 0 | 0 | 1 | 42% | 74 s | 649 s | 691 s | 1.5 GB | 276 | 178 | 0.3 |
+| cve-python | 22 | 11 | 11 | 0 | 0 | 0 | 0 | 41% | 103 s | 658 s | 672 s | 2.0 GB | 105 | 98 | 0.1 |
+| fresh-java | 10 | 8 | 2 | 0 | 0 | 0 | 0 | 72% | 195 s | 305 s | 677 s | 2.4 GB | 62 | 46 | 0.1 |
+| fresh-python | 12 | 9 | 3 | 0 | 0 | 0 | 0 | 52% | 23 s | 161 s | 653 s | 1.2 GB | 30 | 19 | 0.2 |
+
+cve-java: 19 of 113 CVEs, a random sample. Only Joern finds 0, 0 of them as High or above. By why Opengrep misses them: `source-sink` 0 of 2, `library` 0 of 1, `weak-check` 0 of 3, `logic` 0 of 3, `template` 0 of 1, `label` 0 of 2. 1 vulnerable versions have no report from Joern and count as missed by it. In 1 a labelled file isn't in Joern's graph. 13 fixed versions weren't scanned, because Joern doesn't hit the vulnerable one; they count as not flagged by it.
+
+cve-python: 20 of 108 CVEs, a random sample. Only Joern finds 0, 0 of them as High or above. By why Opengrep misses them: `cross-file` 0 of 2, `source-sink` 0 of 1, `library` 0 of 1, `cwe` 0 of 1. In 1 a labelled file isn't in Joern's graph. 17 fixed versions weren't scanned, because Joern doesn't hit the vulnerable one; they count as not flagged by it.
+
+fresh-java: 10 of 60 CVEs, a random sample. Only Joern finds 0, 0 of them as High or above. In 1 a labelled file isn't in Joern's graph. 10 fixed versions weren't scanned, because Joern doesn't hit the vulnerable one; they count as not flagged by it.
+
+fresh-python: 10 of 60 CVEs, a random sample. Only Joern finds 1, 1 of them as High or above. 8 fixed versions weren't scanned, because Joern doesn't hit the vulnerable one; they count as not flagged by it.
 <!-- cve-joern-results:end -->

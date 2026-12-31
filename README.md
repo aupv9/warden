@@ -174,12 +174,16 @@ LDAP and XPath injection, commands, code and templates, file paths and archive e
 reflected XSS, deserialization and XXE; not every language has each. 23 of them are held at Medium or below: no
 project we read had a finding of theirs, so only their fixtures show that they work.
 
-How much it finds beyond Opengrep is measured on benchmark cases and real CVEs:
-[benchmarks/README.md](benchmarks/README.md#joern). No finding doesn't mean there is no flaw.
+**What it adds is little, so far.** On 59 real CVEs in Java and Python, picked at random from the benchmark's sets, Opengrep
+alone finds 25 and both together 26, and 14 instead of 11 of the fixed versions are still flagged. On the OWASP Benchmark, recall goes from 47% to
+56% in Python and stays at 92% in Java, while false positives rise from 23% to 30% and 33%. It does find flaws whose
+data crosses files (all 6 of Warden's own small cases; Opengrep finds 3), but none in that sample of CVEs. Turn it on when a missed
+flaw costs you more than triage and scan time: [benchmarks/README.md](benchmarks/README.md#joern).
 
 **What it costs.** Up to 2 CPUs and 4 GiB per scan, and at most 15 minutes. With Docker's default runtime, projects
-of a few hundred to 1,600 files took 1 to 4 minutes, and an Android app with 2,707 Kotlin files 6. Very large projects
-can run out of time or memory; the scan then says which files are missing.
+of a few hundred to 1,600 files took 1 to 4 minutes, and an Android app with 2,707 Kotlin files 6. Large projects
+run out of time or memory: 25 of the benchmark's 67 scans were incomplete. The scan then ends partial, says which files are
+missing, and doesn't pass the gate unless incomplete scans are allowed.
 
 **What it doesn't follow.** Data from one language to another; a source and a dangerous call more than four calls apart;
 reflection, dependency injection by name, templates, SQL and configuration files; data that is stored and read
