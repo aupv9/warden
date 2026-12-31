@@ -34,7 +34,9 @@ func TestParseBaseURL(t *testing.T) {
 
 func TestScope(t *testing.T) {
 	s := Scope{Include: []string{"/shop"}, Exclude: []string{"/shop/admin", "/shop/logout"}, Methods: []string{"GET"}}
-	for _, p := range []string{"/shop", "/shop/", "/shop/a%20b", "/shop/administrator", "/shop/100%", "/shop/x;v=1", "/shop/%C3%A0%E0%A4%85%F0%9F%98%80", "/shop/%upper"} {
+	for _, p := range []string{"/shop", "/shop/", "/shop/a%20b", "/shop/administrator", "/shop/100%", "/shop/x;v=1", "/shop/%C3%A0%E0%A4%85%F0%9F%98%80", "/shop/%upper",
+		// GBK, KOI8-R and windows-1251.
+		"/shop/%C0%B4%D7%D4", "/shop/%C0%AE", "/shop/%C1%CE%CE%C1", "/shop/%C1", "/shop/%C0/x", "/shop/%C0%80", "/shop/%E0%E4%EC%E8%ED"} {
 		if !s.Allows("GET", p) {
 			t.Errorf("refused %s", p)
 		}
@@ -47,6 +49,9 @@ func TestScope(t *testing.T) {
 		// As IIS decodes them, and as lenient UTF-8 decoders do.
 		"/shop/%u0061dmin", "/shop/%U0061dmin", "/shop/%25u0061dmin", "/shop/%u002e%u002e/x", "/shop%u002f..%u002fadmin",
 		"/shop/%c0%ae%c0%ae/x", "/shop/%25c0%25ae./x", "/shop/%c1%a1dmin", "/shop/%c0%2f../x", "/shop/%e0%80%ae./x", "/shop/%f0%80%80%ae./x", "/shop/%fc%80%80%80%80%ae./x",
+		"/shop/%c1%81dmin", "/shop/%c1!dmin", "/shop/admin%c0%80x", "/shop/%c0%a5%36%31dmin", "/shop/%c0%a5c0%ae./x",
+		// What one decoder takes for "/", and so another level, is two odd bytes to another.
+		"/shop/a%c0%af/%e0%80%ae%e0%80%ae/%e0%80%ae./x", "/shop/a%e0%80%afb/%c0%ae./%c0%ae./x", "/shop/%c1/..%c0%af../x", "/shop/a%c0%a52fb/%252e%252e/%252e%252e/x",
 	} {
 		if s.Allows("GET", p) {
 			t.Errorf("allowed %s", p)
@@ -63,6 +68,26 @@ func TestScope(t *testing.T) {
 	}
 	if got := (Config{IncludePaths: []string{"/"}, Methods: []string{"POST"}}).Scope(Passive); got.Allows("POST", "/") || !got.Allows("GET", "/") {
 		t.Error("a passive scan may only read")
+	}
+}
+
+func TestOverrideName(t *testing.T) {
+	for _, n := range []string{
+		"_method", "_METHOD", ".method", " _method", "[_method]", "%5fmethod", "%u005fmethod", "_method%00x", "+_method", `_me\thod`, `"_method"`,
+		"X-HTTP-Method-Override", "x_http_method_override", "X-HTTP-Method", "X-Method-Override", "X-MethodOverride", "X-HttpMethod-Override", "X-Original-Method", "X-Forwarded-Method",
+		"X-Original-URL", "X-Rewrite-Url", "x.original.uri", "X_Rewrite_Uri", "X-Override-URL", "X-Forwarded-Uri", "X-Forwarded-Path", "X-Proxy-Url", "X-HTTP-DestinationURL",
+	} {
+		if !OverrideName(n) {
+			t.Errorf("%q overrides", n)
+		}
+	}
+	for _, n := range []string{
+		"", "method", "payment_method", "x_method", "x-payment-method", "_methods", "user[_method]", "url", "path", "Authorization", "X-Api-Key", "X-Auth-Token", "X-HTTP-Security-Token",
+		"X-Requested-With", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Original-Name", "X-Callback-Url",
+	} {
+		if OverrideName(n) {
+			t.Errorf("%q doesn't override", n)
+		}
 	}
 }
 

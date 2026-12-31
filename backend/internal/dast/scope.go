@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Scope decides whether a request may leave the egress proxy.
@@ -51,68 +52,136 @@ const decodeRounds = 4
 // percentU: IIS reads "%u0061" as "a". No other server does, and no link needs it.
 var percentU = regexp.MustCompile(`%[uU][0-9a-fA-F]{4}`)
 
-// overlong: a byte pattern that isn't UTF-8 but that a lenient decoder reads
-// as a shorter character: C0 AE as ".". C0 and C1 are refused whatever
-// follows, since some don't look at that byte either.
-func overlong(s string) bool {
+// overlongLeads begin a character written with more bytes than it needs, from
+// two to six: C0 AE is ".". That isn't UTF-8, but lenient decoders read it. Text
+// in GBK or KOI8-R is full of the same bytes, so they can't just be refused.
+const overlongLeads = "\xC0\xE0\xF0\xF8\xFC"
+
+// utf8Reader is a decoder that takes the overlong forms of some lengths: bit i
+// stands for overlongLeads[i]. The bit after those is for one that doesn't look
+// whether the bytes that follow are continuation bytes.
+type utf8Reader int
+
+const (
+	sloppy      utf8Reader = 1 << len(overlongLeads)
+	utf8Readers utf8Reader = sloppy << 1
+)
+
+// form returns which overlong form c may begin, or -1.
+func form(c byte) int {
+	if c == 0xC1 {
+		c = 0xC0
+	}
+	return strings.IndexByte(overlongLeads, c)
+}
+
+// readersFor are the forms s may hold, as a utf8Reader that takes them all.
+func readersFor(s string) (d utf8Reader) {
 	for i := range len(s) {
-		next := byte(0)
-		if i+1 < len(s) {
-			next = s[i+1]
-		}
-		switch c := s[i]; {
-		case c == 0xC0 || c == 0xC1,
-			c == 0xE0 && next >= 0x80 && next < 0xA0,
-			c == 0xF0 && next >= 0x80 && next < 0x90,
-			c == 0xF8 && next >= 0x80 && next < 0x88,
-			c == 0xFC && next >= 0x80 && next < 0x84:
-			return true
+		if f := form(s[i]); f >= 0 {
+			d |= 1<<f | sloppy
 		}
 	}
-	return false
+	return d
+}
+
+// read writes overlong characters the short way. A NUL ends the text, as it
+// does in C.
+func (d utf8Reader) read(s string) string {
+	b := make([]byte, 0, len(s))
+next:
+	for i := 0; i < len(s); i++ {
+		f := form(s[i])
+		if f < 0 || d&(1<<f) == 0 || i+f+1 >= len(s) {
+			b = append(b, s[i])
+			continue
+		}
+		r := rune(s[i] & 1) // the other bits of a lead that matter are 0
+		for _, c := range []byte(s[i+1 : i+f+2]) {
+			if c&0xC0 != 0x80 && d&sloppy == 0 {
+				b = append(b, s[i])
+				continue next
+			}
+			r = r<<6 | rune(c&0x3F)
+		}
+		if r >= []rune{0x80, 0x800, 0x10000, 0x200000, 0x4000000}[f] { // the length it needs
+			b = append(b, s[i])
+			continue
+		}
+		if r == 0 {
+			break
+		}
+		b = utf8.AppendRune(b, r)
+		i += f + 1
+	}
+	return string(b)
 }
 
 // readings are the paths a server might take an escaped request path for:
 // as sent, and decoded each number of times, with "\" read as "/", ";params"
-// dropped and dot segments resolved. ok is false for a path nobody could
-// read reliably.
+// dropped and dot segments resolved, by each utf8Reader. ok is false for a path
+// nobody could read reliably.
 func readings(escaped string) (out []string, ok bool) {
 	if len(escaped) == 0 || escaped[0] != '/' {
 		return nil, false
 	}
+	var has utf8Reader // in out: another reader finds nothing new
 	add := func(s string) {
 		if !slices.Contains(out, s) {
 			out = append(out, s)
+			has |= readersFor(s)
 		}
 	}
-	cur := escaped
-	for range decodeRounds {
-		if percentU.MatchString(cur) {
-			return nil, false
+	for d := range utf8Readers {
+		if d&^has != 0 || d == sloppy {
+			continue
 		}
-		add(cur)
-		plain := strings.ReplaceAll(cur, `\`, "/")
-		resolved(plain, add)
-		// A decoded "?" or "#" ends the path for a server that parses twice.
-		if i := strings.IndexAny(plain, "?#"); i > 0 {
-			resolved(plain[:i], add)
-		}
-		// "//host/path" is a path to most servers, a URL to some.
-		if rest, found := strings.CutPrefix(plain, "//"); found {
-			if i := strings.IndexByte(rest, '/'); i >= 0 {
-				resolved(rest[i:], add)
+		cur := []string{escaped}
+		for round := 0; len(cur) > 0; round++ {
+			if round == decodeRounds {
+				return nil, false
 			}
+			var next []string
+			for _, s := range cur {
+				if percentU.MatchString(s) {
+					return nil, false
+				}
+				read(s, add)
+				n := unescape(s)
+				if n == s {
+					continue
+				}
+				if strings.IndexByte(n, 0) >= 0 {
+					return nil, false
+				}
+				// The characters may be read after this round or after a later one.
+				for _, v := range []string{n, d.read(n)} {
+					if !slices.Contains(next, v) {
+						next = append(next, v)
+					}
+				}
+			}
+			cur = next
 		}
-		next := unescape(cur)
-		if next == cur {
-			return out, true
-		}
-		if strings.IndexByte(next, 0) >= 0 || overlong(next) {
-			return nil, false
-		}
-		cur = next
 	}
-	return nil, false
+	return out, true
+}
+
+// read adds what a server makes of a path that it doesn't decode any more.
+func read(p string, add func(string)) {
+	add(p)
+	p = strings.ReplaceAll(p, `\`, "/")
+	resolved(p, add)
+	// A decoded "?" or "#" ends the path for a server that parses twice.
+	if i := strings.IndexAny(p, "?#"); i > 0 {
+		resolved(p[:i], add)
+	}
+	// "//host/path" is a path to most servers, a URL to some.
+	if rest, found := strings.CutPrefix(p, "//"); found {
+		if i := strings.IndexByte(rest, '/'); i >= 0 {
+			resolved(rest[i:], add)
+		}
+	}
 }
 
 // resolved adds p without dot segments: as it is, with each segment's ;params
@@ -210,3 +279,34 @@ func (s Scope) Template(p string) bool {
 		return true
 	})
 }
+
+// overriding are the names, as OverrideName spells them, by which frameworks
+// and proxies take another method or URL than the request line's: _method, and
+// X- headers such as X-HTTP-Method-Override, X-Original-URL or X-Forwarded-Uri.
+var overriding = func() *regexp.Regexp {
+	const what = `(?:method|url|uri|path|destination_?url)`
+	return regexp.MustCompile(`^(?:_method|x_(?:.*_)?(?:(?:http_?)?` + what + `_?overrid.*|(?:http|original|rewrite|override|forwarded|proxy)_?` + what + `))$`)
+}()
+
+// OverrideName reports whether a header or parameter with this name, encoded
+// or not, may stand for the method or URL of a request. Servers for CGI, and PHP
+// for parameters, make "_" of other characters; PHP also ends a name at a NUL and
+// drops spaces before it; Rack drops brackets around it and any backslash.
+func OverrideName(name string) bool {
+	if len(name) < len("_method") {
+		return false // a body may have a million of them
+	}
+	if strings.ContainsAny(name, "%+") {
+		name = unescape(percentU.ReplaceAllStringFunc(strings.ReplaceAll(name, "+", " "), func(e string) string {
+			v, _ := strconv.ParseUint(e[2:], 16, 16)
+			return string(rune(v))
+		}))
+	}
+	name, _, _ = strings.Cut(name, "\x00")
+	return overriding.MatchString(strings.ToLower(mangled.Replace(strings.Trim(unquoted.Replace(name), " \t\r\n[]"))))
+}
+
+var (
+	unquoted = strings.NewReplacer(`\`, "", `"`, "", "'", "")
+	mangled  = strings.NewReplacer(".", "_", " ", "_", "[", "_", "-", "_")
+)
