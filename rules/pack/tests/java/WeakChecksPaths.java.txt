@@ -1,0 +1,288 @@
+package example;
+
+class ChecksOnTheWay {
+  Path base; File dir;
+  void lit(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    if (name.startsWith("/")) { name = name.substring(1); }
+    // ruleid: path-traversal
+    new File("/srv", name);
+  }
+  void good1(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ok: path-traversal
+    File f = new File(dir, name);
+    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) throw new SecurityException();
+  }
+  void sep(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ruleid: path-traversal
+    File f = new File(dir, name);
+    // ruleid: path-prefix-without-separator
+    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath())) throw new SecurityException();
+  }
+  void sepvar(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    String root = dir.getCanonicalPath();
+    // ruleid: path-traversal
+    File f = new File(dir, name);
+    String c = f.getCanonicalPath();
+    // ruleid: path-prefix-without-separator
+    if (!c.startsWith(root)) { throw new SecurityException(); }
+  }
+  void sepvargood(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    String root = dir.getCanonicalPath();
+    if (!root.endsWith(File.separator)) root += File.separator;
+    // ok: path-traversal
+    File f = new File(dir, name);
+    String c = f.getCanonicalPath();
+    if (!c.startsWith(root)) { throw new SecurityException(); }
+  }
+  void abs(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ruleid: path-traversal
+    File f = new File(dir, name);
+    // ruleid: path-check-not-normalized
+    if (!f.getAbsolutePath().startsWith(dir.getAbsolutePath() + File.separator)) throw new SecurityException();
+  }
+  void raw(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ruleid: path-traversal
+    Path f = base.resolve(name);
+    // ruleid: path-check-not-normalized
+    if (!f.startsWith(base)) throw new SecurityException();
+  }
+  void rawnorm(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ok: path-traversal
+    Path f = base.resolve(name);
+    if (!f.normalize().startsWith(base)) throw new SecurityException();
+  }
+  void rawnorm2(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ok: path-traversal
+    Path f = base.resolve(name);
+    f = f.normalize();
+    if (!f.startsWith(base)) throw new SecurityException();
+  }
+}
+
+class NamesAndEntries {
+  Path base; File dir;
+  void m1(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    if (!name.matches(".*\\.png")) { throw new SecurityException(); }
+    // ruleid: path-traversal
+    new File("/srv", name);
+  }
+  void m2(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    if (!name.matches("[a-zA-Z0-9_]+\\.png")) { throw new SecurityException(); }
+    // ok: path-traversal
+    new File("/srv", name);
+  }
+  void m3(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    if (name == null || !name.matches("[a-zA-Z0-9./_]+")) throw new SecurityException();
+    // ruleid: path-traversal
+    new File("/srv", name);
+  }
+  void m4(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    // ruleid: regex-check-on-part
+    if (name.matches(".*\\.\\..*")) throw new SecurityException();
+    // ok: path-traversal
+    new File("/srv", name);
+  }
+  void m5(HttpServletRequest req) throws Exception {
+    String name = req.getParameter("n");
+    if (name == null || !name.matches("[a-zA-Z0-9._]+")) throw new SecurityException();
+    // ok: path-traversal
+    new File("/srv", name);
+  }
+  void z1(ZipInputStream z) throws Exception {
+    var e = z.getNextEntry();
+    // ruleid: zip-slip
+    new File(dir, e.getName());
+  }
+  void z2(ZipInputStream z) throws Exception {
+    for (var e = z.getNextEntry(); e != null; e = z.getNextEntry()) {
+      // ruleid: zip-slip
+      new File(dir, e.getName());
+    }
+  }
+  void z3(ZipInputStream z) throws Exception {
+    ZipEntry e;
+    while ((e = z.getNextEntry()) != null) {
+      // ruleid: zip-slip
+      File f = new File(dir, e.getName());
+      // ruleid: path-prefix-without-separator
+      if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath())) throw new SecurityException();
+      new FileOutputStream(f);
+    }
+  }
+  void z4(ZipInputStream z) throws Exception {
+    ZipEntry e;
+    while ((e = z.getNextEntry()) != null) {
+      // ok: zip-slip
+      Path f = dir.toPath().resolve(e.getName()).normalize();
+      if (!f.startsWith(dir.toPath())) throw new SecurityException();
+      new FileOutputStream(f);
+    }
+  }
+  void z5(ZipInputStream z) throws Exception {
+    ZipEntry e;
+    while ((e = z.getNextEntry()) != null) {
+      // ruleid: zip-slip
+      Path f = base.resolve(e.getName());
+      // ruleid: path-check-not-normalized
+      if (!f.startsWith(base)) throw new SecurityException();
+      Files.copy(z, f);
+    }
+  }
+}
+
+class PathChecks {
+  Path base; File dir;
+  void sep(File f) throws Exception {
+    // ruleid: path-prefix-without-separator
+    if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath())) throw new SecurityException();
+  }
+  void sep2(File f) throws Exception {
+    String root = dir.getCanonicalPath();
+    // ruleid: path-prefix-without-separator
+    if (!f.getCanonicalPath().startsWith(root)) throw new SecurityException();
+  }
+  boolean sep3(File f) throws Exception {
+    // ok: path-prefix-without-separator
+    return f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator);
+  }
+  boolean sep4(File f) throws Exception {
+    String root = dir.getCanonicalPath();
+    if (!root.endsWith(File.separator)) { root = root + File.separator; }
+    // ok: path-prefix-without-separator
+    return f.getCanonicalPath().startsWith(root);
+  }
+  boolean sep5(File f) throws Exception {
+    String root = dir.getCanonicalPath() + File.separator;
+    // ok: path-prefix-without-separator
+    return f.getCanonicalPath().startsWith(root);
+  }
+  boolean sep6(File f) throws Exception {
+    // ok: path-prefix-without-separator
+    return f.toPath().normalize().startsWith(dir.toPath());
+  }
+  String rel(File f) throws Exception {
+    String root = dir.getAbsolutePath(), p = f.getAbsolutePath();
+    // ok: path-prefix-without-separator
+    if (p.startsWith(root)) { p = p.substring(root.length()); }
+    return p;
+  }
+  void n1(String name) {
+    Path p = base.resolve(name);
+    // ruleid: path-check-not-normalized
+    if (!p.startsWith(base)) { throw new SecurityException(); }
+  }
+  void n2(String name) {
+    Path p = base.resolve(name).toAbsolutePath();
+    // ruleid: path-check-not-normalized
+    if (!p.startsWith(base)) throw new SecurityException();
+  }
+  void n3(String name) {
+    Path p = base.resolve(name).normalize();
+    // ok: path-check-not-normalized
+    if (!p.startsWith(base)) throw new SecurityException();
+  }
+  void n4(String name) {
+    Path p = base.resolve(name);
+    // ok: path-check-not-normalized
+    if (!p.normalize().startsWith(base)) throw new SecurityException();
+  }
+  boolean n5(String name) {
+    File f = new File(dir, name);
+    // ruleid: path-check-not-normalized
+    return f.getAbsolutePath().startsWith(dir.getAbsolutePath() + File.separator);
+  }
+  boolean n6(String name) throws Exception {
+    File f = new File(dir, name).getCanonicalFile();
+    // ok: path-check-not-normalized
+    return f.getAbsolutePath().startsWith(dir.getAbsolutePath() + File.separator);
+  }
+  String s1(String p) {
+    // ruleid: path-filter-single-pass
+    p = p.replace("../", "");
+    // ruleid: path-filter-single-pass
+    p = p.replaceAll("\\.\\./", "");
+    // ruleid: path-filter-single-pass
+    p = p.replaceAll("\\.\\.[/\\\\]", "");
+    // ruleid: path-filter-single-pass
+    p = p.replace("..\\", "");
+    // ok: path-filter-single-pass
+    p = p.replace("..", "");
+    // ok: path-filter-single-pass
+    p = p.replace("./", "");
+    while (p.contains("../")) {
+      // ok: path-filter-single-pass
+      p = p.replace("../", "");
+    }
+    return p;
+  }
+  void a1(@RequestParam String name) {
+    if (name.contains("..")) throw new SecurityException();
+    // ruleid: path-check-allows-absolute
+    new FileInputStream(name);
+    // ruleid: path-check-allows-absolute
+    base.resolve(name);
+    // ok: path-check-allows-absolute
+    new File(dir, name);
+    // ok: path-check-allows-absolute
+    new File("/srv/" + name);
+  }
+  void a2(@RequestParam String name) {
+    if (name.contains("..") || name.startsWith("/")) throw new SecurityException();
+    // ok: path-check-allows-absolute
+    base.resolve(name);
+  }
+  void a3(@RequestParam MultipartFile file) {
+    String name = file.getOriginalFilename();
+    if (name == null || name.contains("..")) throw new SecurityException();
+    // ruleid: path-check-allows-absolute
+    base.resolve(name);
+  }
+  void a4(@RequestParam String name) {
+    if (name.contains("..") || !KNOWN.contains(name)) throw new SecurityException();
+    // ok: path-check-allows-absolute
+    base.resolve(name);
+  }
+  void sep7(File f) throws Exception {
+    // ruleid: path-prefix-without-separator
+    if (!f.getCanonicalPath().startsWith(base.toString())) throw new SecurityException();
+  }
+  void d1(String name) {
+    if (name.contains("..")) { throw new SecurityException(); }
+    // ruleid: check-before-url-decoding
+    String n = URLDecoder.decode(name, "UTF-8");
+  }
+  void d2(String name) {
+    String n = URLDecoder.decode(name, "UTF-8");
+    if (n.contains("..")) { throw new SecurityException(); }
+    // ok: check-before-url-decoding
+    String m = URLDecoder.decode(other, "UTF-8");
+  }
+  void d3(String name) {
+    if (name.contains("..")) { throw new SecurityException(); }
+    // ok: check-before-url-decoding
+    String n = URLDecoder.decode(name, "UTF-8");
+    if (n.contains("..")) { throw new SecurityException(); }
+  }
+  void raw(HttpServletRequest req) {
+    String q = req.getQueryString();
+    // ruleid: check-before-url-decoding
+    if (q.contains("..")) { throw new SecurityException(); }
+    // ok: check-before-url-decoding
+    if (q.contains("page=")) { throw new SecurityException(); }
+    // ok: check-before-url-decoding
+    if (req.getParameter("id").contains("..")) { throw new SecurityException(); }
+  }
+}

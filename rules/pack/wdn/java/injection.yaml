@@ -391,10 +391,11 @@ rules:
     languages: [java]
     severity: ERROR
     message: >-
-      Request data is used in a file path without checking where it ends up, so "../" sequences or an
-      absolute path reach files outside the intended directory. Resolve the path, normalize it and require
-      that it still startsWith() the base directory, or keep only the last name element
-      (Path.getFileName()).
+      Request data is used in a file path and nothing that holds checks where it ends up, so "../"
+      sequences or an absolute path reach files outside the intended directory. A startsWith() on a path
+      that isn't normalized, or on a String without a File.separator at the end of the base, is not enough.
+      Resolve the path, normalize() it and require that it still startsWith() the base directory, both as
+      Path, or keep only the last name element (Path.getFileName()).
     metadata:
       category: security
       subcategory: [vuln]
@@ -502,7 +503,10 @@ rules:
               - pattern: $X.contains("..")
               - pattern: $X.contains("../")
               - pattern: $X.indexOf("..")
-              - pattern: $X.matches("...")
+              # A form that lets "../" through (.*\.png, [\w./]+) checks nothing.
+              - patterns:
+                  - pattern: $X.matches("$FORM")
+                  - metavariable-regex: {metavariable: $FORM, regex: '^(?:.*\\\\\.\\\\\..*|(?!.*(?<!\\)\.[*+{])(?!.*\[(?!\^)[^\]]*\.[^\]]*/)(?!.*\[(?!\^)[^\]]*/[^\]]*\.)(?!.*\[\^(?![^\]]*/))(?!.*\\S).*)$'}
               - pattern: $RE.matcher($X).matches()
           - focus-metavariable: $X
       # The same check as a part of a condition: x != null && check(x)
@@ -574,19 +578,21 @@ rules:
                       ...
                   - pattern-inside: |
                       if (<... $X.indexOf("..") ...>) { ... } else { ... }
-              - pattern-either:
-                  - pattern-inside: |
-                      if (<... $X.matches("...") ...>) { ... }
-                  - pattern-inside: |
-                      if (<... $X.matches("...") ...>) { ... }
-                      ...
-                  - pattern-inside: |
-                      if (<... $X.matches("...") ...>) $THEN;
-                  - pattern-inside: |
-                      if (<... $X.matches("...") ...>) $THEN;
-                      ...
-                  - pattern-inside: |
-                      if (<... $X.matches("...") ...>) { ... } else { ... }
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          if (<... $X.matches("$FORM") ...>) { ... }
+                      - pattern-inside: |
+                          if (<... $X.matches("$FORM") ...>) { ... }
+                          ...
+                      - pattern-inside: |
+                          if (<... $X.matches("$FORM") ...>) $THEN;
+                      - pattern-inside: |
+                          if (<... $X.matches("$FORM") ...>) $THEN;
+                          ...
+                      - pattern-inside: |
+                          if (<... $X.matches("$FORM") ...>) { ... } else { ... }
+                  - metavariable-regex: {metavariable: $FORM, regex: '^(?:.*\\\\\.\\\\\..*|(?!.*(?<!\\)\.[*+{])(?!.*\[(?!\^)[^\]]*\.[^\]]*/)(?!.*\[(?!\^)[^\]]*/[^\]]*\.)(?!.*\[\^(?![^\]]*/))(?!.*\\S).*)$'}
               - pattern-either:
                   - pattern-inside: |
                       if (<... $RE.matcher($X).matches() ...>) { ... }
@@ -634,10 +640,86 @@ rules:
               ...
           - focus-metavariable: $P
           # The method checks the resolved path, usually after building it.
-          - pattern-not-inside: |
-              $RET $METHOD(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
-          - pattern-not-inside: |
-              $RET $METHOD(...) { ... $R.startsWith(...); ... }
+          # A startsWith() on the path is one, but not every startsWith(). Those that don't hold (rules in
+          # weak-checks.yaml report them where they stand) must not silence this finding:
+          # on a path that still has its "../", or against a base without a separator at its end.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $R.startsWith($B) ...>) { ... } ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $R.startsWith($B); ... }
+                - metavariable-regex: {metavariable: $B, regex: '^(?!").*(?<!\.getCanonicalPath\(\))(?<!\.getAbsolutePath\(\))$'}
+                - metavariable-regex:
+                    metavariable: $R
+                    regex: (?s)^(?!(?!.*([nN]ormalize|Canonical|toRealPath)).*\.(getAbsolutePath|getAbsoluteFile|toAbsolutePath|getPath|resolve)\()
+                - pattern-not:
+                    patterns:
+                      - pattern-either:
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = $BASE.resolve($N); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = $BASE.resolve($N).toAbsolutePath(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = Paths.get(...); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = Path.of(...); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = $N.getAbsolutePath(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $R.normalize(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $N.normalize(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $N = <... $Z.normalize() ...>; ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $N = <... $Z.getCanonicalFile() ...>; ... }
+                - pattern-not:
+                    patterns:
+                      - pattern-either:
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.getCanonicalPath(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.getAbsolutePath(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.toRealPath(...).toString(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.normalize().toString(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... if (<... $B.endsWith(...) ...>) { ... } ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $B.endsWith(...); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $B += $SEP; ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $B = $B + $SEP; ... }
+          # Path.startsWith() compares whole names, so any base is fine once the path is normalized.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $R.startsWith($B) ...>) { ... } ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $R.startsWith($B); ... }
+                - metavariable-regex: {metavariable: $B, regex: '^[^"]'}
+                - metavariable-regex: {metavariable: $R, regex: '(?s)\.(normalize|toRealPath)\([^()]*\)$'}
+          # A fixed text ("/", "http", "image/") says nothing about where the path ends up, except a
+          # directory in a method that also normalizes the path.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $R.startsWith("$DIR") ...>) { ... } ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $R.startsWith("$DIR"); ... }
+                - metavariable-regex: {metavariable: $DIR, regex: '^(/\w|[A-Za-z]:)'}
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $Z.$NORMALIZE(...); ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $Z.$NORMALIZE(...) ...>) { ... } ... }
+                - metavariable-regex: {metavariable: $NORMALIZE, regex: '^(normalize|toRealPath|getCanonicalPath|getCanonicalFile|cleanPath|normalizeNoEndSeparator)$'}
           - pattern-not-inside:
               patterns:
                 - pattern-either:
@@ -2732,9 +2814,10 @@ rules:
     languages: [java]
     severity: ERROR
     message: >-
-      The name of an archive entry is used as a file path without a check, so an archive with "../" names
-      writes outside the target directory (Zip Slip) and can overwrite code or configuration. Normalize the
-      resolved path and require that it startsWith() the target directory.
+      The name of an archive entry is used as a file path and nothing that holds checks where it ends up, so
+      an archive with "../" names writes outside the target directory (Zip Slip) and can overwrite code or
+      configuration. normalize() the resolved path and require that it startsWith() the target directory, both
+      as Path; compared as String, the target needs a File.separator at its end.
     metadata:
       category: security
       subcategory: [vuln]
@@ -2753,6 +2836,28 @@ rules:
       - pattern: (JarEntry $E).getName()
       - pattern: (TarArchiveEntry $E).getName()
       - pattern: (ArchiveEntry $E).getName()
+      - pattern: (SevenZArchiveEntry $E).getName()
+      - pattern: (CpioArchiveEntry $E).getName()
+      - pattern: (ArArchiveEntry $E).getName()
+      - pattern: (TarEntry $E).getName()
+      - pattern: (FileHeader $E).getFileName()
+      # An entry declared with var
+      - patterns:
+          - pattern-inside:
+              patterns:
+                - pattern-regex: (?s)\A.*(getNext\w*Entry|nextFileHeader|getNextHeader)\(.*\z
+          - pattern-either:
+              - pattern: $E.getName()
+              - pattern: $E.getFileName()
+          - pattern-either:
+              - pattern-inside: |
+                  $E = $ARCHIVE.$NEXT();
+                  ...
+              - pattern-inside: |
+                  while (($E = $ARCHIVE.$NEXT()) != null) { ... }
+              - pattern-inside: |
+                  for ($T $E = $ARCHIVE.$NEXT(); ...; ...) { ... }
+          - metavariable-regex: {metavariable: $NEXT, regex: '^(getNext(Zip|Jar|Tar|SevenZ|Archive)?Entry|nextFileHeader|getNextHeader)$'}
     pattern-sanitizers:
       - exact: true
         pattern: $PATH.toFile()
@@ -2844,10 +2949,86 @@ rules:
               $TYPE $P = Path.of(...);
               ...
           - focus-metavariable: $P
-          - pattern-not-inside: |
-              $RET $METHOD(...) { ... if (<... $R.startsWith(...) ...>) { ... } ... }
-          - pattern-not-inside: |
-              $RET $METHOD(...) { ... $R.startsWith(...); ... }
+          # A startsWith() on the path is one, but not every startsWith(). Those that don't hold (rules in
+          # weak-checks.yaml report them where they stand) must not silence this finding:
+          # on a path that still has its "../", or against a base without a separator at its end.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $R.startsWith($B) ...>) { ... } ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $R.startsWith($B); ... }
+                - metavariable-regex: {metavariable: $B, regex: '^(?!").*(?<!\.getCanonicalPath\(\))(?<!\.getAbsolutePath\(\))$'}
+                - metavariable-regex:
+                    metavariable: $R
+                    regex: (?s)^(?!(?!.*([nN]ormalize|Canonical|toRealPath)).*\.(getAbsolutePath|getAbsoluteFile|toAbsolutePath|getPath|resolve)\()
+                - pattern-not:
+                    patterns:
+                      - pattern-either:
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = $BASE.resolve($N); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = $BASE.resolve($N).toAbsolutePath(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = Paths.get(...); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = Path.of(...); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $R = $N.getAbsolutePath(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $R.normalize(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $N.normalize(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $N = <... $Z.normalize() ...>; ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $N = <... $Z.getCanonicalFile() ...>; ... }
+                - pattern-not:
+                    patterns:
+                      - pattern-either:
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.getCanonicalPath(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.getAbsolutePath(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.toRealPath(...).toString(); ... }
+                          - pattern: |
+                              $RET $METHOD(...) { ... $T $B = $DIR.normalize().toString(); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... if (<... $B.endsWith(...) ...>) { ... } ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $B.endsWith(...); ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $B += $SEP; ... }
+                      - pattern-not: |
+                          $RET $METHOD(...) { ... $B = $B + $SEP; ... }
+          # Path.startsWith() compares whole names, so any base is fine once the path is normalized.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $R.startsWith($B) ...>) { ... } ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $R.startsWith($B); ... }
+                - metavariable-regex: {metavariable: $B, regex: '^[^"]'}
+                - metavariable-regex: {metavariable: $R, regex: '(?s)\.(normalize|toRealPath)\([^()]*\)$'}
+          # A fixed text ("/", "http", "image/") says nothing about where the path ends up, except a
+          # directory in a method that also normalizes the path.
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $R.startsWith("$DIR") ...>) { ... } ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... $R.startsWith("$DIR"); ... }
+                - metavariable-regex: {metavariable: $DIR, regex: '^(/\w|[A-Za-z]:)'}
+                - pattern-either:
+                    - pattern: |
+                        $RET $METHOD(...) { ... $Z.$NORMALIZE(...); ... }
+                    - pattern: |
+                        $RET $METHOD(...) { ... if (<... $Z.$NORMALIZE(...) ...>) { ... } ... }
+                - metavariable-regex: {metavariable: $NORMALIZE, regex: '^(normalize|toRealPath|getCanonicalPath|getCanonicalFile|cleanPath|normalizeNoEndSeparator)$'}
           - pattern-not-inside:
               patterns:
                 - pattern-either:
