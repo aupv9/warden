@@ -2852,7 +2852,7 @@ export interface components {
             /** @description The scanner; empty for the upload check, before any scanner ran. */
             tool: string;
             /**
-             * @description limited: a file (minified, generated or very slow) that got a shorter analysis.
+             * @description limited: a minified, bundled, very large or very slow file that got a shorter analysis.
              * @enum {string}
              */
             reason: "excluded_dir" | "not_regular" | "nested_archive" | "duplicate" | "large_binary" | "too_large" | "parse_error" | "timeout" | "tool_error" | "unresolved_dependencies" | "limited";

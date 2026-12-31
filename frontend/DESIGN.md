@@ -1195,7 +1195,7 @@ control characters as U+FFFD. None becomes a link (`src/test/wave2.test.tsx` ren
   away, with "No SAST rules for Dart, Lua" under the table. If Opengrep wasn't selected the column
   says "not run" and a line says no code got static analysis.
 - **Left out**, grouped by reason in plain words. "Not fully scanned" (syntax errors, time limit,
-  too large, a shorter analysis for minified, generated or very slow files, scanner errors, no lockfile, duplicate names, a reason this UI doesn't know) are gaps;
+  too large, a shorter analysis for minified, very large or very slow files, scanner errors, no lockfile, duplicate names, a reason this UI doesn't know) are gaps;
   "Left out on purpose" (dependency and build folders, nested archives, large binaries, links) are
   not. Counts stay per scanner, because two scanners may mean the same file. Example paths (at most
   five per scanner) open under each reason.

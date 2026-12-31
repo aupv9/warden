@@ -4978,7 +4978,7 @@
               "unresolved_dependencies",
               "limited"
             ],
-            "description": "limited: a file (minified, generated or very slow) that got a shorter analysis."
+            "description": "limited: a minified, bundled, very large or very slow file that got a shorter analysis."
           },
           "count": {
             "type": "integer",

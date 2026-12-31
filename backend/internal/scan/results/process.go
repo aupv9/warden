@@ -129,7 +129,7 @@ type OrgRuleRef struct {
 
 // orgRulesRun are in's org rules of tools that succeeded.
 func orgRulesRun(in Input) ([]OrgRuleRef, map[RuleRun]bool) {
-	ok := SucceededTools(in.Runs)
+	ok := ToolsWithResults(in.Runs)
 	refs := []OrgRuleRef{}
 	run := map[RuleRun]bool{}
 	for _, r := range in.OrgRules {
@@ -234,7 +234,7 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 			findings[tool] = sarif.CollapseImageLayers(fs)
 		}
 	}
-	if SucceededTools(in.Runs)["trivy"] {
+	if ToolsWithResults(in.Runs)["trivy"] {
 		mal, err := MaliciousFindings(ctx, db, in.Packages)
 		if err != nil {
 			return Plan{}, err
@@ -266,7 +266,7 @@ func Process(ctx context.Context, db DB, in Input) (Plan, error) {
 	if err := a.apply(ctx, plan); err != nil {
 		return Plan{}, err
 	}
-	if in.Packages != nil && SucceededTools(in.Runs)["trivy"] && (in.Status == "completed" || in.Status == "partial") {
+	if in.Packages != nil && ToolsWithResults(in.Runs)["trivy"] && (in.Status == "completed" || in.Status == "partial") {
 		if plan.Components, err = replaceComponents(ctx, db, in); err != nil {
 			return Plan{}, err
 		}

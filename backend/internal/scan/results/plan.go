@@ -163,7 +163,7 @@ type Plan struct {
 	Duplicates []Duplicate
 	// NeedsConfirmation: the auto-fix guard tripped, so nothing was fixed.
 	NeedsConfirmation bool
-	ToolCounts        map[string]int // findings per succeeded tool
+	ToolCounts        map[string]int // findings per tool with results
 	Stats             Stats
 	// Components: how the component inventory changed; nil when it was kept
 	// (Trivy didn't succeed).
@@ -173,12 +173,14 @@ type Plan struct {
 	OrgRules []OrgRuleRef
 }
 
-// SucceededTools are the tools whose results are complete for this scan. Only
-// their issues may be auto-fixed: a tool that failed or timed out didn't look.
-func SucceededTools(runs []sandbox.ToolRun) map[string]bool {
+// ToolsWithResults are the tools whose findings count in this scan. Only their
+// issues may be auto-fixed: a tool that failed or timed out didn't look. One
+// that ran out of time on some files (Partial) names them, and the issues in
+// those files stay open (PlanInput.Unscanned).
+func ToolsWithResults(runs []sandbox.ToolRun) map[string]bool {
 	ok := map[string]bool{}
 	for _, r := range runs {
-		if r.Status == sandbox.Succeeded {
+		if r.Status == sandbox.Succeeded || r.Partial {
 			ok[r.Tool] = true
 		}
 	}
@@ -216,7 +218,7 @@ func AutoFixAllowed(candidates, active int, ratio float64) bool {
 // BuildPlan decides what this scan does to the project's issues. Replaying it
 // against the state it produced yields no new issues, events or fixes.
 func BuildPlan(in PlanInput) (Plan, error) {
-	succeeded := SucceededTools(in.Runs)
+	succeeded := ToolsWithResults(in.Runs)
 	for t := range succeeded {
 		if (t == sarif.ToolExternal) != in.Import {
 			delete(succeeded, t)

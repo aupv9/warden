@@ -35,7 +35,7 @@ var reasonLabels = map[coverage.Reason]string{
 	coverage.Timeout:                "timed out",
 	coverage.ToolError:              "failed in the scanner",
 	coverage.UnresolvedDependencies: "manifests without a lockfile",
-	"limited":                       "minified, generated or very slow files that got a shorter analysis",
+	coverage.Limited:                "minified, very large or slow files that got a shorter analysis",
 }
 
 // settle fills in the gate's completeness from the scan. A server from before

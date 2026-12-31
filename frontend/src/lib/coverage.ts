@@ -34,7 +34,7 @@ export const REASONS: Record<CoverageReason, ReasonText> = {
   },
   limited: {
     title: "Shorter analysis",
-    detail: "Minified, generated or very slow files. The scanner spent less time on them, so some results for them may be missing.",
+    detail: "Minified, bundled, very large or very slow files. The scanner spent less time on them, so some results for them may be missing.",
     noun: ["file", "files"],
     gap: true,
   },

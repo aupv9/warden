@@ -171,7 +171,7 @@ func TestLimitedFilesAreNamed(t *testing.T) {
 	f := newFakeServer(t)
 	f.scanExtra = map[string]any{"coverage": map[string]any{"files": 9, "languages": []any{},
 		"skipped": []any{map[string]any{"tool": "opengrep", "reason": "limited", "count": 4, "examples": []string{}}}}}
-	if r := f.run(t, f.token, testDeps()); !strings.Contains(r.stdout, "4 minified, generated or very slow files that got a shorter analysis (opengrep)") {
+	if r := f.run(t, f.token, testDeps()); !strings.Contains(r.stdout, "4 minified, very large or slow files that got a shorter analysis (opengrep)") {
 		t.Fatalf("%+v", r)
 	}
 }
