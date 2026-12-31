@@ -103,7 +103,8 @@ func FuzzCompare(f *testing.F) {
 			if x, ok := Compare(eco, v, v); ok && x != 0 {
 				t.Fatalf("%s: %q differs from itself", eco, v)
 			}
-			if p, ok := ParseVersion(eco, v); ok && (len(v) > maxVersion+64 || len(p.Release) > maxVersion) {
+			// Space around a version isn't part of it, however much there is.
+			if p, ok := ParseVersion(eco, v); ok && (len(strings.TrimSpace(v)) > maxVersion || len(p.Release) > maxVersion) {
 				t.Fatalf("%s: accepted %d bytes", eco, len(v))
 			}
 		}
