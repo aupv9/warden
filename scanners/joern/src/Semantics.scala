@@ -2,9 +2,9 @@ package warden.flow
 
 import io.joern.dataflowengineoss.DefaultSemantics
 import io.joern.dataflowengineoss.semanticsloader.FlowPath.{FlowMapping, PassThroughMapping}
-import io.joern.dataflowengineoss.semanticsloader.{FlowPath, FlowSemantic, Semantics}
+import io.joern.dataflowengineoss.semanticsloader.{FlowPath, FlowSemantic, ParameterNode, Semantics}
 import io.shiftleft.codepropertygraph.generated.Cpg
-import io.shiftleft.codepropertygraph.generated.nodes.Method
+import io.shiftleft.codepropertygraph.generated.nodes.{Call, Method}
 import io.shiftleft.semanticcpg.language.*
 
 import java.util.concurrent.ConcurrentHashMap
@@ -39,13 +39,16 @@ class LibrarySemantics(cpg: Cpg, tables: List[List[Flow]]) extends Semantics {
   private def mappings(m: Method, flows: List[(Int, Int)]): List[FlowPath] = {
     val each = (m.parameter.index.toList ++ (0 to 6)).distinct.filter(_ >= 0)
     // What isn't named as a target still holds after the call what it held before.
-    each.map(i => FlowMapping(i, i)) ++ flows.flatMap {
+    each.map(i => FlowMapping(i, i)) ++ keywords(m).map(k => FlowMapping(k, k)) ++ flows.flatMap {
       case (Flow.Any, -1) => PassThroughMapping :: each.map(FlowMapping(_, -1)) // the former for keywords
       case (Flow.Any, Flow.Any) => Nil
       case (Flow.Any, to) => each.map(FlowMapping(_, to))
       case (from, to) => List(FlowMapping(from, to))
     }
   }.distinct
+
+  private def keywords(m: Method) =
+    m._callIn.collect { case c: Call => c.argument.flatMap(a => a.argumentName.map(n => ParameterNode(a.argumentIndex, n))) }.flatten.toList.distinct
 }
 
 object LibrarySemantics {

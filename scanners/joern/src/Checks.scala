@@ -18,7 +18,7 @@ import scala.collection.mutable
   * Which outcome is the good one isn't checked: `if (bad(p)) run(p)` counts as checked. The rules choose guards for
   * which nobody writes that.
   */
-class Checks(cpg: Cpg, exits: Option[Pat]) {
+class Checks(cpg: Cpg, language: String, exits: Option[Pat]) {
   private type Key = String
 
   private def assignments(m: Method): List[(Expression, Expression)] =
@@ -52,7 +52,7 @@ class Checks(cpg: Cpg, exits: Option[Pat]) {
   private def dominated(n: CfgNode) = n._dominateOut.collect { case x: CfgNode => x }
 
   /** What the guard checks (receiver and arguments, or `args`), and what it is about. */
-  private case class Guarded(vars: Set[Key], nodes: collection.Set[Long], outcome: Boolean, stops: Boolean)
+  private case class Guarded(vars: Set[Key], nodes: collection.Set[Long], outcome: Boolean, stops: Boolean, replaced: Set[Key], after: collection.Set[Long])
 
   private def guarded(m: Method, guard: Call, args: List[Arg], after: Option[Pat]): Option[Guarded] = {
     val operands = guard.argument.toList.filter(a => args.isEmpty || args.exists(Engine.isArg(a, _)))
@@ -82,11 +82,17 @@ class Checks(cpg: Cpg, exits: Option[Pat]) {
       if (from.size > 10_000) grown = false
     }
     if (vars.isEmpty || !after.forall(p => from.distinct.exists(p.matches))) return None
+    // `if (!ok(p)) p = "/";`: whatever p was, what comes after the check is fine. The new value must be a constant or
+    // come from outside the method (`settings.HOME`, `reverse("home")`): from a variable of the method it could be
+    // the next unchecked one.
+    val local = m.parameter.name.toSet ++ as.flatMap((l, _) => key(l))
+    val replaced = as.collect { case (l, r) if nodes(l.id) && keys(r).forall(k => !local(k) && !local(k.takeWhile(_ != '.'))) => key(l) }.flatten.toSet & operands.flatMap(keys).toSet
+    val later = if (replaced.isEmpty) Set.empty[Long] else this.after(Iterator(guard) ++ conditions.iterator, dominated)
     // Assigned anew from something else after the check: that value wasn't checked.
     val again = as.collect { case (l, r) if nodes(l.id) && key(l).exists(vars) && !keys(r).subsetOf(vars) => key(l).get }.toSet
     vars --= again
     val outcome = holders.nonEmpty && m.ast.isReturn.exists(about) || m.ast.isReturn.exists(r => about(r) || nodes(r.id))
-    Option.when(vars.nonEmpty)(Guarded(vars, nodes, outcome, stops))
+    Option.when(vars.nonEmpty || replaced.nonEmpty)(Guarded(vars, nodes, outcome, stops, replaced, later))
   }
 
   /** The nodes that `guards` make clean. A guard is a call, the arguments it checks and what must come before. */
@@ -98,9 +104,13 @@ class Checks(cpg: Cpg, exits: Option[Pat]) {
     for (_ <- 1 to 3) {
       val next = mutable.ListBuffer[(Call, List[Arg], Option[Pat])]()
       for ((call, args, after) <- todo if done.add(call.id); m = call.method; g <- guarded(m, call, args, after)) {
-        def add(n: StoredNode & AstNode) = if (key(n).exists(g.vars)) result += n.id
-        m.ast.foreach { case n: CfgNode if g.nodes(n.id) => add(n); case _ => }
-        if (g.stops) m.parameter.asOutput.foreach(add)
+        def add(n: StoredNode & AstNode, vars: Set[Key]) = if (key(n).exists(vars)) result += n.id
+        m.ast.foreach {
+          case n: CfgNode if g.nodes(n.id) => add(n, g.vars)
+          case n: CfgNode if g.after(n.id) => add(n, g.replaced)
+          case _ =>
+        }
+        if (g.stops) m.parameter.asOutput.foreach(add(_, g.vars))
         val checked = m.parameter.filter(p => g.vars(p.name)).index.toList
         if (checked.nonEmpty && (g.outcome || g.stops))
           next ++= m._callIn.collect { case c: Call => (c, checked.map(i => i: Arg), None) }
@@ -128,11 +138,27 @@ class Checks(cpg: Cpg, exits: Option[Pat]) {
         val pieces = f.split(hole, -1).toList
         operands.zipWithIndex.collect { case (o, i) if i + 1 < pieces.size && safe.matches(pieces.take(i + 1).mkString("{}")) => o.id }
       }
+    /** Kotlin: of "/x/$a/${b}" the graph has only a and b, the text is in the code. */
+    def template(c: Call, operands: List[Expression]): List[Long] = {
+      val text = unquote(c.code)
+      val before = new StringBuilder
+      var at = 0
+      operands.flatMap { o =>
+        val found = List("${" + o.code + "}", "$" + o.code).map(t => (text.indexOf(t, at), t.length)).filter(_._1 >= 0).minOption
+        found.flatMap { (i, n) =>
+          before ++= text.substring(at, i)
+          val r = Option.when(before.nonEmpty && safe.matches(before.toString))(o.id)
+          before ++= "{}"
+          at = i + n
+          r
+        }
+      }
+    }
     val percents = "%[-+0-9.# ]*[a-zA-Z]"
     // Only the first of several added strings starts the value, so only the outermost sum counts.
     val sums = cpg.call.nameExact(Operators.addition)
       .filterNot(_.astParent match { case p: Call => p.name == Operators.addition; case _ => false }).flatMap(c => before(leaves(c)))
-    val texts = cpg.call.nameExact(Operators.formatString).flatMap(c => before(ordered(c)))
+    val texts = cpg.call.nameExact(Operators.formatString).flatMap(c => if (language == "kotlin") template(c, ordered(c)) else before(ordered(c)))
     val percent = cpg.call.nameExact(Operators.modulo).flatMap(c => ordered(c) match {
       case List(f, t: Call) if t.name.startsWith("<operator>.tuple") => formatted(f, ordered(t), percents)
       case List(f, o) => formatted(f, List(o), percents)

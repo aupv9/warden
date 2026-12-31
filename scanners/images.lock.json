@@ -18,6 +18,12 @@
       "commit": "f1d2b562b414783763fd02a6ed2736eaed622efa"
     }
   },
+  "joern": {
+    "version": "4.0.708",
+    "upstream": "https://repo1.maven.org/maven2/io/joern/dataflowengineoss_3/4.0.708/",
+    "build": "scanners/joern/Dockerfile",
+    "jars": "scanners/joern/jars.lock"
+  },
   "trivy": {
     "version": "0.75.0",
     "upstream": "docker.io/aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa"

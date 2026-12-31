@@ -1,0 +1,9 @@
+# The Java options of the main process, which lists files and writes the report. The worker (one per language) gets
+# them too, except those for the size: its own are in warden.worker.
+-Xmx256m
+-Xss1m
+-XX:+UseSerialGC
+-XX:-UsePerfData
+-XX:+DisableAttachMechanism
+-Dwarden.rules=/opt/warden/rules
+"-Dwarden.worker=-XX:MaxRAMPercentage=70 -Xss64m -XX:+UseParallelGC"

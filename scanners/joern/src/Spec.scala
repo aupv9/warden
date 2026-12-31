@@ -30,7 +30,7 @@ case class Matcher(
     methodAnnotation: (Option[String], Option[String]), // param, return: those of its method (Python: the source
     // text of a decorator); {name} stands for the parameter's name, so it is compiled per name
     classAnnotation: Cond, // param, return: those of the enclosing class
-    base: Cond, // param, return: the enclosing class's bases, their bases in the upload included
+    base: Cond, // the enclosing class's bases, their bases in the upload included
     beside: Option[Pat], // param: the name of another parameter of the same method
     args: List[Arg], // sinks: the arguments that must not hold request data; guards: the ones they check (none = all)
     argCode: Cond, // sinks: the source text of such an argument
@@ -86,12 +86,12 @@ object Spec {
 
   private val positive = List("name", "method", "code", "type", "annotation", "method_annotation", "class_annotation", "base", "beside")
   private val common = Set("note", "kind", "name", "not_name", "code", "not_code", "type", "not_type", "method", "not_method")
-  private val ofCall = Set("args", "where", "not_where")
+  private val ofCall = Set("args", "where", "not_where", "base", "not_base")
   private val ofMethod = Set("method_annotation", "not_method_annotation", "class_annotation", "not_class_annotation", "base", "not_base")
   private val keysOf = Map(
     "call" -> (common ++ ofCall),
     "param" -> (common ++ ofMethod + "annotation" + "not_annotation" + "beside"),
-    "field" -> (common - "method" - "not_method"),
+    "field" -> (common - "method" - "not_method" + "base" + "not_base"),
     "return" -> (common ++ ofMethod)
   )
   private val kindsOf = Map(
@@ -203,7 +203,14 @@ object Spec {
 
   /** Reads the rules of `language`; throws [[Invalid]] with the place and the reason. */
   def parse(text: String, language: String): Spec = {
-    val v = try ujson.read(text) catch { case e: ujson.ParsingFailedException => fail(language, s"not JSON: ${e.getMessage}") }
+    val v = try ujson.read(text) catch { case e: Exception => fail(language, s"not JSON: ${Option(e.getCause).getOrElse(e).getMessage}") }
+    // Of two equal keys the parser keeps the last, without a word.
+    def keys(v: ujson.Value): Int = v match {
+      case o: ujson.Obj => o.value.size + o.value.values.map(keys).sum
+      case a: ujson.Arr => a.value.map(keys).sum
+      case _ => 0
+    }
+    if ("\"(?:[^\"\\\\]|\\\\.)*+\"(\\s*:)?".r.findAllMatchIn(text).count(_.group(1) != null) != keys(v)) fail(language, "a key is there twice in the same object")
     val o = obj(v, specKeys, language)
     if (str(need(o, "language", language), "language") != language) fail(language, "is a file for another language")
     val rules = list(need(o, "rules", language), "rules").zipWithIndex.map(rule)

@@ -10,7 +10,7 @@ OUT="$ROOT/.cache/joern"
 mkdir -p "$OUT"
 
 sums=(); cp=""
-while read -r sum path; do
+while read -r sum path _; do
   [[ "$sum" == [0-9a-f]* ]] || continue
   jar="$JARS/$(basename "$path")"
   if [ -z "${FLOW_JARS:-}" ] && [ ! -f "$jar" ]; then

@@ -14,6 +14,11 @@ class Web {
   void counted(@RequestParam String p) throws Exception {
     Runtime.getRuntime().exec("n" + ext.Lib.count(p));
   }
+  void lookedUp(@RequestParam String p, ext.Table t) throws Exception {
+    Runtime.getRuntime().exec(t.lookup(p));
+    t.add(p);
+    Runtime.getRuntime().exec(t.lookup("x")); // flow: run
+  }
   void builder(@RequestParam String p) throws Exception {
     ext.Cmd c = new ext.Cmd();
     c.add(p);

@@ -58,6 +58,18 @@ def path():
         return
     fine(p)
 
+def fallback():
+    a = request.args["a"]
+    if a not in ("x", "y"):
+        a = settings.get(HOME)
+    os.system(a)
+
+def other_value(other=Header()):
+    a = request.args["a"]
+    if a not in ("x", "y"):
+        a = other
+    os.system(a)  # flow: run
+
 def useless():
     p = os.path.join("/srv", request.args["p"])
     if not p.startswith("/srv/"):

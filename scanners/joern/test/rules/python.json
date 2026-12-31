@@ -23,6 +23,15 @@
   {
    "kind": "param",
    "code": ".*Header\\(.*"
+  },
+  {
+   "kind": "field",
+   "code": "self\\.path",
+   "base": ".*RequestHandler"
+  },
+  {
+   "kind": "field",
+   "code": "request\\.GET"
   }
  ],
  "sanitizers": [
@@ -117,9 +126,33 @@
     }
    ],
    "safe_prefix": "(https?://[^/{}]+|\\{\\})/.*"
+  },
+  {
+   "id": "sql",
+   "message": "Test rule sql.",
+   "level": "error",
+   "security_severity": "8.0",
+   "confidence": "MEDIUM",
+   "cwe": [
+    "CWE-20: Improper Input Validation"
+   ],
+   "sinks": [
+    {
+     "kind": "call",
+     "name": "execute",
+     "args": [
+      1,
+      "sql"
+     ]
+    }
+   ]
   }
  ],
  "flows": [
+  {
+   "name": "execute",
+   "flows": []
+  },
   {
    "name": "append|add|update",
    "flows": [
@@ -133,5 +166,6 @@
     "*->-1"
    ]
   }
- ]
+ ],
+ "safe_types": "__builtin\\.int"
 }

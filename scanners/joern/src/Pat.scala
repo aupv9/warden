@@ -14,7 +14,8 @@ final class Pat(val source: String) {
   private val compiled = Pattern.compile(source)
   private val known = new ConcurrentHashMap[String, java.lang.Boolean]
 
-  def matches(text: String): Boolean = {
+  def matches(from: String): Boolean = {
+    val text = if (from == null) "" else from // of a function without a name, after a syntax error
     val seen = known.get(text)
     if (seen != null) seen
     else {
