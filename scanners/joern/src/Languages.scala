@@ -41,9 +41,12 @@ object KotlinFrontend extends Frontend {
   import io.joern.kotlin2cpg.compiler.{CompilerAPI, ErrorLoggingMessageCollector}
   import io.joern.kotlin2cpg.passes.{AstCreationPass, SamTypeDeclPass}
   import io.joern.kotlin2cpg.{DefaultContentRootJarPath, Kotlin2Cpg, KtFileWithMeta}
-  import org.jetbrains.kotlin.cli.jvm.compiler.{KotlinCoreEnvironment, KotlinToJVMBytecodeCompiler}
+  import org.jetbrains.kotlin.cli.jvm.compiler.{CliBindingTrace, KotlinCoreEnvironment, TopDownAnalyzerFacadeForJVM}
   import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
   import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+  import org.jetbrains.kotlin.diagnostics.Diagnostic
+  import org.jetbrains.kotlin.resolve.BindingContext
+  import org.jetbrains.kotlin.util.slicedMap.WritableSlice
 
   import scala.jdk.CollectionConverters.*
   val language = "kotlin"
@@ -56,6 +59,23 @@ object KotlinFrontend extends Frontend {
   private def environment(root: Path, files: List[String], report: ScanReport): KotlinCoreEnvironment =
     CompilerAPI.makeEnvironment(files.map(root.resolve(_).toString), Nil, stdlib, new ErrorLoggingMessageCollector, report)
   private def dispose(e: KotlinCoreEnvironment): Unit = Disposer.dispose(e.getProjectEnvironment.getParentDisposable)
+
+  /** What the compiler finds out about the code, without its complaints. An upload comes without its dependencies, so
+    * there are complaints by the hundred thousand, and the compiler goes through all of them at every `by` property:
+    * 2700 files of an Android app took more than 10 minutes. (The scopes: as in the compiler's own
+    * NoScopeRecordCliBindingTrace, which is final.)
+    */
+  private class QuietTrace(env: KotlinCoreEnvironment) extends CliBindingTrace(env.getProject) {
+    override def report(d: Diagnostic): Unit = ()
+    override def wantsDiagnostics(): Boolean = false
+    override def record[K, V](slice: WritableSlice[K, V], key: K, value: V): Unit =
+      if ((slice ne BindingContext.LEXICAL_SCOPE) && (slice ne BindingContext.DATA_FLOW_INFO_BEFORE)) super.record(slice, key, value)
+  }
+
+  /** KotlinToJVMBytecodeCompiler.analyze with that trace. */
+  private def analyze(env: KotlinCoreEnvironment): BindingContext =
+    TopDownAnalyzerFacadeForJVM.analyzeFilesWithJavaIntegration(env.getProject, env.getSourceFiles, new QuietTrace(env),
+      env.getConfiguration, scope => env.createPackagePartProvider(scope)).getBindingContext
 
   protected def build(root: Path, files: List[String], report: ScanReport): Cpg = {
     val env = environment(root, files, report)
@@ -70,7 +90,7 @@ object KotlinFrontend extends Frontend {
       new MetaDataPass(cpg, Languages.KOTLIN, root.toString).createAndApply()
       // Joern goes on without types if this fails. But then there are no callees, so nothing across files:
       // not an analysis to call complete.
-      val types = KotlinToJVMBytecodeCompiler.INSTANCE.analyze(env).getBindingContext
+      val types = analyze(env)
       val pass = new AstCreationPass(sources, types, cpg, true, report) {
         override def runOnPart(d: DiffGraphBuilder, f: KtFileWithMeta, a: AstCreationPass.Accumulator): Unit =
           guarded(f.relativizedPath, report)(super.runOnPart(d, f, a))
