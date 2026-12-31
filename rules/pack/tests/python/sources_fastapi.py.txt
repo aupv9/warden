@@ -1,0 +1,88 @@
+import os
+from typing import Annotated, Optional
+
+from fastapi import APIRouter, Body, Depends, File, Form, Request, UploadFile, WebSocket
+from pydantic import BaseModel
+
+router = APIRouter()
+
+
+class Job(BaseModel):
+    command: str
+
+
+@router.post("/jobs")
+def job(job: Job):
+    # ruleid: command-injection
+    os.system("run " + job.command)
+
+
+@router.post("/forms")
+async def forms(command: str = Form(...), tag: Annotated[str, Body()] = "", *, name: str = ""):
+    # ruleid: command-injection
+    os.system("run " + command)
+    # ruleid: command-injection
+    os.system("run " + tag)
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+@router.post("/typed")
+async def typed(number: Optional[int] = None, ids: list[int] = [], settings: AppSettings = None, db: SessionDep = None):
+    # ok: command-injection
+    os.system(f"run {number}")
+    # ok: command-injection
+    os.system(f"run {ids}")
+    # ok: command-injection
+    os.system(f"run {db.name}")
+
+
+@router.post("/upload")
+async def upload(file: UploadFile = File(...)):
+    data = await file.read()
+    # ruleid: path-traversal
+    with open(f"/srv/uploads/{file.filename}", "wb") as out:
+        out.write(data)
+    # ok: path-traversal
+    with open(f"/srv/uploads/{os.path.basename(file.filename)}", "wb") as out:
+        out.write(data)
+
+
+@router.post("/raw")
+async def raw(req: Request, user: str = Depends(current_user)):
+    body = await req.json()
+    # ruleid: command-injection
+    os.system("run " + body["command"])
+    # ok: command-injection
+    os.system("run " + user)
+
+
+@router.post("/raw2")
+async def raw2(request: Request):
+    body = await request.json()
+    # ruleid: command-injection
+    os.system("run " + body["command"])
+    # ruleid: command-injection
+    os.system("run " + request.path_params["name"])
+
+
+@router.websocket("/ws")
+async def ws(websocket: WebSocket):
+    command = await websocket.receive_text()
+    # ruleid: command-injection
+    os.system("run " + command)
+    # ruleid: command-injection
+    os.system("run " + websocket.query_params["name"])
+
+
+@app.get("/page")
+def page(name: str):
+    # ruleid: reflected-xss
+    HTMLResponse(f"<h1>{name}</h1>")
+    # ok: reflected-xss
+    HTMLResponse(templates.get_template("page.html").render(name=name))
+    # A type or a pattern doesn't matter here: the URL is fixed.
+    # ok: ssrf
+    requests.get(f"https://api.example.com/search?q={name}")
+    # ok: sql-injection
+    session.exec(select(Item).where(Item.name == name))

@@ -1,0 +1,382 @@
+import ipaddress
+import os
+import re
+import socket
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+import requests
+from flask import abort, redirect, request
+
+BASE = "/srv/files"
+SAFE_NAME = re.compile(r"^[a-z0-9_]+$")
+LOOSE_NAME = re.compile(r"^[a-z0-9_]+")
+
+
+# --- paths -------------------------------------------------------------------
+
+
+def prefix_before_resolving():
+    path = os.path.join(BASE, request.args["name"])
+    # "/srv/files/../../etc/passwd" starts with "/srv/files", too.
+    if not path.startswith(BASE):
+        abort(404)
+    # ruleid: path-traversal
+    return open(path)
+
+
+def prefix_after_resolving():
+    path = os.path.realpath(os.path.join(BASE, request.args["name"]))
+    if not path.startswith(BASE + os.sep):
+        abort(404)
+    # ok: path-traversal
+    return open(path)
+
+
+def prefix_of_something_else():
+    name = request.args["name"]
+    if name.startswith("."):
+        abort(404)
+    # ruleid: path-traversal
+    return open("/srv/files/" + name)
+
+
+def relative_before_resolving():
+    path = Path(BASE) / request.args["name"]
+    if not path.is_relative_to(BASE):
+        abort(404)
+    # ruleid: path-traversal
+    return path.read_text()
+
+
+def relative_after_resolving():
+    path = (Path(BASE) / request.args["name"]).resolve()
+    if not path.is_relative_to(BASE):
+        abort(404)
+    # ok: path-traversal
+    return path.read_text()
+
+
+def relative_to_after_resolving():
+    path = (Path(BASE) / request.args["name"]).resolve()
+    path.relative_to(BASE)
+    # ok: path-traversal
+    return path.read_text()
+
+
+def dots_removed_once():
+    # "....//" becomes "../".
+    name = request.args["name"].replace("../", "")
+    # ruleid: path-traversal
+    return open("/srv/files/" + name)
+
+
+def slashes_removed():
+    name = request.args["name"].replace("/", "_")
+    # ok: path-traversal
+    return open("/srv/files/" + name)
+
+
+def dots_refused_but_absolute():
+    name = request.args["name"]
+    if ".." in name:
+        abort(400)
+    # os.path.join("/srv/files", "/etc/passwd") is "/etc/passwd".
+    # ruleid: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def dots_and_absolute_refused():
+    name = request.args["name"]
+    if ".." in name or os.path.isabs(name):
+        abort(400)
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def dots_refused_and_appended():
+    name = request.args["name"]
+    if ".." in name:
+        abort(400)
+    # ok: path-traversal
+    return open(BASE + "/" + name)
+
+
+def normalized_below_root():
+    name = os.path.normpath("/" + request.args["name"]).lstrip("/")
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def normalized_only():
+    # normpath("../../etc/passwd") is "../../etc/passwd".
+    name = os.path.normpath(request.args["name"])
+    # ruleid: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def last_part():
+    name = request.args["name"].split("/")[-1]
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def open_ended_expression():
+    name = request.args["name"]
+    if not LOOSE_NAME.match(name):
+        abort(400)
+    # ruleid: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def full_expression():
+    name = request.args["name"]
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        abort(400)
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def full_compiled_expression():
+    name = request.args["name"]
+    if not SAFE_NAME.match(name):
+        abort(400)
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def named_check():
+    name = request.args["name"]
+    if not is_safe_path(BASE, name):
+        abort(400)
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def looked_up():
+    # ok: path-traversal
+    return open(FILES[request.args["name"]])
+
+
+def named_cleaner():
+    name = sanitize_filename(request.args["name"])
+    # ok: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+def clean_path(name):
+    return name.replace("../", "")
+
+
+def own_weak_cleaner():
+    name = clean_path(request.args["name"])
+    # ruleid: path-traversal
+    return open(os.path.join(BASE, name))
+
+
+# --- expressions -------------------------------------------------------------
+
+
+def command_open_ended():
+    name = request.args["name"]
+    if not re.match(r"^[a-z0-9]+", name):
+        abort(400)
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+def command_anchored():
+    name = request.args["name"]
+    if not re.match(r"^[a-z0-9]+$", name):
+        abort(400)
+    # ok: command-injection
+    os.system("run " + name)
+
+
+def command_compiled():
+    name = request.args["name"]
+    if not SAFE_NAME.match(name):
+        abort(400)
+    # ok: command-injection
+    os.system("run " + name)
+
+
+def command_compiled_open_ended():
+    name = request.args["name"]
+    if not LOOSE_NAME.match(name):
+        abort(400)
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+# --- URLs --------------------------------------------------------------------
+
+
+def host_suffix_without_dot():
+    url = request.args["url"]
+    # notexample.com ends in example.com.
+    # ruleid: url-host-check
+    if not urlparse(url).netloc.endswith("example.com"):
+        abort(400)
+    # ruleid: ssrf
+    requests.get(url)
+
+
+def host_suffix_without_dot_later():
+    url = request.args["url"]
+    parsed = urlparse(url)
+    # ruleid: url-host-check
+    if not parsed.hostname.endswith("example.com"):
+        abort(400)
+    # ruleid: ssrf
+    requests.get(url)
+
+
+def host_suffix_with_dot():
+    url = request.args["url"]
+    parsed = urlparse(url)
+    # ok: url-host-check
+    if not parsed.hostname.endswith(".example.com"):
+        abort(400)
+    # ok: ssrf
+    requests.get(url)
+
+
+def host_equal():
+    url = request.args["url"]
+    parsed = urlparse(url)
+    if parsed.hostname != "example.com":
+        abort(400)
+    # ok: ssrf
+    requests.get(url)
+
+
+def host_in_variable():
+    url = request.args["url"]
+    host = urlparse(url).hostname
+    if host not in ("example.com", "example.org"):
+        abort(400)
+    # ok: ssrf
+    requests.get(url)
+
+
+def host_present():
+    url = request.args["url"]
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        abort(400)
+    # ruleid: ssrf
+    requests.get(url)
+
+
+def scheme_only():
+    url = request.args["url"]
+    if not url.startswith("http"):
+        abort(400)
+    # ruleid: ssrf
+    requests.get(url)
+
+
+def prefix_without_slash():
+    url = request.args["url"]
+    # https://example.com.evil.test
+    if not url.startswith("https://example.com"):
+        abort(400)
+    # ruleid: ssrf
+    requests.get(url)
+
+
+def prefix_with_slash():
+    url = request.args["url"]
+    if not url.startswith("https://example.com/"):
+        abort(400)
+    # ok: ssrf
+    requests.get(url)
+
+
+def public_address():
+    url = request.args["url"]
+    host = urlparse(url).hostname
+    if not ipaddress.ip_address(socket.gethostbyname(host)).is_global:
+        abort(400)
+    # ok: ssrf
+    requests.get(url)
+
+
+def joined():
+    # urljoin takes the host from its second argument, if it has one.
+    # ruleid: ssrf
+    requests.get(urljoin("https://api.example.com/", request.args["path"]))
+
+
+def redirect_slash():
+    target = request.args["next"]
+    # "//evil.test" starts with a slash, too.
+    if not target.startswith("/"):
+        target = "/"
+    # ruleid: open-redirect
+    return redirect(target)
+
+
+def redirect_one_slash():
+    target = request.args["next"]
+    if not target.startswith("/") or target.startswith("//"):
+        abort(400)
+    # ok: open-redirect
+    return redirect(target)
+
+
+def redirect_without_host():
+    target = request.args["next"]
+    if urlparse(target).netloc != "":
+        abort(400)
+    # ok: open-redirect
+    return redirect(target)
+
+
+# --- the check alone, where the value comes from is not known ----------------
+
+
+def inside(path, root):
+    resolved = os.path.realpath(path)
+    # ruleid: path-prefix-check
+    if resolved.startswith(root):
+        return True
+    # ruleid: path-prefix-check
+    if str(Path(path).resolve()).startswith(str(root)):
+        return True
+    # ok: path-prefix-check
+    if resolved.startswith(root + os.sep):
+        return True
+    # ok: path-prefix-check
+    if os.path.commonpath([resolved, root]) == root:
+        return True
+    # Not a path
+    # ok: path-prefix-check
+    return name.startswith(root)
+
+
+def inside_with_separator(path):
+    resolved = os.path.abspath(path)
+    root = os.path.join(BASE, "")
+    # ok: path-prefix-check
+    if resolved.startswith(root):
+        return True
+    prefix = BASE + "/"
+    # ok: path-prefix-check
+    return resolved.startswith(prefix)
+
+
+def trusted(url):
+    parsed = urlparse(url)
+    # ruleid: url-host-check
+    if "example.com" in parsed.netloc:
+        return True
+    # ok: url-host-check
+    if parsed.hostname in ("example.com", "example.org"):
+        return True
+    # ok: url-host-check
+    if parsed.netloc.endswith(":443"):
+        return True
+    # ok: url-host-check
+    return parsed.hostname == "example.com" or parsed.hostname.endswith(".example.com")

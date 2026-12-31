@@ -1,0 +1,135 @@
+import codecs
+import glob
+import io
+import os
+import shutil
+import tarfile
+import zipfile
+from os import remove
+from pathlib import Path
+
+import aiofiles
+import numpy as np
+from aiohttp import web
+from flask import request, send_file, send_from_directory
+from sanic.response import file as sanic_file
+
+
+def reads():
+    name = request.args["name"]
+    # ruleid: path-traversal
+    io.open(name)
+    # ruleid: path-traversal
+    codecs.open("/srv/" + name, "r", "utf-8")
+    # ruleid: path-traversal
+    open(file="/srv/" + name)
+    # ruleid: path-traversal
+    os.listdir(os.path.join("/srv", name))
+    # ruleid: path-traversal
+    os.makedirs("/srv/" + name)
+    # ruleid: path-traversal
+    remove("/srv/" + name)
+    # ruleid: path-traversal
+    glob.glob("/srv/" + name + "/*.csv")
+    # ruleid: path-traversal
+    np.save("/srv/" + name, data)
+    # ruleid: path-traversal
+    Path("/srv", name).read_text()
+    # ruleid: path-traversal
+    (Path("/srv") / name).unlink()
+    target = Path("/srv") / name
+    # ruleid: path-traversal
+    target.write_bytes(b"")
+    # ruleid: path-traversal
+    with target.open("w") as out:
+        out.write("x")
+    # ok: path-traversal
+    Path("/srv/fixed").write_text(name)
+    # ok: path-traversal
+    open("/srv/fixed", "w").write(name)
+
+
+def moves():
+    name = request.form["name"]
+    # ruleid: path-traversal
+    os.rename("/tmp/x", "/srv/" + name)
+    # ruleid: path-traversal
+    shutil.move("/srv/" + name, "/tmp/x")
+    # ruleid: path-traversal
+    shutil.copy2("/tmp/x", "/srv/" + name)
+    # ok: path-traversal
+    shutil.copy2("/tmp/x", "/srv/x")
+
+
+def sends():
+    name = request.args["name"]
+    # ruleid: path-traversal
+    send_file(path_or_file="/srv/" + name)
+    # ruleid: path-traversal
+    send_from_directory("/srv/" + name, "index.html")
+    # The function checks the second argument itself.
+    # ok: path-traversal
+    send_from_directory("/srv", name)
+    # ok: path-traversal
+    send_file(io.BytesIO(name.encode()), download_name="x")
+
+
+async def more_sends(request):
+    name = request.query["name"]
+    # ruleid: path-traversal
+    async with aiofiles.open("/srv/" + name) as fh:
+        await fh.read()
+    # ruleid: path-traversal
+    return web.FileResponse("/srv/" + name)
+
+
+def upload():
+    upload = request.files["file"]
+    # ruleid: path-traversal
+    upload.save("/srv/uploads/" + upload.filename)
+    # ruleid: path-traversal
+    request.files["file"].save(dst="/srv/uploads/" + request.form["name"])
+    # The content isn't a path.
+    # ok: path-traversal
+    open("/srv/uploads/new", "wb").write(upload.read())
+
+
+def upload_archive():
+    archive = tarfile.open(fileobj=request.files["file"])
+    # ruleid: path-traversal, zip-slip
+    archive.extractall("/srv/data")
+    # ok: path-traversal, zip-slip
+    archive.extractall("/srv/data", filter="data")
+    with zipfile.ZipFile(request.files["file"]) as zf:
+        # ZipFile cleans the names itself.
+        # ok: path-traversal, zip-slip
+        zf.extractall("/srv/data")
+        for name in zf.namelist():
+            # ruleid: path-traversal, archive-entry-path
+            with open(os.path.join("/srv/data", name), "wb") as out:
+                out.write(zf.read(name))
+
+
+def unpack(path, target):
+    with zipfile.ZipFile(path) as zf:
+        for info in zf.infolist():
+            # ruleid: archive-entry-path
+            with open(os.path.join(target, info.filename), "wb") as out:
+                out.write(zf.read(info))
+            # ok: archive-entry-path
+            with open(os.path.join(target, os.path.basename(info.filename)), "wb") as out:
+                out.write(zf.read(info))
+            # ok: archive-entry-path
+            print(open("/srv/map/" + info.filename, "r").read())
+
+
+def unpack_checked(path, target):
+    base = os.path.realpath(target)
+    with zipfile.ZipFile(path) as zf:
+        for name in zf.namelist():
+            dest = os.path.realpath(os.path.join(base, name))
+            if not dest.startswith(base + os.sep):
+                raise ValueError(name)
+            # ok: archive-entry-path
+            with open(dest, "wb") as out:
+                out.write(zf.read(name))

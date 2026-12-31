@@ -1,0 +1,114 @@
+import os
+import sqlite3
+import subprocess
+
+import flask
+from flask import Blueprint, request
+from flask.views import MethodView
+from flask_restful import Resource, reqparse
+from flask_socketio import SocketIO
+from webargs.flaskparser import use_args
+
+bp = Blueprint("files", __name__)
+socketio = SocketIO()
+parser = reqparse.RequestParser()
+parser.add_argument("cmd")
+
+
+@bp.route("/run/<name>")
+def run_by_name(name):
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+@bp.get("/run/<path:name>")
+def run_by_path(name):
+    # ruleid: command-injection
+    os.system("run " + name)
+
+
+@bp.route("/run/<int:number>")
+def run_by_number(number):
+    # ok: command-injection
+    os.system("run %s" % number)
+
+
+@bp.route("/view-args/<name>")
+def view_args(**kwargs):
+    # ruleid: command-injection
+    os.system("run " + request.view_args["name"])
+    # ruleid: command-injection
+    os.system("run " + request.path)
+    # ok: command-injection
+    os.system("run " + request.endpoint)
+
+
+class RunView(MethodView):
+    def get(self, name):
+        # ruleid: command-injection
+        os.system("run " + name)
+
+    def post(self, job_id):
+        # The URL rule turns ids into numbers.
+        # ok: command-injection
+        os.system(f"run {job_id}")
+
+    def helper(self, name):
+        # Not a method that Flask calls
+        # ok: command-injection
+        os.system("run " + name)
+
+
+class RunResource(Resource):
+    def put(self, name):
+        # ruleid: command-injection
+        os.system("run " + name)
+
+    def post(self):
+        args = parser.parse_args()
+        # ruleid: command-injection
+        os.system("run " + args["cmd"])
+
+
+class Tool:
+    def get(self, name):
+        # Not a view
+        # ok: command-injection
+        os.system("run " + name)
+
+
+@bp.post("/args")
+@use_args({"cmd": fields.Str()})
+def with_args(args):
+    # ruleid: command-injection
+    os.system("run " + args["cmd"])
+
+
+@socketio.on("run")
+def on_run(message):
+    # ruleid: command-injection
+    os.system("run " + message["cmd"])
+
+
+@bp.post("/form")
+def form_post():
+    form = RunForm()
+    if form.validate_on_submit():
+        # ruleid: command-injection
+        os.system("run " + form.command.data)
+
+
+@bp.post("/upload")
+def upload():
+    for file in request.files.getlist("files"):
+        # ruleid: path-traversal
+        file.save(os.path.join("/srv/uploads", file.filename))
+        # ok: path-traversal
+        file.save(os.path.join("/srv/uploads", secure_filename(file.filename)))
+
+
+@cli.command("run")
+def run_command(name):
+    # The person at the keyboard may run commands.
+    # ok: command-injection
+    os.system("run " + name)

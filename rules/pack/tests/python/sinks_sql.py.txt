@@ -1,0 +1,106 @@
+import asyncpg
+import duckdb
+import pandas as pd
+import sqlalchemy as sa
+from django.db.models.expressions import RawSQL
+from flask import request
+from psycopg import sql
+from sqlalchemy import select, text
+from sqlalchemy.sql import text as sql_text
+
+
+def cursors(connection):
+    name = request.args["name"]
+    handle = connection.cursor()
+    # ruleid: sql-injection
+    handle.execute("SELECT 1 FROM t WHERE n = '" + name + "'")
+    # ruleid: sql-injection
+    connection.execute(sql="SELECT 1 FROM t WHERE n = '%s'" % name)
+    # ruleid: sql-injection
+    connection.execute(sql.SQL(f"SELECT 1 FROM {name}"))
+    # ok: sql-injection
+    connection.execute(sql.SQL("SELECT 1 FROM {}").format(sql.Identifier(name)))
+    # ok: sql-injection
+    handle.execute("SELECT 1 FROM t WHERE n = %(n)s", {"n": name})
+    # Something else that executes
+    # ok: sql-injection
+    executor.execute(name)
+
+
+def alchemy():
+    name = request.args["name"]
+    # ruleid: sql-injection
+    db.session.execute(text("SELECT 1 FROM t WHERE n = '{}'".format(name)))
+    # ruleid: sql-injection
+    db.session.query(User).filter(sa.text("n = '" + name + "'"))
+    # ruleid: sql-injection
+    db.session.query(User).order_by(sa.literal_column(name))
+    # ruleid: sql-injection
+    sql_text("SELECT 1 FROM " + name)
+    # ok: sql-injection
+    db.session.execute(select(User).where(User.name == name))
+    # ok: sql-injection
+    db.session.execute(sa.update(User).values(name=name))
+    # ruleid: sql-injection
+    db.session.execute(select(User).where(text("n = '" + name + "'")))
+    statement = select(User).where(User.name.ilike("%" + name + "%"))
+    # ok: sql-injection
+    db.session.execute(statement)
+
+
+def django(request):
+    name = request.GET["name"]
+    # ruleid: sql-injection
+    User.objects.extra(where=["n = '%s'" % name])
+    # ruleid: sql-injection
+    User.objects.filter(active=True).extra(select={"n": "lower(" + name + ")"})
+    # ruleid: sql-injection
+    User.objects.annotate(n=RawSQL("lower('" + name + "')", []))
+    # ok: sql-injection
+    User.objects.extra(where=["n = %s"], params=[name])
+    # ok: sql-injection
+    User.objects.filter(name=name)
+
+
+async def others(pool, client):
+    name = request.args["name"]
+    # ruleid: sql-injection
+    await pool.fetchrow("SELECT 1 FROM t WHERE n = '" + name + "'")
+    # ok: sql-injection
+    await pool.fetchrow("SELECT 1 FROM t WHERE n = $1", name)
+    # ruleid: sql-injection
+    pd.read_sql_query("SELECT 1 FROM " + name, engine)
+    # ruleid: sql-injection
+    duckdb.sql("SELECT 1 FROM " + name)
+    # ruleid: sql-injection
+    bigquery_client.query("SELECT 1 FROM " + name)
+    # A client of something else
+    # ok: sql-injection
+    client.query(name)
+    # ruleid: sql-injection
+    db.select("t", where="n = '" + name + "'")
+
+
+class UserDAO:
+    def find(self, conn, name, number: int):
+        # ruleid: sql-value-in-quotes
+        a = f"SELECT id FROM users WHERE name = '{name}'"
+        # ruleid: sql-value-in-quotes
+        b = "SELECT id FROM users WHERE name = '%s'" % name
+        # ruleid: sql-value-in-quotes
+        c = "INSERT INTO users (name) VALUES ('%(name)s')" % {"name": name}
+        # ruleid: sql-value-in-quotes
+        d = "SELECT id FROM users WHERE name LIKE '%{}%'".format(name)
+        # ruleid: sql-value-in-quotes
+        e = "DELETE FROM users WHERE name = '" + name + "'"
+        # ok: sql-value-in-quotes
+        f = f"SELECT id FROM users WHERE number = '{number}'"
+        # A name of a table can't be bound.
+        # ok: sql-value-in-quotes
+        g = f"SELECT id FROM {name}"
+        # ok: sql-value-in-quotes
+        h = f"SELECT id FROM users WHERE name = '{escape_string(name)}'"
+        # ok: sql-value-in-quotes
+        i = f"No user '{name}' in the list to select from"
+        # ok: sql-value-in-quotes
+        conn.execute("SELECT id FROM users WHERE name = %s", (name,))

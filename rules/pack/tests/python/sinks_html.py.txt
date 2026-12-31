@@ -1,0 +1,59 @@
+import flask
+from flask import Flask, Response, make_response, request
+from jinja2 import Template
+from markupsafe import Markup, escape
+
+app = Flask(__name__)
+
+
+@app.route("/plain")
+def plain():
+    # A Flask view's text is HTML.
+    # ruleid: reflected-xss
+    return request.args["name"]
+
+
+@app.get("/text")
+def text():
+    name = request.args["name"]
+    if name == "x":
+        # ruleid: reflected-xss
+        return "Hello " + name, 404
+    # ok: reflected-xss
+    return {"name": name}
+
+
+@app.route("/built")
+def built():
+    page = "<h1>" + request.args["name"] + "</h1>"
+    # ruleid: reflected-xss
+    return page
+
+
+@app.route("/service")
+def service():
+    # What this returns isn't known.
+    # ok: reflected-xss
+    return find(request.args["name"])
+
+
+@app.route("/response")
+def response():
+    name = request.args["name"]
+    # ruleid: reflected-xss
+    make_response("<p>%s</p>" % name)
+    # ruleid: reflected-xss
+    Response(f"<p>{name}</p>", status=404)
+    # ok: reflected-xss
+    Response(f"<p>{name}</p>", mimetype="text/plain")
+    # ok: reflected-xss
+    Response(f"<p>{escape(name)}</p>")
+    # ruleid: reflected-xss
+    Markup(f"<p>{name}</p>")
+    # Markup escapes the arguments.
+    # ok: reflected-xss
+    make_response(Markup("<p>%s</p>") % name)
+    # ruleid: reflected-xss
+    Template("<p>{{ name }}</p>").render(name=name)
+    # ok: reflected-xss
+    Template("SELECT {{ name }}").render(name=name)

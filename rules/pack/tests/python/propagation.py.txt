@@ -1,0 +1,100 @@
+import io
+import os
+from dataclasses import dataclass
+
+from flask import request
+
+
+@dataclass
+class Job:
+    command: str
+    number: int
+
+
+class Runner:
+    def __init__(self):
+        self.command = request.args["command"]
+
+    def run(self):
+        # ruleid: command-injection
+        os.system(self.command)
+
+    def start(self):
+        self._start(command=request.args["command"])
+
+    def _start(self, command=None):
+        # ruleid: command-injection
+        os.system(command)
+
+    def restart(self):
+        self._restart(request.args["command"])
+
+    def _restart(self, command):
+        # Opengrep counts "self" as the first argument of a call by position.
+        # todoruleid: command-injection
+        os.system(command)
+
+
+def param(name):
+    return request.args.get(name, "")
+
+
+def strings():
+    value = request.args["value"]
+    # ruleid: command-injection
+    os.system("run {}".format(value))
+    # ruleid: command-injection
+    os.system("run %(value)s" % {"value": value})
+    # ruleid: command-injection
+    os.system(" ".join(["run", value]))
+    # ruleid: command-injection
+    os.system(param("value"))
+    text = "run "
+    text += value
+    # ruleid: command-injection
+    os.system(text)
+    # ok: command-injection
+    os.system("run %d" % int(value))
+    # ok: command-injection
+    os.system("run %s" % (value == "x"))
+
+
+def collections():
+    value = request.args["value"]
+    parts = ["run"]
+    parts.insert(1, value)
+    # ruleid: command-injection
+    os.system(" ".join(parts))
+    options = {"a": "b"}
+    options["value"] = value
+    # ruleid: command-injection
+    os.system(options["value"])
+    # ok: command-injection
+    os.system(options["a"])
+    defaults = {}
+    defaults.setdefault("value", value)
+    # ruleid: command-injection
+    os.system(defaults["value"])
+    merged = {}
+    merged.update(request.args)
+    # ruleid: command-injection
+    os.system(merged["value"])
+    for each in request.args.getlist("value"):
+        # ruleid: command-injection
+        os.system(each)
+    buffer = io.StringIO()
+    buffer.write(value)
+    # ruleid: command-injection
+    os.system(buffer.getvalue())
+
+
+def objects():
+    job = Job(command=request.args["command"], number=1)
+    # ruleid: command-injection
+    os.system(job.command)
+    second = Job("run", 1)
+    second.command = request.args["command"]
+    # ruleid: command-injection
+    os.system(second.command)
+    # ok: command-injection
+    os.system("run %s" % second.number)

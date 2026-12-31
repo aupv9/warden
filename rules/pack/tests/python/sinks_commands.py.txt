@@ -1,0 +1,111 @@
+import asyncio
+import os
+import pty
+import subprocess
+from os import popen, system
+from subprocess import check_output
+
+import asyncssh
+import pexpect
+import sh
+from fabric import Connection
+from flask import request
+
+
+def shells():
+    name = request.args["name"]
+    # ruleid: command-injection
+    system("ls " + name)
+    # ruleid: command-injection
+    popen("ls " + name)
+    # ruleid: command-injection
+    subprocess.getoutput("ls " + name)
+    # ruleid: command-injection
+    check_output("ls " + name, shell=True)
+    # ruleid: command-injection
+    subprocess.Popen(args="ls " + name, shell=True)
+    # ruleid: command-injection
+    subprocess.Popen(["/bin/bash", "-lc", "ls " + name])
+    # ruleid: command-injection
+    cmd = ["docker", "exec", "app", "sh", "-c", f"ls {name}"]
+    subprocess.run(cmd)
+    # ruleid: command-injection
+    subprocess.run(["cmd.exe", "/c", "dir " + name])
+    # ruleid: command-injection
+    os.execvp(name, [name])
+    # ruleid: command-injection
+    os.execl("/bin/sh", "sh", "-c", "ls " + name)
+    # ruleid: command-injection
+    os.spawnlp(os.P_WAIT, name, name)
+    # ruleid: command-injection
+    pty.spawn(name)
+    # ruleid: command-injection
+    pexpect.spawn("ssh " + name)
+    # ruleid: command-injection
+    sh.bash("-c", "ls " + name)
+    # ruleid: command-injection
+    subprocess.run([name, "--version"])
+    # ok: command-injection
+    subprocess.run(["ls", "--", name])
+    # ok: command-injection
+    subprocess.run(["sh", "-c", 'ls "$1"', "sh", name])
+    # ok: command-injection
+    subprocess.run("ls", shell=True, env={"NAME": name})
+
+
+async def loops(request):
+    name = request.query["name"]
+    # ruleid: command-injection
+    await asyncio.create_subprocess_shell("ls " + name)
+    # ruleid: command-injection
+    await asyncio.create_subprocess_exec("sh", "-c", "ls " + name)
+    # ok: command-injection
+    await asyncio.create_subprocess_exec("ls", "--", name)
+
+
+def remote(client):
+    name = request.args["name"]
+    # ruleid: command-injection
+    client.exec_command("ls " + name)
+    c = Connection("host")
+    # ruleid: command-injection
+    c.sudo("ls " + name)
+    with Connection("host") as d:
+        # ruleid: command-injection
+        d.run("ls " + name)
+    # Not a connection
+    # ok: command-injection
+    job.run("ls " + name)
+
+
+def options():
+    ref = request.args["ref"]
+    # ruleid: argument-injection
+    subprocess.run(["git", "log", ref])
+    # ruleid: argument-injection
+    subprocess.run(["/usr/bin/curl", "-s", "--fail", ref])
+    # ok: argument-injection
+    subprocess.run(["git", "log", "--", ref])
+    # ok: argument-injection
+    subprocess.run(["git", "log", "--author", ref])
+    # ok: argument-injection
+    subprocess.run(["git", "log", "--author=" + ref])
+    # ok: argument-injection
+    subprocess.run(["git", "log", f"refs/heads/{ref}"])
+    # ok: argument-injection
+    subprocess.run(["echo", ref])
+    command = ["git", "clone"]
+    # ruleid: argument-injection
+    command.append(ref)
+    # ruleid: argument-injection
+    subprocess.run(command + ref.split(" "))
+    # ruleid: argument-injection
+    subprocess.run(("git log " + ref).split(" "))
+
+
+def options_checked():
+    ref = request.args["ref"]
+    if ref.startswith("-"):
+        abort(400)
+    # ok: argument-injection
+    subprocess.run(["git", "log", ref])

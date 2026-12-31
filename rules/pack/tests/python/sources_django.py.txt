@@ -1,0 +1,80 @@
+import os
+
+from django.db import connection
+from django.http import FileResponse
+from django.views import View
+from django.views.generic import DetailView
+from rest_framework import serializers, viewsets
+from rest_framework.decorators import api_view
+from rest_framework.views import APIView
+
+
+def report(request, name):
+    # ruleid: path-traversal
+    return FileResponse(open("/srv/reports/" + name, "rb"))
+
+
+def report_by_id(request, report_id):
+    # The URL pattern makes ids numbers.
+    # ok: path-traversal
+    return FileResponse(open(f"/srv/reports/{report_id}", "rb"))
+
+
+def _write(request, name):
+    # A helper, not a view: its callers decide what name is.
+    # ok: path-traversal
+    return open("/srv/reports/" + name, "wb")
+
+
+class ReportView(View):
+    def get(self, request, name):
+        # ruleid: path-traversal
+        return FileResponse(open("/srv/reports/" + name, "rb"))
+
+    def post(self, request, *args, **kwargs):
+        # ruleid: path-traversal
+        open("/srv/reports/" + kwargs["name"], "wb")
+        # ok: path-traversal
+        open("/srv/reports/%s" % kwargs["pk"], "wb")
+
+
+class ReportDetail(DetailView):
+    def get_object(self):
+        # ruleid: path-traversal
+        return open("/srv/reports/" + self.kwargs["name"])
+
+    def get_queryset(self):
+        order = self.request.GET.get("order")
+        # ruleid: sql-injection
+        return Report.objects.raw("SELECT * FROM report ORDER BY " + order)
+
+
+class SearchView(APIView):
+    def post(self, request):
+        with connection.cursor() as cur:
+            # ruleid: sql-injection
+            cur.execute("SELECT * FROM report WHERE name = '%s'" % request.data["name"])
+            # ruleid: sql-injection
+            cur.execute("SELECT * FROM report WHERE name = '%s'" % request.query_params["name"])
+
+
+class ReportViewSet(viewsets.ModelViewSet):
+    def perform_create(self, serializer):
+        path = serializer.validated_data["path"]
+        # ruleid: path-traversal
+        open("/srv/reports/" + path)
+
+
+@api_view(["POST"])
+def run(request):
+    form = RunForm(request.POST)
+    if form.is_valid():
+        # ruleid: command-injection
+        os.system("run " + form.cleaned_data["command"])
+
+
+def upload(request):
+    upload = request.FILES["file"]
+    # Django keeps only the last part of the name.
+    # ok: path-traversal
+    open("/srv/uploads/" + upload.name, "wb")
