@@ -2,6 +2,7 @@ package dast
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,30 @@ func under(p, prefix string) bool {
 // twice. A path still changing after this many rounds is refused.
 const decodeRounds = 4
 
+// percentU: IIS reads "%u0061" as "a". No other server does, and no link needs it.
+var percentU = regexp.MustCompile(`%[uU][0-9a-fA-F]{4}`)
+
+// overlong: a byte pattern that isn't UTF-8 but that a lenient decoder reads
+// as a shorter character: C0 AE as ".". C0 and C1 are refused whatever
+// follows, since some don't look at that byte either.
+func overlong(s string) bool {
+	for i := range len(s) {
+		next := byte(0)
+		if i+1 < len(s) {
+			next = s[i+1]
+		}
+		switch c := s[i]; {
+		case c == 0xC0 || c == 0xC1,
+			c == 0xE0 && next >= 0x80 && next < 0xA0,
+			c == 0xF0 && next >= 0x80 && next < 0x90,
+			c == 0xF8 && next >= 0x80 && next < 0x88,
+			c == 0xFC && next >= 0x80 && next < 0x84:
+			return true
+		}
+	}
+	return false
+}
+
 // readings are the paths a server might take an escaped request path for:
 // as sent, and decoded each number of times, with "\" read as "/", ";params"
 // dropped and dot segments resolved. ok is false for a path nobody could
@@ -62,6 +87,9 @@ func readings(escaped string) (out []string, ok bool) {
 	}
 	cur := escaped
 	for range decodeRounds {
+		if percentU.MatchString(cur) {
+			return nil, false
+		}
 		add(cur)
 		plain := strings.ReplaceAll(cur, `\`, "/")
 		resolved(plain, add)
@@ -79,7 +107,7 @@ func readings(escaped string) (out []string, ok bool) {
 		if next == cur {
 			return out, true
 		}
-		if strings.IndexByte(next, 0) >= 0 {
+		if strings.IndexByte(next, 0) >= 0 || overlong(next) {
 			return nil, false
 		}
 		cur = next
@@ -145,6 +173,14 @@ func (s Scope) Path(escaped string) bool {
 		}
 	}
 	return true
+}
+
+// ExcludedPath reports whether path is under one of the exclude prefixes, in
+// any way a server might read it. It is for the requests Warden makes itself:
+// signing in may need a POST, and a page outside the included paths, but never
+// one that was excluded.
+func ExcludedPath(exclude []string, path string) bool {
+	return !Scope{Include: []string{"/"}, Exclude: exclude}.Path(path)
 }
 
 // Allows: method and escaped path are both in scope.

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -17,6 +18,7 @@ func FuzzScopePath(f *testing.F) {
 	for _, s := range []string{
 		"/shop/a", "/shop/%2e%2e/x", "/shop/x%/%2e%2e/admin", "/shop/..;/shop/admin", "/shop/%252e%252e/shop/admin", "/shop//admin", "/shop/a\\..\\admin",
 		"/shop/%61dmin%3fx", "/shop/ADMIN", "/shop/%5c..%5cadmin", "/shop/admin%20", "//shop/admin",
+		"/shop/%u0061dmin", "/shop/%25U0061dmin", "/shop/%u002e%u002e/x", "/shop%u002f..%u002fadmin", "/shop/%c0%ae%c0%ae/admin", "/shop/%f8%80%80%80%ae./x",
 	} {
 		f.Add(s)
 	}
@@ -28,6 +30,25 @@ func FuzzScopePath(f *testing.F) {
 			return d
 		})
 	}
+	// IIS decodes %uXXXX; old Java servers take two bytes for one character.
+	iis := func(s string) string {
+		return lenient(regexp.MustCompile(`%[uU][0-9a-fA-F]{4}`).ReplaceAllStringFunc(s, func(e string) string {
+			v, _ := strconv.ParseUint(e[2:], 16, 16)
+			return string(rune(v))
+		}))
+	}
+	overlong := func(s string) string {
+		s, out := lenient(s), []byte{}
+		for i := 0; i < len(s); i++ {
+			if (s[i] == 0xC0 || s[i] == 0xC1) && i+1 < len(s) {
+				out = append(out, s[i]<<6|s[i+1]&0x3f)
+				i++
+			} else {
+				out = append(out, s[i])
+			}
+		}
+		return string(out)
+	}
 	params := regexp.MustCompile(`;[^/]*`)
 	servers := []func(string) string{
 		path.Clean,
@@ -38,6 +59,9 @@ func FuzzScopePath(f *testing.F) {
 		func(s string) string { return path.Clean(params.ReplaceAllString(lenient(s), "")) },
 		func(s string) string { return path.Clean(lenient(params.ReplaceAllString(s, ""))) },
 		func(s string) string { return path.Clean(strings.SplitN(lenient(s), "?", 2)[0]) },
+		func(s string) string { return path.Clean(iis(s)) },
+		func(s string) string { return path.Clean(iis(iis(s))) },
+		func(s string) string { return path.Clean(overlong(s)) },
 		func(s string) string {
 			u, err := url.Parse("http://h" + s)
 			if err != nil {
