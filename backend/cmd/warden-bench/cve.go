@@ -27,15 +27,17 @@ import (
 // the functions its fix changed. A CVE is found when a finding of the right
 // class passes the way each data set's paper counts it (benchmarks/README.md).
 
-// cveSet is an entry of benchmarks/cve.json: a data set fetched at a pinned
-// commit and never committed here.
+// cveSet is an entry of benchmarks/cve.json: somebody's data set, fetched at a
+// pinned commit and never committed here, or Warden's own list (fresh.go).
 type cveSet struct {
 	Language string `json:"language"`
-	Repo     string `json:"repo"`
-	Commit   string `json:"commit"`
-	Format   string `json:"format"` // cwe-bench-java or pysastbench
-	Paper    string `json:"paper"`
-	License  string `json:"license"`
+	Repo     string `json:"repo,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+	// File: a data set that is committed here instead (benchmarks/<File>).
+	File    string `json:"file,omitempty"`
+	Format  string `json:"format"` // cwe-bench-java, pysastbench or warden-fresh
+	Paper   string `json:"paper,omitempty"`
+	License string `json:"license"`
 	// Pins: for a data set that names versions only in words, the commits
 	// they stand for (benchmarks/<Pins>).
 	Pins string `json:"pins,omitempty"`
@@ -59,9 +61,10 @@ type cve struct {
 	Skip       string  // why it can't be scored
 }
 
-// cweClass: the classes the two data sets cover.
+// cweClass: the classes the data sets cover.
 var cweClass = map[int]string{
 	22: "pathtraver", 77: "cmdi", 78: "cmdi", 79: "xss", 89: "sqli", 94: "codeinj", 502: "deserialization",
+	611: "xxe", 918: "ssrf", 1336: "codeinj",
 }
 
 var (
@@ -114,7 +117,9 @@ func loadMisses(root string) (map[string]map[string]string, error) {
 
 // markdownMisses counts why the missed CVEs of each data set are missed.
 func markdownMisses(scores []*cveScore, misses map[string]map[string]string) string {
-	if misses == nil {
+	// Nobody has read the misses of a set that is kept unseen, and nobody should.
+	scores = slices.DeleteFunc(slices.Clone(scores), func(s *cveScore) bool { return misses[s.Name] == nil })
+	if len(scores) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -359,6 +364,14 @@ func decodeStrict(raw []byte, v any) error {
 	return nil
 }
 
+// source is how a report names where the set comes from.
+func (e cveSet) source() string {
+	if e.File != "" {
+		return "benchmarks/" + e.File
+	}
+	return e.Repo + " @ " + e.Commit
+}
+
 func loadCVESets(root string) (map[string]cveSet, error) {
 	p := filepath.Join(root, "benchmarks/cve.json")
 	raw, err := os.ReadFile(p)
@@ -395,6 +408,12 @@ func (e cveSet) load(root, name string) ([]*cve, error) {
 			return nil, fmt.Errorf("%s: %w", e.Pins, err)
 		}
 		out, err = loadPySASTBench(read("RealworldDataset.csv"), pins)
+	case "warden-fresh":
+		raw, rerr := os.ReadFile(filepath.Join(root, "benchmarks", filepath.Base(e.File)))
+		if rerr != nil {
+			return nil, rerr
+		}
+		out, err = loadFresh(raw, name)
 	default:
 		return nil, fmt.Errorf("%s: unknown format %q", name, e.Format)
 	}
@@ -751,7 +770,7 @@ func runCVE(ctx context.Context, s *scanner, root string, names []string, sets m
 		}
 		scans = append(scans, res)
 		g := &groupScore{Name: name, Language: e.Language, Gated: true, Classes: map[string]*tally{}, Missed: []string{}, FalseAlarms: []string{}}
-		sc := &cveScore{Name: name, Source: e.Repo + " @ " + e.Commit, CWEs: map[int]*cweSum{}}
+		sc := &cveScore{Name: name, Source: e.source(), CWEs: map[int]*cweSum{}}
 		for _, v := range cves {
 			r := cveResult{ID: v.ID, CVE: v.CVE, CWE: v.CWE, Skip: v.Skip}
 			if v.Skip == "" {

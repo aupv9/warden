@@ -15,5 +15,17 @@
     "paper": "https://arxiv.org/html/2608.07026",
     "license": "none in the repository (the archive of its projects on Zenodo is CC BY 4.0); fetched to measure, never redistributed",
     "pins": "cve-python-pins.json"
+  },
+  "fresh-java": {
+    "language": "java",
+    "file": "cve-fresh.json",
+    "format": "warden-fresh",
+    "license": "OSV's data is CC BY 4.0; the labels are Warden's"
+  },
+  "fresh-python": {
+    "language": "python",
+    "file": "cve-fresh.json",
+    "format": "warden-fresh",
+    "license": "OSV's data is CC BY 4.0; the labels are Warden's"
   }
 }

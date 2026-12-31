@@ -34,6 +34,7 @@ const (
 	modeCases     = "cases"
 	modeCVE       = "cve"
 	modeRealworld = "realworld"
+	modeSelect    = "cve-select"
 )
 
 func main() {
@@ -49,10 +50,11 @@ func main() {
 
 func run() (bool, error) {
 	var root, mirror, image, runtime, local, extra, only, reportDir, rulesLabel string
-	var mode, cves string
+	var mode, cves, osv string
 	var update, rescore, whole bool
 	var parallel int
-	flag.StringVar(&mode, "mode", modeCases, "what to measure: cases (benchmark code), cve (real vulnerabilities) or realworld (read findings in mature projects)")
+	flag.StringVar(&mode, "mode", modeCases, "what to measure: cases (benchmark code), cve (real vulnerabilities) or realworld (read findings in mature projects); cve-select measures nothing: it picks benchmarks/cve-fresh.json from -osv")
+	flag.StringVar(&osv, "osv", "", "-mode cve-select: directory with OSV's Maven.zip and PyPI.zip")
 	flag.StringVar(&root, "root", "", "repository root (default: git toplevel of the working directory)")
 	flag.StringVar(&mirror, "mirror", "", "offline mirror whose opengrep/rules are measured (default ROOT/.cache/mirror)")
 	flag.StringVar(&image, "image", "", "local Opengrep scanner image (default: build scanners/opengrep/Dockerfile)")
@@ -66,12 +68,12 @@ func run() (bool, error) {
 	flag.BoolVar(&rescore, "rescore", false, "don't scan: score the SARIF an earlier run left in the report directory")
 	flag.StringVar(&cves, "cve", "", "-mode cve: comma-separated CVE ids to measure (default: all, the only run that is compared with the thresholds)")
 	flag.BoolVar(&whole, "whole-projects", false, "-mode cve: also scan each vulnerable project whole, for the number of alerts (hours)")
-	flag.IntVar(&parallel, "parallel", 1, "corpora scanned at a time; each uses two CPUs")
+	flag.IntVar(&parallel, "parallel", 1, "corpora, or with -mode realworld projects, scanned at a time; each uses two CPUs")
 	flag.Parse()
 	if update && rescore {
 		return false, errors.New("-update needs a fresh scan, not -rescore")
 	}
-	if !slices.Contains([]string{modeCases, modeCVE, modeRealworld}, mode) {
+	if !slices.Contains([]string{modeCases, modeCVE, modeRealworld, modeSelect}, mode) {
 		return false, fmt.Errorf("unknown -mode %q", mode)
 	}
 
@@ -85,6 +87,11 @@ func run() (bool, error) {
 	}
 	if root, err = filepath.Abs(root); err != nil {
 		return false, err
+	}
+	if mode == modeSelect {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return true, runSelect(ctx, root, osv)
 	}
 	if mirror == "" {
 		mirror = filepath.Join(root, ".cache/mirror")
@@ -144,7 +151,7 @@ func run() (bool, error) {
 	defer stop()
 
 	if mode != modeCases {
-		return runReal(ctx, s, rep, realOptions{mode: mode, root: root, only: only, cves: cves, reportDir: reportDir, update: update, whole: whole})
+		return runReal(ctx, s, rep, realOptions{mode: mode, root: root, only: only, cves: cves, reportDir: reportDir, update: update, whole: whole, parallel: parallel})
 	}
 
 	externals, err := loadExternals(filepath.Join(root, "benchmarks/corpora.json"))

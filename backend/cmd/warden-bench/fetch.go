@@ -145,49 +145,76 @@ func (s source) fetch(ctx context.Context, cache string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	repo, tree := filepath.Join(tmp, "git"), filepath.Join(tmp, "tree")
-	for _, args := range [][]string{
-		{"init", "-q", "--bare", repo},
-		{"-C", repo, "remote", "add", "origin", s.Repo},
-		{"-C", repo, "config", "remote.origin.promisor", "true"},
-		{"-C", repo, "config", "remote.origin.partialclonefilter", "blob:none"},
-		{"-C", repo, "fetch", "-q", "--depth", "1", "--no-tags", "--filter=blob:none", "origin", s.Commit},
-	} {
-		if err := gitRun(ctx, tmp, nil, args...); err != nil {
-			return "", fmt.Errorf("%s: %w", s.ID, err)
-		}
+	repo, err := s.clone(ctx, tmp, 1)
+	if err != nil {
+		return "", err
 	}
-	list := git(ctx, repo, nil, "ls-tree", "-r", "-z", "--full-tree", s.Commit)
-	var raw limitedBuffer
-	list.Stdout = &raw
-	if err := list.Run(); err != nil {
-		return "", fmt.Errorf("%s: git ls-tree: %w", s.ID, err)
+	raw, err := gitOutput(ctx, repo, "ls-tree", "-r", "-z", "--full-tree", s.Commit)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", s.ID, err)
 	}
-	blobs, err := s.parseTree(raw.Bytes())
+	blobs, err := s.parseTree(raw)
 	if err != nil {
 		return "", err
 	}
 	if len(blobs) == 0 {
 		return "", fmt.Errorf("%s: %w", s.ID, errNoFiles)
 	}
+	tree := filepath.Join(tmp, "tree")
+	if err := takeBlobs(ctx, repo, blobs, tree); err != nil {
+		return "", fmt.Errorf("%s: %w", s.ID, err)
+	}
+	return dir, os.Rename(tree, dir)
+}
+
+// clone makes a bare repository in tmp with the commit, that many commits deep,
+// and its trees; the files are only fetched by takeBlobs.
+func (s source) clone(ctx context.Context, tmp string, depth int) (string, error) {
+	repo := filepath.Join(tmp, "git")
+	for _, args := range [][]string{
+		{"init", "-q", "--bare", repo},
+		{"-C", repo, "remote", "add", "origin", s.Repo},
+		{"-C", repo, "config", "remote.origin.promisor", "true"},
+		{"-C", repo, "config", "remote.origin.partialclonefilter", "blob:none"},
+		{"-C", repo, "fetch", "-q", "--depth", strconv.Itoa(depth), "--no-tags", "--filter=blob:none", "origin", s.Commit},
+	} {
+		if err := gitRun(ctx, tmp, nil, args...); err != nil {
+			return "", fmt.Errorf("%s: %w", s.ID, err)
+		}
+	}
+	return repo, nil
+}
+
+func gitOutput(ctx context.Context, repo string, args ...string) ([]byte, error) {
+	cmd := git(ctx, repo, nil, args...)
+	var out limitedBuffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return out.Bytes(), nil
+}
+
+// takeBlobs fetches the blobs and writes them below tree, which it makes.
+func takeBlobs(ctx context.Context, repo string, blobs []blob, tree string) error {
 	var oids strings.Builder
 	for _, b := range blobs {
 		oids.WriteString(b.oid + "\n")
 	}
 	if err := gitRun(ctx, repo, strings.NewReader(oids.String()),
 		"fetch", "-q", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "--stdin", "origin"); err != nil {
-		return "", fmt.Errorf("%s: %w", s.ID, err)
+		return err
 	}
 	if err := os.Mkdir(tree, 0o755); err != nil {
-		return "", err
+		return err
 	}
 	cat := git(ctx, repo, strings.NewReader(oids.String()), "cat-file", "--batch")
 	pipe, err := cat.StdoutPipe()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := cat.Start(); err != nil {
-		return "", err
+		return err
 	}
 	werr := writeBlobs(tree, blobs, bufio.NewReader(pipe))
 	cancelled := werr != nil
@@ -197,10 +224,7 @@ func (s source) fetch(ctx context.Context, cache string) (string, error) {
 	if err := cat.Wait(); err != nil && !cancelled {
 		werr = err
 	}
-	if werr != nil {
-		return "", fmt.Errorf("%s: %w", s.ID, werr)
-	}
-	return dir, os.Rename(tree, dir)
+	return werr
 }
 
 // limitedBuffer refuses to grow past maxTreeBytes.

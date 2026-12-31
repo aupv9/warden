@@ -327,6 +327,12 @@ func TestCVESetsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, e := range sets {
+		if e.File != "" {
+			if filepath.Base(e.File) != e.File || e.Repo != "" || e.License == "" {
+				t.Errorf("%s: %+v", name, e)
+			}
+			continue
+		}
 		if (source{ID: name, Repo: e.Repo, Commit: e.Commit}).check() != nil || e.License == "" || e.Paper == "" {
 			t.Errorf("%s: %+v", name, e)
 		}

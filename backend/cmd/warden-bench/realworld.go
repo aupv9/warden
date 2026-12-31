@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/aupv9/warden/backend/internal/domain/severity"
 )
@@ -144,7 +146,7 @@ type rwScore struct {
 }
 
 // runRealworld scans each labelled project whole, as a user's upload would be.
-func runRealworld(ctx context.Context, s *scanner, root string, only []string) (*rwScore, *scoreboard, []*scanResult, error) {
+func runRealworld(ctx context.Context, s *scanner, root string, only []string, parallel int) (*rwScore, *scoreboard, []*scanResult, error) {
 	labels, err := loadLabels(filepath.Join(root, "benchmarks/realworld"))
 	if err != nil {
 		return nil, nil, nil, err
@@ -168,11 +170,27 @@ func runRealworld(ctx context.Context, s *scanner, root string, only []string) (
 	score := &rwScore{Projects: projects, Lost: []string{}}
 	var scans []*scanResult
 	found := map[rwKey]bool{} // labelled findings that are High or above now
-	for _, p := range projects {
-		res, err := p.scan(ctx, s, filepath.Join(root, ".cache/bench/realworld"))
-		if ctx.Err() != nil {
-			return nil, nil, nil, ctx.Err()
-		}
+	results, errs := make([]*scanResult, len(projects)), make([]error, len(projects))
+	slots := make(chan struct{}, max(1, parallel))
+	var wg sync.WaitGroup
+	for i, p := range projects {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if ctx.Err() != nil {
+				return
+			}
+			started := time.Now()
+			results[i], errs[i] = p.scan(ctx, s, filepath.Join(root, ".cache/bench/realworld"))
+			fmt.Fprintf(os.Stderr, "==> %s: %.0f s\n", p.Repo, time.Since(started).Seconds())
+		})
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return nil, nil, nil, ctx.Err()
+	}
+	for i, p := range projects {
+		res, err := results[i], errs[i]
 		if err != nil {
 			// Out of the score with all its labels; the count is reported.
 			p.Error = fmt.Sprintf("%.300s", err)
