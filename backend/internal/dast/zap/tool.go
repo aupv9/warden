@@ -388,7 +388,15 @@ func (p *plan) retest() error {
 	described := p.in.Spec != nil && (slices.ContainsFunc(p.in.Spec.Operations, func(o apispec.Operation) bool {
 		return o.Method == r.Method && dast.Template(o.Path, p.in.Spec.Templates()) == r.Path
 	}) || p.in.Spec.SDL != "" && r.Method == "POST" && dast.Template(escapePath(p.in.Spec.GraphQLPath), p.in.Spec.Templates()) == r.Path)
-	if described {
+	// Stored input shows on other pages than the one it was sent to, and
+	// nothing tells which that was.
+	stored := needs[plugin] != nil
+	if stored {
+		if err := p.describe(nil); err != nil {
+			return err
+		}
+		p.spider()
+	} else if described {
 		if err := p.describe(r); err != nil {
 			return err
 		}
@@ -401,9 +409,8 @@ func (p *plan) retest() error {
 	}
 	p.wait()
 	if rl.active {
-		// Stored input shows on other pages than the one it was sent to.
 		ctx := ctxSite
-		if needs[plugin] == nil {
+		if !stored {
 			ctx = ctxEndpoint
 			path := strings.TrimSuffix(r.Path, "/")
 			re, last := regexp.QuoteMeta(p.in.Origin.String()), 0
