@@ -299,12 +299,12 @@ func scannedFiles(stderr string) error {
 	return nil
 }
 
-// resolveImage returns the immutable id of a local image, building Warden's
-// own Dockerfile when ref is empty.
-func resolveImage(root, ref string) (string, error) {
+// resolveImage returns the immutable id of a local image of the tool, building
+// Warden's own Dockerfile when ref is empty.
+func resolveImage(root, tool, ref string) (string, error) {
 	if ref == "" {
-		ref = "warden/opengrep:bench"
-		cmd := exec.Command("docker", "build", "-q", "-f", "scanners/opengrep/Dockerfile", "-t", ref, ".")
+		ref = "warden/" + tool + ":bench"
+		cmd := exec.Command("docker", "build", "-q", "-f", "scanners/"+tool+"/Dockerfile", "-t", ref, ".")
 		cmd.Dir, cmd.Stderr = root, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return "", fmt.Errorf("build %s: %w", ref, err)

@@ -51,8 +51,15 @@ func main() {
 func run() (bool, error) {
 	var root, mirror, image, runtime, local, extra, only, reportDir, rulesLabel string
 	var mode, cves, osv string
-	var update, rescore, whole bool
-	var parallel int
+	var tools, joernImage, shard string
+	var update, rescore, whole, flowRetry, flowSampled bool
+	var parallel, flowScans int
+	flag.StringVar(&tools, "tools", toolOpengrep, "opengrep, or opengrep,joern to also measure Joern alone and with Opengrep; joern alone scans without scoring (-mode cve)")
+	flag.StringVar(&joernImage, "joern-image", "", "local Joern scanner image (default: build scanners/joern/Dockerfile)")
+	flag.BoolVar(&flowSampled, "flow-sample", false, "-mode cve: Joern on a fixed random sample of each data set, for all numbers with Joern; only a run on all CVEs is compared with the thresholds")
+	flag.IntVar(&flowScans, "flow-scans", -1, "make at most so many new Joern scans (0: score the kept ones; below 0: no limit). Every scan is kept under .cache/bench/flow, and the next run goes on from there")
+	flag.BoolVar(&flowRetry, "flow-retry", false, "scan again what Joern ran out of time or memory on, or failed on")
+	flag.StringVar(&shard, "flow-shard", "", "-tools joern: i/n, the i-th of n parts of the scans, for several machines")
 	flag.StringVar(&mode, "mode", modeCases, "what to measure: cases (benchmark code), cve (real vulnerabilities) or realworld (read findings in mature projects); cve-select measures nothing: it picks benchmarks/cve-fresh.json from -osv")
 	flag.StringVar(&osv, "osv", "", "-mode cve-select: directory with OSV's Maven.zip and PyPI.zip")
 	flag.StringVar(&root, "root", "", "repository root (default: git toplevel of the working directory)")
@@ -65,16 +72,34 @@ func run() (bool, error) {
 	flag.StringVar(&reportDir, "report", "", "where results.json, results.md and the SARIF files go (default ROOT/reports/bench)")
 	flag.StringVar(&rulesLabel, "rules-label", "", "how the report names the rules (default: the mirror manifest's version)")
 	flag.BoolVar(&update, "update", false, "accept the results: rewrite benchmarks/thresholds.json and the README's table")
-	flag.BoolVar(&rescore, "rescore", false, "don't scan: score the SARIF an earlier run left in the report directory")
+	flag.BoolVar(&rescore, "rescore", false, "don't run Opengrep: score the SARIF an earlier run left in the report directory")
 	flag.StringVar(&cves, "cve", "", "-mode cve: comma-separated CVE ids to measure (default: all, the only run that is compared with the thresholds)")
 	flag.BoolVar(&whole, "whole-projects", false, "-mode cve: also scan each vulnerable project whole, for the number of alerts (hours)")
-	flag.IntVar(&parallel, "parallel", 1, "corpora, or with -mode realworld projects, scanned at a time; each uses two CPUs")
+	flag.IntVar(&parallel, "parallel", 1, "corpora, or with -mode realworld and for Joern projects, scanned at a time; each uses two CPUs, and with Joern up to 4 GB")
 	flag.Parse()
 	if update && rescore {
 		return false, errors.New("-update needs a fresh scan, not -rescore")
 	}
 	if !slices.Contains([]string{modeCases, modeCVE, modeRealworld, modeSelect}, mode) {
 		return false, fmt.Errorf("unknown -mode %q", mode)
+	}
+	withJoern := tools != toolOpengrep
+	flowOnly := tools == toolJoern
+	o := flowOptions{sample: flowSampled, shard: 1, shards: 1}
+	switch {
+	case !slices.Contains([]string{toolOpengrep, toolOpengrep + "," + toolJoern, toolJoern}, tools):
+		return false, fmt.Errorf("unknown -tools %q", tools)
+	case withJoern && mode != modeCases && mode != modeCVE:
+		return false, fmt.Errorf("-mode %s doesn't take joern", mode)
+	case flowOnly && mode != modeCVE:
+		return false, errors.New("-tools joern is for -mode cve: other results need Opengrep's")
+	case flowOnly && update:
+		return false, errors.New("-update needs -tools opengrep,joern")
+	}
+	if shard != "" {
+		if n, err := fmt.Sscanf(shard, "%d/%d", &o.shard, &o.shards); n != 2 || err != nil || o.shard < 1 || o.shard > o.shards || o.shards > 100 || !flowOnly {
+			return false, fmt.Errorf("-flow-shard %q: i/n, with -tools joern", shard)
+		}
 	}
 
 	var err error
@@ -93,6 +118,33 @@ func run() (bool, error) {
 		defer stop()
 		return true, runSelect(ctx, root, osv)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if reportDir == "" {
+		reportDir = filepath.Join(root, "reports/bench")
+	}
+	if err := os.MkdirAll(reportDir, 0o755); err != nil {
+		return false, err
+	}
+	base := filepath.Join(root, ".cache/bench")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return false, err
+	}
+	var flow *flowScanner
+	if withJoern {
+		work, err := os.MkdirTemp(base, "warden-bench-")
+		if err != nil {
+			return false, err
+		}
+		defer os.RemoveAll(work)
+		o.fetchCache = filepath.Join(work, "fetch")
+		if flow, err = newFlowScanner(root, joernImage, runtime, work, flowScans, parallel, flowRetry); err != nil {
+			return false, err
+		}
+	}
+	if flowOnly {
+		return true, scanOnly(ctx, flow, root, only, cves, reportDir, o)
+	}
 	if mirror == "" {
 		mirror = filepath.Join(root, ".cache/mirror")
 	}
@@ -101,12 +153,6 @@ func run() (bool, error) {
 	}
 	if st, err := os.Stat(filepath.Join(mirror, "opengrep/rules")); err != nil || !st.IsDir() {
 		return false, fmt.Errorf("no opengrep/rules in the mirror %s", mirror)
-	}
-	if reportDir == "" {
-		reportDir = filepath.Join(root, "reports/bench")
-	}
-	if err := os.MkdirAll(reportDir, 0o755); err != nil {
-		return false, err
 	}
 	if rulesLabel == "" {
 		rulesLabel = "without a manifest"
@@ -131,11 +177,7 @@ func run() (bool, error) {
 		if s.local, err = filepath.Abs(local); err != nil {
 			return false, err
 		}
-	} else if s.image, err = resolveImage(root, image); err != nil {
-		return false, err
-	}
-	base := filepath.Join(root, ".cache/bench")
-	if err := os.MkdirAll(base, 0o755); err != nil {
+	} else if s.image, err = resolveImage(root, toolOpengrep, image); err != nil {
 		return false, err
 	}
 	if s.local != "" {
@@ -147,11 +189,9 @@ func run() (bool, error) {
 		return false, err
 	}
 	defer os.RemoveAll(s.work)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	if mode != modeCases {
-		return runReal(ctx, s, rep, realOptions{mode: mode, root: root, only: only, cves: cves, reportDir: reportDir, update: update, whole: whole, parallel: parallel})
+		return runReal(ctx, s, rep, realOptions{mode: mode, root: root, only: only, cves: cves, reportDir: reportDir, update: update, whole: whole, parallel: parallel, flow: flow, flowOptions: o})
 	}
 
 	externals, err := loadExternals(filepath.Join(root, "benchmarks/corpora.json"))
@@ -168,6 +208,7 @@ func run() (bool, error) {
 		names = strings.Split(only, ",")
 	}
 	var corpora []*corpus
+	var units []*flowUnit
 	var cases []testCase
 	for _, n := range names {
 		var c *corpus
@@ -180,6 +221,13 @@ func run() (bool, error) {
 		}
 		if err != nil {
 			return false, err
+		}
+		if flow != nil {
+			u, err := flowUnits(c, externals[n], filepath.Join(root, ".cache/bench/corpora", n+"-"+externals[n].Commit))
+			if err != nil {
+				return false, err
+			}
+			units = append(units, u...)
 		}
 		corpora, cases = append(corpora, c), append(cases, c.Cases...)
 	}
@@ -210,6 +258,14 @@ func run() (bool, error) {
 
 	board := score(cases, findings)
 	rep.addGroups(board)
+	if flow != nil {
+		fc, err := runFlowCases(ctx, flow, units, cases, findings)
+		if err != nil {
+			return false, err
+		}
+		rep.Flow = flow.report()
+		rep.Flow.Cases = fc
+	}
 	thresholdsPath := filepath.Join(root, "benchmarks/thresholds.json")
 	limits, err := loadThresholds(thresholdsPath)
 	if err != nil {
@@ -233,6 +289,12 @@ func run() (bool, error) {
 			}
 		}
 		limits.update(board)
+		if rep.Flow != nil {
+			if f := rep.Flow.Cases.failed; len(f) > 0 {
+				return false, fmt.Errorf("-update: %s", strings.Join(f, "; "))
+			}
+			limits.update(rep.Flow.Cases.boards[rowBoth])
+		}
 		if err := writeJSON(thresholdsPath, limits); err != nil {
 			return false, err
 		}
@@ -240,14 +302,26 @@ func run() (bool, error) {
 			if err := updateReadme(filepath.Join(root, "benchmarks/README.md"), "results", rep.markdown()); err != nil {
 				return false, err
 			}
+			if rep.Flow != nil {
+				if err := updateReadme(filepath.Join(root, "benchmarks/README.md"), "joern-results", rep.flowMarkdown()); err != nil {
+					return false, err
+				}
+			}
 		}
 	}
 	rep.Failures = append(limits.check(board, names), unanalyzed(results)...)
+	if rep.Flow != nil {
+		rep.Failures = append(rep.Failures, rep.Flow.Cases.failed...)
+		rep.Failures = append(rep.Failures, limits.check(rep.Flow.Cases.boards[rowBoth], flowCorpora(names))...)
+	}
 
 	if err := writeJSON(filepath.Join(reportDir, "results.json"), rep); err != nil {
 		return false, err
 	}
 	table := rep.markdown()
+	if rep.Flow != nil {
+		table += "\n" + rep.flowMarkdown()
+	}
 	for _, f := range rep.Failures {
 		table += "\n- REGRESSION: " + f
 	}

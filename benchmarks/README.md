@@ -1,7 +1,7 @@
 # Detection benchmark
 
 Measures what Warden's Opengrep scan finds and what it flags wrongly, on code whose answers are
-known. CI runs it on every pull request (job `bench`) and fails when a result is worse than
+known, and what the optional [Joern](#joern) scan adds. CI runs it on every pull request (job `bench`) and fails when a result is worse than
 [`thresholds.json`](thresholds.json).
 
 ## Run it
@@ -30,6 +30,8 @@ scripts/bench.sh cve -corpus cve-java -whole-projects       # also every file of
 scripts/bench.sh realworld -parallel 2                      # the projects with labelled findings, 1.5 hours or more
 scripts/bench.sh fresh                                      # pick the CVEs of cve-fresh.json again (no scan)
 ```
+
+Both `scripts/bench.sh` and `scripts/bench.sh cve` take `-tools opengrep,joern` ([below](#joern)).
 
 After a rule change that moves the results, run `-update` and commit the diff of `thresholds.json`:
 it shows reviewers what the change costs and gains.
@@ -98,7 +100,8 @@ the rules, and a labelled finding that is gone from one is left out of the score
 - Warden's corpus is small. A language's number says whether a class is covered at all, and a point
   of difference between two languages means nothing.
 - Flows across files are out of reach for Opengrep. `warden-interfile` shows that limit; a hit there
-  comes from a rule that flags the sink alone, which then flags the safe twin too.
+  comes from a rule that flags the sink alone, which then flags the safe twin too. With Joern these cases
+  have thresholds.
 - The CWE has to be right. Some upstream rules find the bug and label it as another (a shell command as
   CWE-94, `eval` as CWE-78, a tainted query as CWE-704). They count as missed, because Warden's filters
   and compliance reports would file them wrongly as well.
@@ -443,3 +446,55 @@ Where detection stood before v0.8's own rules, as recall / false positive rate:
   machine under heavy load (load average 30 to 40 on 4 cores). Opengrep reported no timeout in any of
   them, so the scores stand; scan times don't. `warden` with `--taint-intrafile` was repeated in the
   sandbox image, with identical scores.
+
+## Joern
+
+Joern follows data from file to file, in Java, Kotlin and Python. It is optional in Warden, so it is optional here:
+
+```sh
+scripts/bench.sh -tools opengrep,joern                       # the benchmark cases
+scripts/bench.sh cve -tools opengrep,joern -flow-sample -parallel 2   # Joern on a random sample of the CVEs: 2 to 4 hours
+scripts/bench.sh cve -tools opengrep,joern -parallel 2       # on all of them: a day
+scripts/bench.sh cve -tools joern -flow-scans 20             # only make the next 20 scans
+scripts/bench.sh cve -tools opengrep,joern -flow-scans 0     # only score the scans there are
+```
+
+`-joern-image` names a local image; without it `scanners/joern/Dockerfile` is built. Each scan's result is kept in `.cache/bench/flow`, under
+a hash of the code, the image (its rules are inside), the command and its limits, so a run that was stopped goes on where it was, and a change
+of any of these scans again. How Joern ended is a result too: a scan that ran out of time or memory isn't tried again without `-flow-retry`.
+Errors of Docker or of a download are never kept. A project's files are deleted after its scan. A scan has 2 CPUs and 4 GB, so `-parallel 2` needs
+a machine with 4 CPUs and more than 8 GB.
+
+What is different from Opengrep's part:
+
+- A flow can go through any file, so Joern gets every file of the language at the commit, at both versions. Files of other
+  languages, and files over 5 MB, stay behind. The labelled files alone, which are enough for Opengrep, would show Joern as worse than it is.
+- The benchmark cases are scanned with the code around them (OWASP's helpers), in the layout of the project they come from.
+- **A hit is what it is for Opengrep.** In Java any step of a finding's flow may be in a labelled function (IRIS's rule), in Python only the line that is
+  reported (PySASTBench's rule), which for Joern is the dangerous call. So the numbers can be set against Opengrep's and, as roughly as
+  before, the papers'. In Python the fix is often where the data comes in, though, and a flow from there into another file is then a miss. The columns "any step of a
+  flow" count these, for both tools. They are for reading next to the others, not next to a paper: a wider rule finds more by itself.
+- The fixed version counts the other way by the same rule, in every row. It is scanned only where Joern hit the vulnerable version; elsewhere it counts as not
+  flagged by Joern, which the text below the table counts.
+- The sample is 20 CVEs of `cve-java` and of `cve-python` and 10 of each fresh set: the first by a hash of their ids. It was fixed before any scan with the rules it measures.
+  With so few, read the interval, not the share. It has no thresholds.
+- "both" scores the findings of the two together, as a scan reports them. It can't find less than Opengrep alone, so what to look at is what the false positives cost.
+- A version that Joern has no report for (out of time, out of memory, failed, larger than an upload may be) counts as nothing found, and so does a report that the worker would refuse. A project that can't be fetched is in none of the rows.
+- All three rows are over the same CVEs, those that Joern was run on.
+
+The thresholds of both tools together are named `<corpus>+joern` and apply only to runs with Joern, for a data set of CVEs only when at most one in
+twenty of its versions is missing. The flows through two files (`warden-interfile`) are among them.
+
+At night the scans are split over 8 jobs (`-flow-shard 1/8` …) and scored in one more. They are made again only when the engine, its rules, its limits or the CVEs changed.
+
+### Benchmark cases with Joern
+
+<!-- joern-results:begin (written by warden-bench -update) -->
+Not measured yet.
+<!-- joern-results:end -->
+
+### Real CVEs with Joern
+
+<!-- cve-joern-results:begin (written by warden-bench -update) -->
+Not measured yet.
+<!-- cve-joern-results:end -->
