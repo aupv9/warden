@@ -1,5 +1,9 @@
 package warden.flow
 
+import io.shiftleft.codepropertygraph.generated.Cpg
+import io.shiftleft.codepropertygraph.generated.nodes.Method
+import io.shiftleft.semanticcpg.language.*
+
 import java.nio.file.{Files, Path}
 import java.util.concurrent.TimeUnit
 import scala.jdk.CollectionConverters.*
@@ -20,7 +24,7 @@ object EngineTest {
     specs()
     text()
     val dir = Files.createTempDirectory("engine-test")
-    try uploads(Path.of(args(0)).toAbsolutePath, dir)
+    try { crashes(Path.of(args(0)), dir); uploads(Path.of(args(0)).toAbsolutePath, dir) }
     finally Using.resource(Files.walk(dir))(_.iterator.asScala.toList.reverse.foreach(Files.deleteIfExists(_)))
     if (bad > 0) { println(s"$bad failed"); sys.exit(1) }
   }
@@ -71,6 +75,38 @@ object EngineTest {
     check("a call without an end", end("f(" * 50_000, "f").isEmpty)
     check("a string without an end", end("f(\"" + "x" * 50_000, "f").isEmpty)
     check("depth", Lexer("((\"(((\"))", "java").depth == 2)
+  }
+
+  // --- crashes in Joern --------------------------------------------------------------------------------------
+
+  private def crashes(rules: Path, dir: Path): Unit = {
+    val src = Files.createDirectories(dir.resolve("crashes"))
+    val names = List("a.py", "bad.py", "c.py", "d.py", "e.py")
+    names.foreach(n => Files.writeString(src.resolve(n), s"import os\ndef good(x):\n    y = x\ndef boom_${n.head}(x):\n    y = x\n"))
+    val spec = Spec.parse(Files.readString(rules.resolve("python.json")), "python")
+    // A case that Joern's passes didn't think of, in one file.
+    val f = new PythonFrontend {
+      override protected def overlays(cpg: Cpg): Unit = {
+        if (cpg.file.name.exists(_ == "bad.py")) throw new NoSuchElementException("next on empty iterator")
+        super.overlays(cpg)
+      }
+    }
+    val g = f.graph(src, names, spec)
+    check("a file that makes a pass crash is left out and named", g.lost == Map("bad.py" -> Lost.Tool) && g.cpg.file.name.toSet.intersect(names.toSet) == (names.toSet - "bad.py"), g.lost)
+    // The same in one method's data flow.
+    Dropped.methods.clear()
+    new DataFlow(g.cpg, new LibrarySemantics(g.cpg, List(Nil))) {
+      override def compute(diff: DiffGraphBuilder, m: Method): Unit =
+        if (m.name == "boom_c") throw new NoSuchElementException("next on empty iterator") else super.compute(diff, m)
+    }.createAndApply()
+    check("a method whose data flow crashes is named", Dropped.methods.asScala.toList.map(_.split('.').last) == List("boom_c"), Dropped.methods)
+    g.cpg.close()
+    // A type reference without a type made Joern's data flow fail for its method: those of Python's builtins have none.
+    val refs = Files.createDirectories(dir.resolve("typeref"))
+    Files.writeString(refs.resolve("a.py"), "class A:\n    class B: pass\ndef f(o):\n    return int.x, type(o).y, A.B.z, list[int].z\n")
+    val jg = PythonFrontend.graph(refs, List("a.py"), spec)
+    check("every type reference has a type", jg.lost.isEmpty && jg.cpg.typeRef.nonEmpty && jg.cpg.typeRef.forall(_._evalTypeOut.nonEmpty), jg.lost)
+    jg.cpg.close()
   }
 
   // --- uploads ----------------------------------------------------------------------------------------------
@@ -131,7 +167,7 @@ object EngineTest {
     sh.directory(names.toFile).start().waitFor()
     val r1 = scan(rules, names)
     val want = (odd.map(n => s"$n:4") ++ List("build/fixtures/target/test/K.kt:2", ".idea/J.java:2")).sorted
-    check("every regular file is scanned, whatever its name; no link is followed", r1.exit == 0 && r1.places == want &&
+    check("every regular file is scanned, whatever its name; no link is followed", r1.exit == 10 && r1.places == want &&
       r1.language("python").get("files").num == odd.size + 1 && r1.language("java").get("files").num == 3, s"missing ${want.diff(r1.places)}, extra ${r1.places.diff(want)}, $r1")
     check("a name that isn't UTF-8 is reported", r1.list("tool_error") == List("bad\uFFFDname.py"), r1)
     check("no text of the upload in the log", !List("evil", "slash", "venv", "RequestParam", "passwd").exists(r1.log.contains), r1.log)
@@ -173,7 +209,7 @@ object EngineTest {
     val slow = tree("slow")("Good.java" -> javaSink("Good"),
       "Slow.java" -> javaSink("Slow", (1 to 400).map(i => s"void m$i(int a) { int x = ${"a+" * 950}a; }").mkString("\n")))
     val r6 = scan(rules, slow, worker = "-Xmx1500m -Xss64m -Dwarden.slowest=5000", budget = 60)
-    check("a file that takes too long is left out", r6.exit == 0 && r6.places == List("Good.java:2") && r6.list("timeout") == List("Slow.java"), r6)
+    check("a file that takes too long is left out", r6.exit == 10 && r6.places == List("Good.java:2") && r6.list("timeout") == List("Slow.java"), r6)
 
     // What the upload brings along isn't run: a jar with a class of the engine's own name, services, a compiler plugin.
     val canary = dir.resolve("canary")
@@ -194,6 +230,16 @@ object EngineTest {
     val r3 = scan(rules, evil)
     check("nothing of the upload runs", r3.exit == 0 && !Files.exists(canary) && r3.places == List("Good.java:2", "k.kt:2", "p.py:4"), r3)
     check("the upload isn't touched", Using.resource(Files.walk(evil))(_.iterator.asScala.map(p => p -> Files.getLastModifiedTime(p)).toMap) == before)
+
+    // A method with more definitions than Joern computes, and a graph that doesn't fit into memory.
+    val long = tree("long")("Good.java" -> javaSink("Good"),
+      "Long.java" -> javaSink("Long", s"void l() { ${(1 to 4500).map(i => s"int x$i = f($i, x${math.max(1, i - 1)});").mkString("\n")} }"))
+    val r7 = scan(rules, long)
+    check("a method that Joern skips is named", r7.exit == 10 && r7.list("tool_error") == List("Long.java") && r7.places.contains("Good.java:2"), r7)
+    val big = tree("big")((("src/good.py" -> pythonSink) +: (1 to 600).map(i => s"venv/lib/m$i.py" -> (1 to 150).map(j => s"def f$j(a, b):\n    c = [a, b, $j]\n    return g(c, x=a.b.c(b))\n").mkString)) *)
+    val r8 = scan(rules, big, worker = "-Xmx400m -Xss64m")
+    check("too much for the memory: the project's own code is scanned, the rest is named", r8.exit == 10 && r8.places == List("src/good.py:4") &&
+      r8.list("tool_error").size > 100 && r8.list("tool_error").forall(_.startsWith("venv/")) && !r8.complete("python"), r8)
 
     // Out of memory, out of time.
     val three = tree("three")("Good.java" -> javaSink("Good"), "k.kt" -> kotlinSink, "p.py" -> pythonSink)
