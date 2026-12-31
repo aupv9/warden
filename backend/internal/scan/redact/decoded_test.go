@@ -208,3 +208,26 @@ func TestRedactMasksSecretRebuiltByReplacementChar(t *testing.T) {
 		assertNoReading(t, out, secret, form)
 	}
 }
+
+// A "secret" of mask characters only is found again in every mask. Masking it
+// made strings four times longer each round ("*"), or ended the search before
+// another secret was decoded ("****").
+func TestSecretOfMaskCharacters(t *testing.T) {
+	c := st.Commit{SHA: strings.Repeat("a1", 20), Date: "2026-10-28T21:36:59Z"}
+	for _, stars := range []string{"*", "**", "***", "****", "*****", strings.Repeat("*", 12), strings.Repeat("*", 40)} {
+		r1 := st.HistoryResult("rule-a", "a.py", 1, stars, c)
+		r2 := st.HistoryResult("rule-b", "b.py", 2, st.FakeSecret, c)
+		r1["message"] = st.M{"text": "**** " + pct(st.FakeSecret, 'U') + " * " + pct(pct(st.FakeSecret, 'l'), 'U')}
+		out, err := redact.Doc(st.RoundTrip(st.Doc([]any{r1, r2})), st.HMACKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, ok := leaked(out, []string{st.FakeSecret}); ok {
+			t.Errorf("%q hides the secret in %q", stars, s)
+		}
+		msg := out["runs"].([]any)[0].(st.M)["results"].([]any)[0].(st.M)["message"].(st.M)["text"].(string)
+		if len(msg) > 200 {
+			t.Errorf("%q: the message has %d bytes", stars, len(msg))
+		}
+	}
+}

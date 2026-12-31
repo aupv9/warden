@@ -45,6 +45,12 @@ All notable changes to Warden are listed here. The format follows
   no network; a dynamic scanner never gets an upload or source code and reaches only its own scan's
   egress proxy. Scans of uploads run as before.
 
+### Fixed
+
+- **Redaction.** A finding whose secret is only `*` characters (`****`, as an organization's own rule may match)
+  could keep another secret that the same text holds percent-encoded from being masked. One of one to
+  three `*` made the redactor run out of memory, which failed the scan.
+
 ## [0.7.0-alpha.1] - 2026-11-04
 
 ### Added

@@ -493,8 +493,9 @@ func FuzzTarget(f *testing.F) {
 		if ip, err := netip.ParseAddr(u.Hostname()); err == nil || !strings.EqualFold(u.Hostname(), o.Host) || u.User != nil || u.Port() != "" && u.Port() != "80" || u.Fragment != "" {
 			t.Fatalf("%q was taken for %v (%v)", target, o, ip)
 		}
-		if p := u.EscapedPath(); p != r.path && p != "" {
-			t.Fatalf("path %q, not %q", r.path, p)
+		// Not EscapedPath: that spells a path its own way when a character should have been escaped.
+		if p, err := url.PathUnescape(r.path); err != nil || p != u.Path && u.Path != "" {
+			t.Fatalf("path %q, not %q (%v)", r.path, u.Path, err)
 		}
 	})
 }
