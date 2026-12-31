@@ -16,10 +16,14 @@
 #   - namespace warden-sandbox: Pod Security "restricted", a default-deny
 #     NetworkPolicy, and the mirror as a read-only claim (a hostPath volume
 #     of the node, mounted from $MIRROR);
-#   - namespace warden-open: no policy, for the canary's negative test.
+#   - namespace warden-dast: the chart's policies for dynamic scans, without
+#     private targets; a stand-in for their proxy and scanners is built from
+#     testdata/egressfake;
+#   - namespace warden-open: no policy, for the canary's negative test, and a
+#     listening Pod nobody may reach.
 #
 # It writes the test's settings to $OUT (default .cache/kind/env) and prints
-# how to run the test. Needs docker, kubectl, curl, jq, and the mirror
+# how to run the test. Needs docker, kubectl, curl, jq, go, and the mirror
 # (scripts/sync-mirror.sh). Linux x86_64 (CI) and arm64 (e.g. Colima).
 #
 #   scripts/kind-gvisor.sh            create (or reuse) the cluster
@@ -63,6 +67,7 @@ REGISTRY_PORT="${REGISTRY_PORT:-5001}"
 
 die() { echo "kind-gvisor: $*" >&2; exit 1; }
 for c in docker kubectl curl jq; do command -v "$c" >/dev/null || die "needs $c"; done
+[ -n "$MODE" ] || command -v go >/dev/null || die "needs go"
 
 mkdir -p "$STATE/bin"
 KIND="$(command -v kind || true)"
@@ -265,6 +270,52 @@ spec:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: warden-dast
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# As deploy/helm/warden/templates/dast.yaml renders them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: warden-dast}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dast-scanner, namespace: warden-dast}
+spec:
+  podSelector: {matchLabels: {warden.role: dast-scanner}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{port: 3128, protocol: TCP}]
+      to: [{podSelector: {matchLabels: {warden.role: dast-egress}}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dast-egress, namespace: warden-dast}
+spec:
+  podSelector: {matchLabels: {warden.role: dast-egress}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: 3128, protocol: TCP}]
+      from: [{podSelector: {matchLabels: {warden.role: dast-scanner}}}]
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+      to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+    - ports: [{protocol: TCP}]
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 127.0.0.0/8]
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: warden-open
   labels:
     pod-security.kubernetes.io/enforce: restricted
@@ -291,7 +342,7 @@ spec:
 EOF
 
 echo "==> the worker's identity: the chart's Role, nothing cluster-wide"
-for ns in warden-sandbox warden-open; do
+for ns in warden-sandbox warden-dast warden-open; do
   k apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: ServiceAccount
@@ -329,9 +380,9 @@ kw config use-context worker
 chmod 600 "$WORKER_KUBECONFIG"
 
 # push builds an image, pushes it to the local registry and prints name@digest.
-push() { # name dockerfile
+push() { # name dockerfile [context]
   local ref="localhost:${REGISTRY_PORT}/$1:kube-test"
-  docker build -q -f "$2" -t "$ref" "$ROOT" >/dev/null
+  docker build -q -f "$2" -t "$ref" "${3:-$ROOT}" >/dev/null
   docker push -q "$ref" >/dev/null
   docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | grep -m1 "^localhost:${REGISTRY_PORT}/$1@"
 }
@@ -339,6 +390,29 @@ echo "==> images (warden, gitleaks, opengrep) into the local registry"
 IO_IMAGE="$(push warden "$ROOT/backend/Dockerfile")"
 GITLEAKS="$(push warden-gitleaks "$ROOT/scanners/gitleaks/Dockerfile")"
 OPENGREP="$(push warden-opengrep "$ROOT/scanners/opengrep/Dockerfile")"
+# egressfake as warden-egress, with the warden-sandbox-io its Pod idles in.
+fake="$STATE/egressfake"
+mkdir -p "$fake"
+goarch="$(docker exec "$NODE" uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
+export CGO_ENABLED=0
+GOOS=linux GOARCH="$goarch" go -C "$ROOT/backend" build -o "$fake/warden-egress" ./internal/scan/sandbox/testdata/egressfake
+GOOS=linux GOARCH="$goarch" go -C "$ROOT/backend" build -o "$fake/warden-sandbox-io" ./cmd/warden-sandbox-io
+printf 'FROM scratch\nCOPY warden-egress warden-sandbox-io /usr/local/bin/\nUSER 65532:65532\n' >"$fake/Dockerfile"
+EGRESSFAKE="$(push warden-egressfake "$fake/Dockerfile" "$fake")"
+k apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Pod
+metadata: {name: other, namespace: warden-open}
+spec:
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: hold
+      image: ${EGRESSFAKE}
+      command: [/usr/local/bin/warden-sandbox-io, hold, -listen, ":8080"]
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+EOF
+k -n warden-open wait --for=condition=Ready pod/other --timeout=120s >/dev/null
 TRIVY="$(jq -er .trivy.upstream "$LOCK")"
 CHECKOV="$(jq -er .checkov.upstream "$LOCK")"
 
@@ -347,7 +421,11 @@ cat >"$OUT" <<EOF
 WARDEN_KUBE_TEST_KUBECONFIG=$WORKER_KUBECONFIG
 WARDEN_KUBE_TEST_ADMIN_KUBECONFIG=$KUBECONFIG_FILE
 WARDEN_KUBE_TEST_NAMESPACE=warden-sandbox
+WARDEN_KUBE_TEST_DAST_NAMESPACE=warden-dast
 WARDEN_KUBE_TEST_OPEN_NAMESPACE=warden-open
+WARDEN_KUBE_TEST_OTHER_POD=$(k -n warden-open get pod other -o jsonpath='{.status.podIP}'):8080
+WARDEN_KUBE_TEST_NODE_IP=$(k get node "$NODE" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+WARDEN_KUBE_TEST_IMAGE_EGRESSFAKE=$EGRESSFAKE
 WARDEN_KUBE_TEST_RUNTIME_CLASS=gvisor
 WARDEN_KUBE_TEST_GVISOR=$([ "$handler" = runsc ] && echo 1 || echo 0)
 WARDEN_KUBE_TEST_MIRROR_PVC=warden-mirror

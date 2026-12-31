@@ -1,0 +1,200 @@
+{{- if .Values.dast.enabled }}
+{{- $c := dict "ctx" . "component" "dast" -}}
+{{- $w := dict "ctx" . "component" "worker-dast" -}}
+{{- $d := .Values.dast -}}
+{{- $np := .Values.networkPolicy -}}
+{{- $full := include "warden.fullname" . -}}
+{{- if $d.createNamespace }}
+# Dynamic scans: per scan an egress proxy, and scanners that reach only it. Apart
+# from the sandbox namespace, where nothing has a network.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $c | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: {{ .Values.sandbox.podSecurityVersion | quote }}
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: {{ .Values.sandbox.podSecurityVersion | quote }}
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: {{ .Values.sandbox.podSecurityVersion | quote }}
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-dast-deny-all
+  namespace: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $c | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# A scanner reaches the proxies' port and nothing else, DNS included. That it
+# uses its own scan's proxy is up to the proxy, which wants the scan's token.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-dast-scanner
+  namespace: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $c | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { warden.role: dast-scanner }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 3128, protocol: TCP }]
+      to:
+        - podSelector:
+            matchLabels: { warden.role: dast-egress }
+---
+# A proxy is reached by scanners and reaches targets and DNS. It checks every
+# address itself; this holds should it be taken over.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-dast-egress
+  namespace: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $c | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { warden.role: dast-egress }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 3128, protocol: TCP }]
+      from:
+        - podSelector:
+            matchLabels: { warden.role: dast-scanner }
+  egress:
+    {{- include "warden.dastDNSRules" . | nindent 4 }}
+    {{- include "warden.dastTargetsRule" . | nindent 4 }}
+{{- if $d.resourceQuota.enabled }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ $full }}-dast
+  namespace: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $c | nindent 4 }}
+spec:
+  hard:
+    {{- toYaml $d.resourceQuota.hard | nindent 4 }}
+{{- end }}
+{{- if $d.limitRange.enabled }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ $full }}-dast
+  namespace: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $c | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      default:
+        {{- toYaml $d.limitRange.default | nindent 8 }}
+      defaultRequest:
+        {{- toYaml $d.limitRange.defaultRequest | nindent 8 }}
+      max:
+        {{- toYaml $d.limitRange.max | nindent 8 }}
+{{- end }}
+---
+# The worker of dynamic scans (queue dast): a Deployment, and an identity, of
+# its own, so that the worker reading uploads has no rights where there is a
+# network. It keeps the rights in the sandbox namespace too: evidence is
+# screened for secrets there.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $full }}-worker-dast
+  labels:
+    {{- include "warden.componentLabels" $w | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $full }}-worker-dast
+  namespace: {{ $d.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $w | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+{{- range $b := list (dict "namespace" $d.namespace "role" "worker-dast") (dict "namespace" .Values.sandbox.namespace "role" "worker") }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $full }}-worker-dast
+  namespace: {{ $b.namespace }}
+  labels:
+    {{- include "warden.componentLabels" $w | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $full }}-{{ $b.role }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $full }}-worker-dast
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- if .Values.sandbox.readRuntimeClass }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "warden.clusterName" . }}-runtimeclass-dast
+  labels:
+    {{- include "warden.componentLabels" $w | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "warden.clusterName" . }}-runtimeclass
+subjects:
+  - kind: ServiceAccount
+    name: {{ $full }}-worker-dast
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+---
+{{ include "warden.workerDeployment" (dict "ctx" . "component" "worker-dast" "values" $d.worker "maxSurge" 0
+     "grace" $d.worker.terminationGracePeriodSeconds "queues" (list "dast")) }}
+{{- if $np.enabled }}
+---
+# Out: DNS, database, object store, the Kubernetes API server, and targets (the
+# ownership check before each scan).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-worker-dast
+  labels:
+    {{- include "warden.componentLabels" $w | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "warden.selectorLabels" $w | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- with $np.metricsFrom }}
+  ingress:
+    - ports: [{ port: {{ int $.Values.admin.port }}, protocol: TCP }]
+      from:
+        {{- toYaml . | nindent 8 }}
+  {{- end }}
+  egress:
+    {{- include "warden.dastDNSRules" . | nindent 4 }}
+    {{- include "warden.egressRule" $np.egress.database | nindent 4 }}
+    {{- include "warden.egressRule" $np.egress.storage | nindent 4 }}
+    {{- include "warden.kubeAPIRule" . | nindent 4 }}
+    {{- include "warden.dastTargetsRule" . | nindent 4 }}
+{{- end }}
+{{- end }}

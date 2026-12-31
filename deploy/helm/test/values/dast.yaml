@@ -1,0 +1,15 @@
+# On top of required.yaml: dynamic scans, with targets on internal networks. The
+# object store (10.20.9.0/24) and the API server are inside an allowed network;
+# 10.30.0.0/24 is allowed and denied.
+dast:
+  enabled: true
+  images:
+    zap: registry.example.com/warden/zap:2.17.1@sha256:6666666666666666666666666666666666666666666666666666666666666666
+    nuclei: registry.example.com/warden/nuclei:3.11.1@sha256:7777777777777777777777777777777777777777777777777777777777777777
+  allowPrivateCIDRs: [10.20.0.0/16, 172.18.0.0/24, 10.30.0.0/24, "fd12:3456::/32"]
+  denyCIDRs: [10.20.9.0/24, 10.30.0.0/16, 203.0.113.7/32, "fd12:3456:9::/48", "2001:db8::/32"]
+  resolvers: ["10.20.0.53:53", "[fd12:3456::53]:5353"]
+mirror:
+  storage:
+    type: nfs
+    nfs: { server: nfs.example.com, path: /mirror }

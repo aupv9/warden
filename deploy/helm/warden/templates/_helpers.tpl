@@ -101,7 +101,7 @@ seccompProfile:
 {{- $keys = list "WARDEN_MIGRATE__DSN" -}}
 {{- else -}}
 {{- $keys = list "WARDEN_DATABASE__DSN" "WARDEN_STORAGE__ACCESS_KEY" "WARDEN_STORAGE__SECRET_KEY" "WARDEN_SECRETS__KEY" -}}
-{{- if eq .component "worker" -}}{{- $keys = append $keys "WARDEN_SCAN__HMAC_KEY" -}}{{- end -}}
+{{- if hasPrefix "worker" .component -}}{{- $keys = append $keys "WARDEN_SCAN__HMAC_KEY" -}}{{- end -}}
 {{- if $v.existingSecretOptional.secretsOldKeys -}}{{- $keys = append $keys "WARDEN_SECRETS__OLD_KEYS" -}}{{- end -}}
 {{- if $v.existingSecretOptional.smtpPassword -}}{{- $keys = append $keys "WARDEN_SMTP__PASSWORD" -}}{{- end -}}
 {{- end -}}
@@ -174,6 +174,9 @@ WARDEN_NOTIFY__READ_RETENTION: {{ $v.notify.readRetention | quote }}
 WARDEN_NOTIFY__UNREAD_RETENTION: {{ $v.notify.unreadRetention | quote }}
 WARDEN_WEBHOOK__FAILURE_LIMIT: {{ $v.webhook.failureLimit | quote }}
 WARDEN_SCAN__TIMEOUT: {{ $v.scan.timeout | quote }}
+{{- if $v.dast.enabled }}
+{{ include "warden.dastEnv" . }}
+{{- end }}
 {{- end -}}
 
 {{/* Variables only the worker gets (also refused in extraEnv). */}}
@@ -202,7 +205,7 @@ WARDEN_SCAN__IMAGES__{{ upper $t }}: {{ include "warden.scannerImage" (dict "ctx
 {{- if regexMatch "(DSN|PASSWORD|SECRET|_KEY|_KEYS|TOKEN)" $k -}}
 {{- fail (printf "extraEnv.%s looks like a secret: put it in existingSecret, never in values" $k) -}}
 {{- end -}}
-{{- if regexMatch "^WARDEN_(SERVER__|SCAN__KUBE__|SCAN__SANDBOX_|WEBHOOK__ALLOW_HOSTS|REGISTRY__ALLOW_HOSTS|CONFIG_FILE|DATABASE__)" $k -}}
+{{- if regexMatch "^WARDEN_(SERVER__|SCAN__KUBE__|SCAN__SANDBOX_|DAST__|WORKER__|WEBHOOK__ALLOW_HOSTS|REGISTRY__ALLOW_HOSTS|CONFIG_FILE|DATABASE__)" $k -}}
 {{- fail (printf "extraEnv.%s can't be set through this chart" $k) -}}
 {{- end -}}
 {{- end -}}
@@ -304,6 +307,25 @@ WARDEN_SCAN__IMAGES__{{ upper $t }}: {{ include "warden.scannerImage" (dict "ctx
 {{- include "warden.egressRule" (dict "to" $to "ports" .Values.networkPolicy.egress.kubeAPI.ports) -}}
 {{- end -}}
 
+{{/* A namespace for scanner Pods that the chart doesn't create (dict "key"
+     "sandbox" "values" .Values.sandbox): read it and check its Pod Security
+     label. Fail closed when it can't be read (helm template, offline GitOps
+     renders, not created yet), unless the operator states that they own the
+     label (podSecurityConfirmed). */}}
+{{- define "warden.checkNamespace" -}}
+{{- if not .values.createNamespace -}}
+{{- $ns := lookup "v1" "Namespace" "" .values.namespace -}}
+{{- if $ns -}}
+{{- $labels := dig "metadata" "labels" (dict) $ns -}}
+{{- if ne (index $labels "pod-security.kubernetes.io/enforce" | default "") "restricted" -}}
+{{- fail (printf "namespace %s must carry the label pod-security.kubernetes.io/enforce=restricted" .values.namespace) -}}
+{{- end -}}
+{{- else if not .values.podSecurityConfirmed -}}
+{{- fail (printf "%s.createNamespace=false, and namespace %s can't be read to check its Pod Security label (helm template, an offline render, or it doesn't exist yet). Label it pod-security.kubernetes.io/enforce=restricted and set %s.podSecurityConfirmed=true: you then own that label" .key .values.namespace .key) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Checks that need more than the schema. */}}
 {{- define "warden.validate" -}}
 {{- $v := .Values -}}
@@ -328,6 +350,9 @@ WARDEN_SCAN__IMAGES__{{ upper $t }}: {{ include "warden.scannerImage" (dict "ctx
 {{- if eq $v.sandbox.namespace .Release.Namespace -}}
 {{- fail "sandbox.namespace must differ from the release namespace: everything in it is denied all network access" -}}
 {{- end -}}
+{{- if $v.dast.enabled -}}
+{{- include "warden.validateDAST" . -}}
+{{- end -}}
 {{- if and $v.serviceMonitor.enabled (not $v.metrics.enabled) -}}
 {{- fail "serviceMonitor.enabled needs metrics.enabled" -}}
 {{- end -}}
@@ -341,21 +366,7 @@ WARDEN_SCAN__IMAGES__{{ upper $t }}: {{ include "warden.scannerImage" (dict "ctx
 {{- if and $v.mirror.cronjob.enabled (not $v.mirror.cronjob.image) -}}
 {{- fail "mirror.cronjob.image is required: an image with bash, curl, jq and Warden's scripts under /opt/warden, pinned by digest (deploy/helm/mirror/Dockerfile)" -}}
 {{- end -}}
-{{- /* A sandbox namespace the chart doesn't create: read it and check its
-     Pod Security label. Fail closed when it can't be read (helm template,
-     offline GitOps renders, not created yet), unless the operator states
-     that they own the label (sandbox.podSecurityConfirmed). */ -}}
-{{- if not $v.sandbox.createNamespace -}}
-{{- $ns := lookup "v1" "Namespace" "" $v.sandbox.namespace -}}
-{{- if $ns -}}
-{{- $labels := dig "metadata" "labels" (dict) $ns -}}
-{{- if ne (index $labels "pod-security.kubernetes.io/enforce" | default "") "restricted" -}}
-{{- fail (printf "namespace %s must carry the label pod-security.kubernetes.io/enforce=restricted" $v.sandbox.namespace) -}}
-{{- end -}}
-{{- else if not $v.sandbox.podSecurityConfirmed -}}
-{{- fail (printf "sandbox.createNamespace=false, and namespace %s can't be read to check its Pod Security label (helm template, an offline render, or it doesn't exist yet). Label it pod-security.kubernetes.io/enforce=restricted and set sandbox.podSecurityConfirmed=true: you then own that label" $v.sandbox.namespace) -}}
-{{- end -}}
-{{- end -}}
+{{- include "warden.checkNamespace" (dict "key" "sandbox" "values" $v.sandbox) -}}
 {{- if $v.networkPolicy.enabled -}}
 {{- $_ := include "warden.kubeAPICIDRs" . -}}
 {{- end -}}

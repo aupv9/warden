@@ -47,11 +47,16 @@ func TestScannerPodGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertGolden(t, pod, "scanner-pod.golden.json")
+}
+
+func assertGolden(t *testing.T, pod *corev1.Pod, name string) {
+	t.Helper()
 	got, err := json.MarshalIndent(pod, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden := filepath.Join("testdata", "scanner-pod.golden.json")
+	golden := filepath.Join("testdata", name)
 	if *update {
 		if err := os.WriteFile(golden, append(got, '\n'), 0o644); err != nil {
 			t.Fatal(err)
@@ -62,7 +67,7 @@ func TestScannerPodGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.TrimSpace(string(want)) != strings.TrimSpace(string(got)) {
-		t.Fatalf("scanner pod differs from %s (rerun with -update after reviewing):\n%s", golden, got)
+		t.Fatalf("pod differs from %s (rerun with -update after reviewing):\n%s", golden, got)
 	}
 }
 
@@ -88,7 +93,11 @@ func assertHardened(t *testing.T, p *corev1.Pod) {
 	if s.ActiveDeadlineSeconds == nil || *s.ActiveDeadlineSeconds <= 0 {
 		t.Error("activeDeadlineSeconds")
 	}
-	if s.DNSPolicy != corev1.DNSNone || s.DNSConfig == nil || !slices.Equal(s.DNSConfig.Nameservers, []string{"127.0.0.1"}) {
+	if p.Labels[LabelRole] == RoleDASTEgress && p.Labels[LabelCanary] == "" {
+		if s.DNSPolicy != corev1.DNSClusterFirst || s.DNSConfig == nil || len(s.DNSConfig.Nameservers)+len(s.DNSConfig.Searches) != 0 {
+			t.Error("the proxy's DNS")
+		}
+	} else if s.DNSPolicy != corev1.DNSNone || s.DNSConfig == nil || !slices.Equal(s.DNSConfig.Nameservers, []string{"127.0.0.1"}) {
 		t.Error("DNS")
 	}
 	if s.ServiceAccountName != "" || len(s.ImagePullSecrets) != 0 || s.NodeName != "" || len(s.HostAliases) != 0 {

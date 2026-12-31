@@ -24,7 +24,8 @@ const (
 	ExitError = 1
 	ExitUsage = 2
 	// ExitReached: probe connected to at least one target (the namespace is
-	// not isolated) or found itself outside gVisor.
+	// not isolated), didn't reach one it must (-reach), or found itself
+	// outside gVisor.
 	ExitReached = 10
 )
 
@@ -34,8 +35,12 @@ const (
 //	send -dir D -file NAME=CAP ...                          those files of D as tar on stdout
 //	wait -marker F [-connect HOST:PORT ... -within D]      return once F exists (the input is complete)
 //	                                                        and, with -connect, nothing connects any more
-//	hold                                                    block until SIGTERM (keeps the Pod alive)
+//	hold [-listen ADDR]                                     block until SIGTERM (keeps the Pod alive);
+//	                                                        with -listen, accept connections meanwhile
 //	probe -connect HOST:PORT ... [-within D] [-report F]   the canary: can this Pod reach anything?
+//
+// wait and probe also take -reach HOST:PORT, what the Pod must reach: a
+// dynamic scan's egress proxy, the one exception to "nothing".
 //
 // Main returns the exit code. Stdout carries only the tar stream (send) or
 // the probe's report; messages go to stderr.
@@ -68,44 +73,60 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 	case "wait":
 		marker := fs.String("marker", "", "file to wait for")
 		poll := fs.Duration("poll", 100*time.Millisecond, "poll interval")
-		var targets multi
+		var targets, reach multi
 		fs.Var(&targets, "connect", "then, until none of these HOST:PORT connects (repeatable)")
+		fs.Var(&reach, "reach", "and every one of these does (repeatable)")
 		within := fs.Duration("within", time.Minute, "with -connect: how long the network may take to be cut off")
 		timeout := fs.Duration("timeout", 2*time.Second, "per connection attempt")
 		if fs.Parse(args[1:]) != nil || *marker == "" || fs.NArg() != 0 {
 			return ExitUsage
 		}
 		err = wait(ctx, *marker, *poll)
-		if err == nil && len(targets) > 0 {
+		if err == nil && len(targets)+len(reach) > 0 {
 			// The scanner starts when this container exits: only once the
 			// Pod demonstrably has no network. A NetworkPolicy can take
 			// effect only after a Pod started (seen on k3s).
-			if r := ProbeUntilBlocked(ctx, expand(targets), *timeout, *within); len(r.Reached) > 0 {
+			r := ProbeUntilOnly(ctx, expand(reach), expand(targets), *timeout, *within)
+			switch {
+			case len(r.Reached) > 0:
 				err = fmt.Errorf("the pod still reaches %s: the network is not cut off", strings.Join(r.Reached, ", "))
+			case len(r.Missing) > 0:
+				err = fmt.Errorf("the pod can't reach %s", strings.Join(r.Missing, ", "))
 			}
 		}
 	case "hold":
+		listen := fs.String("listen", "", "accept TCP connections here, and close them")
 		if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 			return ExitUsage
+		}
+		if *listen != "" {
+			l, err := net.Listen("tcp", *listen)
+			if err != nil {
+				fmt.Fprintln(stderr, "warden-sandbox-io:", err)
+				return ExitError
+			}
+			defer l.Close()
+			go acceptAll(l)
 		}
 		<-ctx.Done()
 		return ExitOK
 	case "probe":
-		var targets multi
+		var targets, reach multi
 		fs.Var(&targets, "connect", "HOST:PORT to try (repeatable); $VAR:$VAR reads the environment")
+		fs.Var(&reach, "reach", "HOST:PORT that must connect (repeatable)")
 		report := fs.String("report", "", "also write the JSON report here (the termination message)")
 		timeout := fs.Duration("timeout", 3*time.Second, "per connection attempt")
 		within := fs.Duration("within", 0, "retry until nothing connects, for at most this long")
 		if fs.Parse(args[1:]) != nil || len(targets) == 0 || fs.NArg() != 0 {
 			return ExitUsage
 		}
-		r := ProbeUntilBlocked(ctx, expand(targets), *timeout, *within)
+		r := ProbeUntilOnly(ctx, expand(reach), expand(targets), *timeout, *within)
 		b, _ := json.Marshal(r)
 		fmt.Fprintln(stdout, string(b))
 		if *report != "" {
 			_ = os.WriteFile(*report, b, 0o644)
 		}
-		if len(r.Reached) > 0 || !r.GVisor {
+		if len(r.Reached) > 0 || len(r.Missing) > 0 || !r.GVisor {
 			return ExitReached
 		}
 		return ExitOK
@@ -220,6 +241,8 @@ type ProbeReport struct {
 	// Early are the targets reached in an earlier round, before the
 	// network was cut off (a NetworkPolicy applied after the Pod started).
 	Early []string `json:"early,omitempty"`
+	// Missing are the targets it must reach and didn't in the last round.
+	Missing []string `json:"missing,omitempty"`
 	// GVisor: the canary found itself under gVisor (see underGVisor).
 	GVisor bool `json:"gvisor"`
 }
@@ -228,11 +251,21 @@ type ProbeReport struct {
 // most within (one round when within is 0). Reached is the last round's:
 // the result is "isolated" only once the network demonstrably is.
 func ProbeUntilBlocked(ctx context.Context, targets []string, timeout, within time.Duration) ProbeReport {
+	return ProbeUntilOnly(ctx, nil, targets, timeout, within)
+}
+
+// ProbeUntilOnly probes until a round reaches all of reach and none of
+// targets: a rule that allows can take effect late, too.
+func ProbeUntilOnly(ctx context.Context, reach, targets []string, timeout, within time.Duration) ProbeReport {
 	deadline := time.Now().Add(within)
 	early := map[string]bool{}
 	for {
 		r := Probe(ctx, targets, timeout)
-		if len(r.Reached) == 0 || !time.Now().Add(time.Second).Before(deadline) || ctx.Err() != nil {
+		if len(reach) > 0 {
+			got := Probe(ctx, reach, timeout).Reached
+			r.Missing = slices.DeleteFunc(slices.Clone(reach), func(t string) bool { return slices.Contains(got, t) })
+		}
+		if len(r.Reached)+len(r.Missing) == 0 || !time.Now().Add(time.Second).Before(deadline) || ctx.Err() != nil {
 			for t := range early {
 				r.Early = append(r.Early, t)
 			}
@@ -272,4 +305,18 @@ func Probe(ctx context.Context, targets []string, timeout time.Duration) ProbeRe
 	}
 	wg.Wait()
 	return r
+}
+
+func acceptAll(l net.Listener) {
+	for {
+		c, err := l.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil {
+			time.Sleep(100 * time.Millisecond) // out of files, say
+			continue
+		}
+		c.Close()
+	}
 }

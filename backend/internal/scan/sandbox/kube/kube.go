@@ -10,6 +10,10 @@
 // (sandboxio): no volume is shared with the worker, and the namespace's
 // NetworkPolicy denies all traffic (the preflight's canary checks that).
 // See scannerPod for the Pod and Run for the sequence.
+//
+// Dynamic scans' Pods live in a second namespace (dast.kube_namespace, the
+// same Role), whose NetworkPolicies let a scanner reach the egress proxies and
+// the proxies reach out: egress.go.
 package kube
 
 import (
@@ -53,6 +57,12 @@ type Config struct {
 	// in development, after the preflight found the namespace open and
 	// warned.
 	IsolationTargets []string
+
+	// DASTNamespace holds dynamic scans' Pods; "" on a worker that runs none,
+	// which then refuses tools with a network.
+	DASTNamespace string
+	// DASTIsolationTargets are IsolationTargets for that namespace.
+	DASTIsolationTargets []string
 }
 
 // Backend implements the worker's Sandbox with Pods.
@@ -71,6 +81,14 @@ type Backend struct {
 func New(cfg Config, kubeconfig string, log *slog.Logger) (*Backend, error) {
 	if errs := validation.IsDNS1123Label(cfg.Namespace); len(errs) > 0 {
 		return nil, fmt.Errorf("scan.kube.namespace: %s", strings.Join(errs, "; "))
+	}
+	if cfg.DASTNamespace != "" {
+		if errs := validation.IsDNS1123Label(cfg.DASTNamespace); len(errs) > 0 {
+			return nil, fmt.Errorf("dast.kube_namespace: %s", strings.Join(errs, "; "))
+		}
+		if cfg.DASTNamespace == cfg.Namespace {
+			return nil, errors.New("dast.kube_namespace must not be the sandbox namespace, which has no network")
+		}
 	}
 	if cfg.IOImage == "" {
 		return nil, errors.New("scan.kube.io_image is required for the kubernetes backend")
@@ -93,7 +111,7 @@ func New(cfg Config, kubeconfig string, log *slog.Logger) (*Backend, error) {
 		return nil, fmt.Errorf("kubernetes client: %w", err)
 	}
 	b := &Backend{Client: cs, Exec: RemoteExecer{Config: rc, Client: cs}, Config: cfg, Log: log, InCluster: kubeconfig == ""}
-	b.IsolationTargets = b.Targets()
+	b.IsolationTargets, b.DASTIsolationTargets = b.Targets(), b.Targets()
 	return b, nil
 }
 
@@ -137,6 +155,9 @@ func failed(format string, args ...any) *runError {
 // Every step watches the Pod's UID: a Pod replaced under the same name fails
 // the run instead of being used.
 func (b *Backend) Run(ctx context.Context, spec sandbox.ToolSpec, c sandbox.RunConfig) sandbox.ToolRun {
+	if spec.Network && b.DASTNamespace != "" {
+		b = b.dast()
+	}
 	started := time.Now()
 	result := func(e *runError) sandbox.ToolRun {
 		return sandbox.ToolRun{Tool: spec.Name, Status: e.status, DurationMS: time.Since(started).Milliseconds(), Error: e.msg, ExitCode: e.code}
@@ -315,6 +336,7 @@ func (b *Backend) waitGone(ctx context.Context, name string) error {
 func (b *Backend) Kill(scanID, tool string) {
 	ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 	defer cancel()
+	b = b.forTool(tool)
 	name := sandbox.ContainerName(scanID, tool)
 	if err := b.deletePod(ctx, name, nil); err != nil && b.Log != nil {
 		b.Log.Warn("scanner pod not deleted", "pod", name, "err", err)

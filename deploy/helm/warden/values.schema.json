@@ -76,6 +76,11 @@
         "ports": { "$ref": "#/definitions/egressPorts" }
       }
     },
+    "cidr": {
+      "description": "A network as address/prefix length, IPv6 without an embedded IPv4 address.",
+      "type": "string",
+      "pattern": "^(([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])|[0-9A-Fa-f:]*:[0-9A-Fa-f:]*/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))$"
+    },
     "role": { "enum": ["org_admin", "security_lead", "member"] }
   },
   "properties": {
@@ -354,6 +359,75 @@
         "runtimeClassName": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
         "readRuntimeClass": { "type": "boolean" },
         "ioImage": { "$ref": "#/definitions/digestRef" },
+        "resourceQuota": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "hard": { "$ref": "#/definitions/quantities" }
+          }
+        },
+        "limitRange": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "default": { "$ref": "#/definitions/quantities" },
+            "defaultRequest": { "$ref": "#/definitions/quantities" },
+            "max": { "$ref": "#/definitions/quantities" }
+          }
+        }
+      }
+    },
+    "dast": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 },
+        "createNamespace": { "type": "boolean" },
+        "podSecurityConfirmed": { "type": "boolean" },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "egress": { "$ref": "#/definitions/digestRef" },
+            "zap": { "$ref": "#/definitions/digestRef" },
+            "nuclei": { "$ref": "#/definitions/digestRef" }
+          }
+        },
+        "slotsPerNode": { "type": "integer", "minimum": 1 },
+        "maxRps": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "maxConnections": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "maxRequests": { "type": "integer", "minimum": 1 },
+        "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "rateLimitPerHour": { "type": "integer", "minimum": 1 },
+        "allowPrivateCIDRs": { "type": "array", "items": { "$ref": "#/definitions/cidr" } },
+        "denyCIDRs": { "type": "array", "items": { "$ref": "#/definitions/cidr" } },
+        "resolvers": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^(([0-9]{1,3}\\.){3}[0-9]{1,3}|\\[[0-9A-Fa-f:]*:[0-9A-Fa-f:]*\\]):[1-9][0-9]{0,4}$" }
+        },
+        "worker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "replicas": { "type": "integer", "minimum": 0 },
+            "resources": { "$ref": "#/definitions/resources" },
+            "scratch": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["sizeLimit"],
+              "properties": { "sizeLimit": { "$ref": "#/definitions/quantity" } }
+            },
+            "terminationGracePeriodSeconds": { "type": "integer", "minimum": 30, "maximum": 3600 },
+            "podAnnotations": { "$ref": "#/definitions/stringMap" },
+            "nodeSelector": { "$ref": "#/definitions/scheduling/nodeSelector" },
+            "tolerations": { "$ref": "#/definitions/scheduling/tolerations" },
+            "affinity": { "$ref": "#/definitions/scheduling/affinity" },
+            "topologySpreadConstraints": { "$ref": "#/definitions/scheduling/topologySpreadConstraints" }
+          }
+        },
         "resourceQuota": {
           "type": "object",
           "additionalProperties": false,

@@ -53,6 +53,7 @@ func (e *Env) Preflight(ctx context.Context, docker sandbox.Runner, strict bool)
 	e.cleanup(ctx, func(ctx context.Context, active map[string]bool) {
 		if daemon {
 			e.removeContainers(ctx, docker, active)
+			e.removeScanNetworks(ctx, docker, active)
 		}
 	})
 
@@ -67,6 +68,7 @@ func (e *Env) Preflight(ctx context.Context, docker sandbox.Runner, strict bool)
 				problem(fmt.Errorf("scan.images.%s: image not present and not pulled: %w", tool, err))
 			}
 		}
+		e.preflightDASTDocker(ctx, docker, problem)
 	}
 	return errors.Join(fatal...)
 }
@@ -156,6 +158,7 @@ func (e *Env) preflightKube(ctx context.Context, strict bool) error {
 	if err == nil && len(res.Reached) == 0 {
 		e.Log.Info("sandbox namespace isolated", "namespace", k.Namespace, "tried", res.Tried, "gvisor", res.GVisor)
 	}
+	e.preflightDASTKube(ctx, rc, strict, problem)
 	return errors.Join(fatal...)
 }
 
