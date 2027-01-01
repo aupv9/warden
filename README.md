@@ -15,7 +15,7 @@ applications you control with ZAP, Nuclei and your own business scenarios.
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 > [!WARNING]
-> Warden is alpha software. Uploads, scans, the issue workflow, exceptions, members and the
+> Warden is alpha software. Uploads, scans, dynamic scans, the issue workflow, exceptions, members and the
 > audit log are implemented, but the API and data model may still change between releases.
 > Don't run it in production yet.
 

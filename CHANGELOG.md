@@ -6,6 +6,15 @@ All notable changes to Warden are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.1] - 2027-01-01
+
+Adds dynamic scans, off by default. They are for trials on staging systems you own: they have been
+tested against Warden's own vulnerable sample app and, on Kubernetes, on kind, not by an independent
+penetration test. IPv6 isolation and scans on arm64 are unproven. README "What it doesn't do" lists their limits.
+
+To upgrade, follow README "Upgrading". Migration `00017_dast.sql` runs whether or not dynamic scans are
+on, and older binaries refuse the database after it.
+
 ### Added
 
 - **Dynamic scans (DAST)**, off by default (`WARDEN_DAST__ENABLED`): Warden sends requests to
@@ -378,7 +387,8 @@ Tagged, but the release workflow failed, so no binaries or image were published 
   - a visual system of its own
   - audit log, states, upload flow, dialogs and phone layout (images 07–14)
 
-[Unreleased]: https://github.com/aupv9/warden/compare/v0.7.0-alpha.1...HEAD
+[Unreleased]: https://github.com/aupv9/warden/compare/v0.8.0-alpha.1...HEAD
+[0.8.0-alpha.1]: https://github.com/aupv9/warden/compare/v0.7.0-alpha.1...v0.8.0-alpha.1
 [0.7.0-alpha.1]: https://github.com/aupv9/warden/compare/v0.6.0-alpha.3...v0.7.0-alpha.1
 [0.6.0-alpha.3]: https://github.com/aupv9/warden/compare/v0.6.0-alpha.2...v0.6.0-alpha.3
 [0.6.0-alpha.2]: https://github.com/aupv9/warden/compare/v0.6.0-alpha.1...v0.6.0-alpha.2
