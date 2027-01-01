@@ -366,7 +366,8 @@ org's sign-in policy, which only tightens the server's rules:
   on top of `WARDEN_OIDC__REQUIRE_MFA_ROLES`. An admin who signed in without one can't
   require it for their own role (`409 MFA_NOT_ENABLED`), so the rule can't lock them out.
 - **Allowed email domains**: up to 20 domains; adding a member at any other address is
-  refused. Existing members stay. Subdomains must be listed themselves.
+  refused. Existing members stay. Subdomains must be listed themselves, and international
+  names in punycode.
 
 **Moving to another identity provider.** Warden links an account to the provider's `sub`
 claim, and a new provider gives everyone a new one. A sign-in whose email belongs to an

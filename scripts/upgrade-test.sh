@@ -251,7 +251,9 @@ if [ "$new_schema" -gt "$old_schema" ]; then
   done
   [[ "$state" == exited* ]] || fail "the old API is still running on schema $new_schema"
   [ "${state#exited }" != 0 ] || fail "the old API exited 0"
-  docker logs "$oldapi" 2>&1 | grep -q "database schema $new_schema is newer than this binary ($old_schema)" ||
+  # Not grep -q: it stops reading at the first match, and with pipefail the
+  # SIGPIPE that docker logs may then get would fail the test.
+  docker logs "$oldapi" 2>&1 | grep "database schema $new_schema is newer than this binary ($old_schema)" >/dev/null ||
     { docker logs --tail 20 "$oldapi" >&2; fail "the old API stopped for another reason"; }
   docker rm -f -v "$oldapi" >/dev/null
 else

@@ -6,7 +6,7 @@ All notable changes to Warden are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.8.0-alpha.1] - 2027-01-01
+## [0.8.0-alpha.1] - 2027-01-02
 
 Adds dynamic scans, off by default. They are for trials on staging systems you own: they have been
 tested against Warden's own vulnerable sample app and, on Kubernetes, on kind, not by an independent
@@ -64,6 +64,9 @@ on, and older binaries refuse the database after it.
 - **Webhook and registry hosts.** A host name with a letter that only lower-cases to ASCII (`İ`, the
   Kelvin sign) no longer passes for the ASCII name, in `webhook.allow_hosts`, in a webhook's URL and in
   the check that a token realm is on the registry's site. Write such names in punycode.
+- **Allowed email domains.** The same letters no longer let an address at another domain pass an
+  organization's list (`a@İnfo.example` for `info.example`) when a member is added. Members added
+  earlier stay.
 
 ## [0.7.0-alpha.1] - 2026-11-04
 

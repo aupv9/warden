@@ -60,7 +60,7 @@ pg_dsn_env() {
 pg_setup() {
   if [ -n "$PG_CONTAINER" ]; then
     command -v docker >/dev/null || { echo "$PROG: --container needs docker" >&2; return 1; }
-    docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null | grep -qx true ||
+    docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null | grep -x true >/dev/null ||
       { echo "$PROG: container $PG_CONTAINER is not running" >&2; return 1; }
     return 0
   fi

@@ -174,6 +174,7 @@ func TestSetSignInPolicyValidation(t *testing.T) {
 		{"trailing dot", service.SignInPolicyInput{MFARoles: []string{}, AllowedEmailDomains: []string{"acme.test."}}, "allowed_email_domains[0]"},
 		{"label too long", service.SignInPolicyInput{MFARoles: []string{}, AllowedEmailDomains: []string{long}}, "allowed_email_domains[0]"},
 		{"unicode", service.SignInPolicyInput{MFARoles: []string{}, AllowedEmailDomains: []string{"acmé.test"}}, "allowed_email_domains[0]"},
+		{"lower-cases to ASCII", service.SignInPolicyInput{MFARoles: []string{}, AllowedEmailDomains: []string{"İnfo.test"}}, "allowed_email_domains[0]"},
 		{"duplicate after lowercasing", service.SignInPolicyInput{MFARoles: []string{}, AllowedEmailDomains: []string{"acme.test", "ACME.test"}}, "allowed_email_domains[1]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,7 +211,7 @@ func TestOrgPolicyAddsMFARoles(t *testing.T) {
 
 func TestAddMemberHonoursAllowedDomains(t *testing.T) {
 	x := signInSetup(rbac.OrgAdmin, service.Config{})
-	x.f.SetSignInPolicy(x.org, service.SignInPolicy{AllowedEmailDomains: []string{"acme.test"}})
+	x.f.SetSignInPolicy(x.org, service.SignInPolicy{AllowedEmailDomains: []string{"acme.test", "link.test"}})
 	x.f.AddUser("Dev@ACME.test")
 	x.f.AddUser("eve@evil.test")
 	x.f.AddUser("sub@corp.acme.test")
@@ -218,7 +219,8 @@ func TestAddMemberHonoursAllowedDomains(t *testing.T) {
 	if _, err := x.s.AddMember(context.Background(), x.actor(), service.AddMemberInput{Email: "Dev@ACME.test", Role: "member"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, email := range []string{"eve@evil.test", "sub@corp.acme.test", "x@acme.test.evil.test"} {
+	// The last two only lower-case to link.test.
+	for _, email := range []string{"eve@evil.test", "sub@corp.acme.test", "x@acme.test.evil.test", "eve@lİnk.test", "eve@lin\u212a.test"} {
 		_, err := x.s.AddMember(context.Background(), x.actor(), service.AddMemberInput{Email: email, Role: "member"})
 		if status(err) != http.StatusUnprocessableEntity || !strings.Contains(fields(err)["email"], "acme.test") {
 			t.Fatalf("%s: %v", email, err)

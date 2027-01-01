@@ -1067,6 +1067,7 @@ func TestPolicyRefused(t *testing.T) {
 			m["actors"] = []any{dast.EgressActor{Name: "a", Kind: dast.CredOAuth2, Config: dast.CredentialConfig{TokenPath: "/admin/token"}, Secret: dast.CredentialSecret{ClientID: "x"}}}
 		}),
 		"override as a header": line(func(m map[string]any) { m["actors"] = []any{headerActor("X_HTTP_Method-Override", "DELETE")} }),
+		"header not ASCII":     line(func(m map[string]any) { m["actors"] = []any{headerActor("X-Ap\u0130-Key", secret())} }),
 		"path as a header":     line(func(m map[string]any) { m["actors"] = []any{headerActor("X-Original-URL", "/admin/purge")} }),
 		"type as a header": line(func(m map[string]any) {
 			m["actors"] = []any{headerActor("Content-Type", "application/x-www-form-urlencoded; charset=IBM037")}

@@ -100,7 +100,7 @@ if [ "$(docker inspect -f '{{.State.Running}}' "$REGISTRY_NAME" 2>/dev/null || t
 fi
 
 echo "==> kind cluster $CLUSTER ($NODE_IMAGE)"
-if ! "$KIND" get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+if ! "$KIND" get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null; then
   cfg="$(mktemp)"
   mounts=""
   [ "$MODE" = cluster ] || mounts="    extraMounts:
