@@ -151,7 +151,8 @@ func validDASTCredential(fe fieldErrors, kind string, cfg dast.CredentialConfig,
 		c.onlySet("config.", cfg, "header_name")
 		c.onlySet("secret.", *sec, "value")
 		h := strings.ToLower(cfg.HeaderName)
-		if !httpToken.MatchString(h) || slices.Contains(reservedHeaders, h) || strings.HasPrefix(h, "proxy-") || strings.HasPrefix(h, "x-warden-") || strings.HasPrefix(h, "content-") || dast.OverrideName(h) {
+		// The name is checked as it is sent: lower-casing can make a token of one that isn't (İ).
+		if !httpToken.MatchString(cfg.HeaderName) || slices.Contains(reservedHeaders, h) || strings.HasPrefix(h, "proxy-") || strings.HasPrefix(h, "x-warden-") || strings.HasPrefix(h, "content-") || dast.OverrideName(h) {
 			fe.add("config.header_name", "must be a header name; Host, Cookie, Content-*, Proxy-*, X-Warden-*, those about the connection or the message's length and those that override the method or URL can't be used")
 		}
 		c.secret("value", sec.Value, 8192)

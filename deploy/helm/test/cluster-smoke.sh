@@ -245,8 +245,10 @@ if [ -n "${MIRROR_IMAGE:-}" ]; then
   kubectl -n "$NS" create job --from="cronjob/$REL-warden-mirror" mirror-once >/dev/null
   kubectl -n "$NS" wait --for=condition=complete job/mirror-once --timeout=15m >/dev/null || {
     kubectl -n "$NS" logs job/mirror-once --all-containers --tail=40 >&2; fail "mirror job"; }
-  kubectl -n "$NS" logs job/mirror-once -c sync | grep -qF "Trivy DB: skipped (WARDEN_MIRROR_SKIP_TRIVY=1)" || fail "mirror: sync-mirror.sh didn't leave the Trivy DB to the init container"
-  kubectl -n "$NS" logs job/mirror-once -c sync | grep -q "mirror ready at /mirror" || fail "mirror: sync-mirror.sh didn't finish"
+  # Not grep -q: it stops reading at the first match, and with pipefail a
+  # SIGPIPE in kubectl would fail the test.
+  kubectl -n "$NS" logs job/mirror-once -c sync | grep -F "Trivy DB: skipped (WARDEN_MIRROR_SKIP_TRIVY=1)" >/dev/null || fail "mirror: sync-mirror.sh didn't leave the Trivy DB to the init container"
+  kubectl -n "$NS" logs job/mirror-once -c sync | grep "mirror ready at /mirror" >/dev/null || fail "mirror: sync-mirror.sh didn't finish"
   ok "mirror filled"
 fi
 echo "cluster smoke passed"

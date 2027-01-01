@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	apperrors "github.com/aupv9/common-go/errors"
 	"github.com/google/uuid"
@@ -191,10 +192,11 @@ func (in SignInPolicyInput) validate() (SignInPolicy, error) {
 		if i >= maxEmailDomains {
 			break
 		}
-		d = strings.ToLower(strings.TrimSpace(d))
+		raw := strings.TrimSpace(d)
+		d = strings.ToLower(raw)
 		field := fmt.Sprintf("allowed_email_domains[%d]", i)
 		switch {
-		case !validDomain(d):
+		case !ascii(raw) || !validDomain(d):
 			fe.add(field, "must be a domain name such as example.com")
 		case slices.Contains(out.AllowedEmailDomains, d):
 			fe.add(field, "is listed twice")
@@ -265,13 +267,19 @@ func (s *Service) SetSignInPolicy(ctx context.Context, a *Actor, in SignInPolicy
 }
 
 // emailDomainAllowed checks an address against an org's allowed domains
-// (exact match on the part after the last "@", case-insensitive).
+// (exact match on the part after the last "@", ASCII letters in either case).
 func emailDomainAllowed(email string, domains []string) bool {
 	if len(domains) == 0 {
 		return true
 	}
 	at := strings.LastIndexByte(email, '@')
-	return at >= 0 && slices.Contains(domains, strings.ToLower(email[at+1:]))
+	return at >= 0 && ascii(email[at+1:]) && slices.Contains(domains, strings.ToLower(email[at+1:]))
+}
+
+// ascii: strings.ToLower maps some other letters to ASCII ones (İ to i, the
+// Kelvin sign to k), so a name that isn't ASCII could pass for one that is.
+func ascii(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf })
 }
 
 // CheckEmailDomain returns the field error AddMember gives for an address

@@ -673,6 +673,7 @@ func TestDASTCredentialValidation(t *testing.T) {
 		"URL header":        {header("x-original-url", "/admin"), "config.header_name"},
 		"cookie":            {header("Cookie", dastSecret), "config.header_name"},
 		"no header":         {header("", dastSecret), "config.header_name"},
+		"not ASCII":         {header("X-Ap\u0130-Key", dastSecret), "config.header_name"},
 		"header injection":  {header("X-A: b\r\nHost", dastSecret), "config.header_name"},
 		"value injection":   {header("X-A", dastSecret+"\r\nHost: evil"), "secret.value"},
 		"nul":               {header("X-A", dastSecret+"\x00"), "secret.value"},

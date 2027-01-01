@@ -113,7 +113,7 @@ code="$(curl_tls "$S3_DOMAIN" -o /dev/null -w '%{http_code}' "https://$S3_DOMAIN
 if [ "${SMOKE_SCANNER:-}" = 1 ]; then
   echo "==> worker healthy, docker CLI reaches the daemon"
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q worker)")" = healthy ] || fail "worker not healthy"
-  compose exec -T worker docker info -f '{{json .Runtimes}}' | grep -q '"runsc"' || fail "worker: no runsc"
+  compose exec -T worker docker info -f '{{json .Runtimes}}' | grep '"runsc"' >/dev/null || fail "worker: no runsc"
 fi
 if [ "${SMOKE_DAST:-}" = 1 ]; then
   echo "==> worker-dast healthy, on its own queue"

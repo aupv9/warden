@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export WARDEN_SCAN__MIRROR_DIR="${MIRROR:-$ROOT/.cache/mirror}"
 [ -d "$WARDEN_SCAN__MIRROR_DIR/nuclei/active" ] || { echo "dast-e2e: no Nuclei templates in $WARDEN_SCAN__MIRROR_DIR; run make mirror" >&2; exit 1; }
-docker info -f '{{json .Runtimes}}' | grep -q '"runsc"' || { echo "dast-e2e: Docker has no runsc runtime" >&2; exit 1; }
+docker info -f '{{json .Runtimes}}' | grep '"runsc"' >/dev/null || { echo "dast-e2e: Docker has no runsc runtime" >&2; exit 1; }
 if [ -z "${WARDEN_DAST__IMAGES__ZAP:-}" ] || [ -z "${WARDEN_DAST__IMAGES__NUCLEI:-}" ]; then
   images="$("$ROOT/scripts/scanner-images.sh" --dast)"
   while IFS='=' read -r k v; do export "$k=$v"; done <<<"$images"

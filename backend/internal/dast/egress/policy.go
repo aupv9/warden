@@ -105,7 +105,7 @@ func checkActor(a *dast.EgressActor, exclude []string) error {
 	case dast.CredHeader:
 		// The session's fields are added after the request was checked, so none
 		// may say how to read the rest of it.
-		if n := norm(c.HeaderName); !httpguts.ValidHeaderFieldName(n) || dropped(n) || n == "cookie" || strings.HasPrefix(n, "content-") ||
+		if n := norm(c.HeaderName); !httpguts.ValidHeaderFieldName(c.HeaderName) || dropped(n) || n == "cookie" || strings.HasPrefix(n, "content-") ||
 			n == "x-up-devcap-post-charset" || dast.OverrideName(n) {
 			return errors.New("header_name is malformed or reserved")
 		}
